@@ -5,7 +5,7 @@
 //   icon(name, size?)              inline svg; names are listed in `icons` below
 //   avatar(person, { size, ring }) person = { name, hue?, photo? }
 //   segmented({ options, value, onchange, tone })   tone 'on-hero' for the header
-//   push({ title, body, route, right, onClose })    slides a page in; returns { el, body, close }
+//   push({ title, body, route, right, onClose, label })    slides a page in (label: back button text); returns { el, body, close }
 //   back()                         closes the top page
 //   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
@@ -126,10 +126,11 @@ export function icon(name, size) {
 
 /* ---------- avatar ---------- */
 
-const hueOf = (name) => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+// Greens, teals and blues only, so a new name never lands on red or pink.
+const hueOf = (name) => 80 + [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 170, 7);
 
 export function avatar(person = {}, { size = 42, ring = false } = {}) {
-  const name = (person.name || '?').trim();
+  const name = String(person.name ?? '').trim() || '?';
   const hue = person.hue ?? hueOf(name);
   return h('span.avatar', { class: ring ? 'ring' : '', style: { '--h': hue, '--size': `${size}px` }, 'aria-hidden': 'true' },
     person.photo ? h('img', { src: person.photo, alt: '' }) : name[0].toUpperCase());
@@ -139,7 +140,7 @@ export function avatar(person = {}, { size = 42, ring = false } = {}) {
 
 export function segmented({ options, value, onchange, tone } = {}) {
   const opts = options.map((o) => (typeof o === 'object' ? o : { value: o, label: o }));
-  let current = value ?? opts[0].value;
+  let current = value ?? opts[0]?.value;
   const root = h('div.seg', { class: tone, role: 'radiogroup', style: { '--n': opts.length } }, h('i.seg-thumb'));
   const btns = opts.map((o) => h('button', { type: 'button', role: 'radio', onclick: () => set(o.value, true) }, o.label));
   root.append(...btns);
@@ -183,11 +184,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export function push({ title = '', body, route, right, onClose, label = 'Back' } = {}) {
   const content = h('div.page-body');
   fill(content, body);
-  const bar = h('div.page-bar', h('button.back', { type: 'button', onclick: back }, icon('back'), label), right);
+  const bar = h('div.page-bar', h('button.back', { type: 'button', onclick: () => page.close() }, icon('back'), label), right);
   const scroll = h('div.page-scroll', h('h1.page-title', title), content);
   const el = h('section.page.enter', { 'aria-label': title }, bar, scroll);
   const below = pages.at(-1)?.el || shell.app;
-  const page = { el, body: content, route, onClose, title: scroll.firstChild, close: back };
+  const page = { el, body: content, route, onClose, title: scroll.firstChild, close: () => (pages.at(-1) === page ? closeTop() : undefined) };
   pages.push(page);
   shell.pages.append(el);
   shell.pages.style.pointerEvents = 'auto';
@@ -219,6 +220,11 @@ export function back() {
 
 /* ---------- overlays: bottom sheet, popover, toast ---------- */
 
+// Open sheets and popovers, newest last, so Escape closes the top one.
+const layers = [];
+const track = (close) => layers.push(close);
+const untrack = (close) => { const i = layers.indexOf(close); if (i >= 0) layers.splice(i, 1); };
+
 function claim(route, close) {
   if (!route) return;
   overlays.set(bare(route), close);
@@ -246,6 +252,7 @@ export function openSheet({ title, body, route, onClose } = {}) {
   async function close() {
     if (!open) return;
     open = false;
+    untrack(close);
     scrim.classList.remove('on');
     el.classList.remove('on');
     release(route);
@@ -254,6 +261,7 @@ export function openSheet({ title, body, route, onClose } = {}) {
     scrim.remove();
     el.remove();
   }
+  track(close);
   claim(route, close);
   return { el, body: content, close };
 }
@@ -274,12 +282,14 @@ export function popover(anchor, items, { route } = {}) {
   async function close() {
     if (!open) return;
     open = false;
+    untrack(close);
     el.classList.add('closing');
     release(route);
     await wait(150);
     catcher.remove();
     el.remove();
   }
+  track(close);
   claim(route, close);
   return { el, close };
 }
@@ -334,8 +344,7 @@ export function startRouting() {
   addEventListener('hashchange', onHash);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    const last = [...shell.layer.querySelectorAll('.bsheet.on, .pop:not(.closing)')].at(-1);
-    if (last) last.querySelector('.icon-btn, .pop-item')?.click();
+    if (layers.length) layers.at(-1)();
     else back();
   });
   onHash();

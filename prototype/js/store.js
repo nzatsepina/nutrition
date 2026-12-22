@@ -10,7 +10,8 @@ import {
 export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'emptyday', 'halfplanned', 'ready'];
 
 export function parseHash(hash = '') {
-  const raw = decodeURIComponent(hash.replace(/^#/, ''));
+  let raw = hash.replace(/^#/, '');
+  try { raw = decodeURIComponent(raw); } catch { /* a malformed escape stays as typed */ }
   const parts = raw.split(/[?&]/);
   let route = '';
   let flag = 'ready';
@@ -223,16 +224,19 @@ export function reloadPlan() {
 
 export function toggleTick(itemId) {
   const item = state.shop.find((s) => s.id === itemId);
+  if (!item) return { ok: false, missing: true };
   return save({ kind: 'tick', key: `tick:${itemId}`, label: item.name }, () => { item.done = !item.done; });
 }
 
 export function changeCount(stockId, delta) {
   const item = state.stock.find((s) => s.id === stockId);
+  if (!item) return { ok: false, missing: true };
   return save({ kind: 'count', key: `count:${stockId}`, label: item.name }, () => { item.count = Math.max(0, item.count + delta); });
 }
 
 export function setLevel(stockId, level) {
   const item = state.stock.find((s) => s.id === stockId);
+  if (!item) return { ok: false, missing: true };
   return save({ kind: 'count', key: `count:${stockId}`, label: item.name }, () => { item.level = level; });
 }
 
@@ -248,6 +252,7 @@ export function saveProfile(patch) {
 
 export function removeStock(stockId) {
   const index = state.stock.findIndex((s) => s.id === stockId);
+  if (index < 0) return { ok: false, missing: true };
   const [item] = state.stock.splice(index, 1);
   const result = save({ kind: 'stock', key: `stock:${stockId}`, label: item.name }, () => {});
   if (result.blocked) { state.stock.splice(index, 0, item); return result; }

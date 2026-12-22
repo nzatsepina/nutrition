@@ -6,7 +6,9 @@ const optional = async (name) => {
   try {
     return await import(`./${name}.js`);
   } catch (err) {
-    if (!/Failed to fetch|Importing a module script failed|Cannot find/.test(String(err?.message))) console.error(`${name} failed to load`, err);
+    // Only a screen file that is not there is skipped; a fault inside one that is there is reported.
+    const present = await fetch(new URL(`./${name}.js`, import.meta.url), { method: 'HEAD' }).then((r) => r.ok, () => false);
+    if (present) console.error(`${name} failed to load`, err);
     return null;
   }
 };

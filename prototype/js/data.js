@@ -1,7 +1,6 @@
 // All data here is invented: people, dishes, amounts, stock and targets.
 
 export const TODAY_INDEX = 2; // Wednesday, fixed so every render is the same
-export const WEEK_START = '2026-12-21';
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -20,8 +19,8 @@ export const people = [
 
 // Body details are invented. Only the signed-in person's are ever shown.
 export const goals = {
-  alex: { sex: 'female', age: 34, heightCm: 168, weightKg: 64, activity: 2, aim: 'maintain', pace: null, override: null },
-  sam: { sex: 'male', age: 36, heightCm: 180, weightKg: 79, activity: 3, aim: 'maintain', pace: null, override: null },
+  alex: { sex: 'female', age: 29, heightCm: 172, weightKg: 68, activity: 2, aim: 'maintain', pace: null, override: null },
+  sam: { sex: 'male', age: 41, heightCm: 183, weightKg: 86, activity: 3, aim: 'maintain', pace: null, override: null },
 };
 
 export const goalOptions = {

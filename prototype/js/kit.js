@@ -1,0 +1,361 @@
+// Shared building blocks for every screen.
+//
+// Contract
+//   h('div.row#id', { class, style: {...}, dataset: {...}, onclick, ... }, ...children)
+//   icon(name, size?)              inline svg; names are listed in `icons` below
+//   avatar(person, { size, ring }) person = { name, hue?, photo? }
+//   segmented({ options, value, onchange, tone })   tone 'on-hero' for the header
+//   push({ title, body, route, right, onClose })    slides a page in; returns { el, body, close }
+//   back()                         closes the top page
+//   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
+//   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
+//   toast(message, { action: { label, onclick }, duration })
+//   register(name, fn)             hash route '#name/a/b' calls fn(['a', 'b'])
+//   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
+//   shell                          { hero: { el, extra, account }, sheet, app } containers to fill
+//   setTheme('auto' | 'light' | 'dark')
+// A route given to push/openSheet/popover is written to the hash while it is open,
+// except when the hash holds a '#state=' flag, which is never touched.
+
+const $ = (id) => document.getElementById(id);
+
+export const shell = {
+  root: $('shell'),
+  app: $('app'),
+  hero: { el: $('hero'), title: $('hero-title'), sub: $('hero-sub'), figure: $('hero-fig'), unit: $('hero-unit'), extra: $('hero-extra'), account: $('hero-account') },
+  sheet: $('sheet'),
+  pages: $('pages'),
+  layer: $('layer'),
+  slim: { title: $('slim-title'), fig: $('slim-fig') },
+};
+
+/* ---------- element helper ---------- */
+
+const isProps = (p) => p && typeof p === 'object' && !Array.isArray(p) && !(p instanceof Node);
+
+export function h(tag, props, ...kids) {
+  const m = /^([a-z][a-z0-9]*)?((?:[.#][\w-]+)*)$/i.exec(tag);
+  if (!m) throw new Error(`bad tag: ${tag}`);
+  const el = document.createElement(m[1] || 'div');
+  for (const [, kind, name] of m[2].matchAll(/([.#])([\w-]+)/g)) {
+    if (kind === '#') el.id = name; else el.classList.add(name);
+  }
+  if (isProps(props)) {
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'class' || k === 'className') el.classList.add(...String(v).split(/\s+/).filter(Boolean));
+      else if (k === 'style' && typeof v === 'object') {
+        for (const [p, val] of Object.entries(v)) {
+          if (p.startsWith('--')) el.style.setProperty(p, val); else el.style[p] = val;
+        }
+      } else if (k === 'dataset') Object.assign(el.dataset, v);
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'value' || k === 'checked' || k === 'disabled') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+  } else if (props !== undefined && props !== null) kids.unshift(props);
+  append(el, kids);
+  return el;
+}
+
+function append(el, kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k == null || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+}
+
+const fill = (el, content) => { el.replaceChildren(); if (content != null) append(el, [content]); };
+
+/* ---------- icons ---------- */
+
+const circle = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}"/>`;
+const rect = (x, y, w, hh, r) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${r}"/>`;
+const path = (d) => `<path d="${d}"/>`;
+
+export const icons = {
+  back: path('M15 5l-7 7 7 7'),
+  forward: path('M9 5l7 7-7 7'),
+  down: path('M6 9l6 6 6-6'),
+  close: path('M6 6l12 12M18 6L6 18'),
+  check: path('M5 12.5l4.5 4.5L19 7.5'),
+  plus: path('M12 5v14M5 12h14'),
+  minus: path('M5 12h14'),
+  search: circle(11, 11, 6.5) + path('M16 16l4.5 4.5'),
+  cart: path('M3 4h2.5l2 11h10l2-8H7') + circle(9, 19.5, 1.3) + circle(17, 19.5, 1.3),
+  fridge: rect(6, 3, 12, 18, 3) + path('M6 10h12M9 6v1.5M9 13v2.5'),
+  person: circle(12, 8, 3.5) + path('M5 20c0-3.8 3-6 7-6s7 2.2 7 6'),
+  people: circle(9, 9, 3) + path('M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5') + circle(17, 8, 2.3) + path('M16.5 13.3c2.7 0 4.5 1.7 4.5 4.2'),
+  sliders: path('M4 8h9M17 8h3M4 16h3M11 16h9') + circle(15, 8, 2) + circle(9, 16, 2),
+  target: circle(12, 12, 8) + circle(12, 12, 3.5),
+  heart: path('M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.6 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z'),
+  cup: path('M5 9h10v4a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9zM15 10h1.5a2.5 2.5 0 0 1 0 5H15M7 4v2M10 4v2M13 4v2'),
+  bowl: path('M4 11h16a8 8 0 0 1-16 0zM9 7c0-1.5 1-1.5 1-3M14 7c0-1.5 1-1.5 1-3'),
+  utensils: path('M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2.2 1.2-3.5 4-3.5 7.5H17'),
+  snow: path('M12 3v18M4.2 7.5l15.6 9M19.8 7.5L4.2 16.5'),
+  jar: path('M8 4h8M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7zM7 11h10'),
+  alert: path('M12 4.5l8.5 15h-17zM12 10v4M12 17v.1'),
+  offline: path('M3 3l18 18M5 10.5a10 10 0 0 1 5-2.5M19 10.5a10 10 0 0 0-3.5-2M8.5 14a5.5 5.5 0 0 1 4.5-1.5M12 18v.1'),
+  undo: path('M9 6L4 11l5 5M4 11h10a5.5 5.5 0 0 1 0 11h-3'),
+  refresh: path('M20 11a8 8 0 1 0-2.3 6M20 5v6h-6'),
+  clock: circle(12, 12, 8.5) + path('M12 7.5V12l3 2'),
+  leaf: path('M5 19C5 10 10 5 19 5c0 9-5 14-14 14zM5 19l7-7'),
+  edit: path('M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3'),
+  trash: path('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'),
+  camera: path('M4 8h3l1.5-2h7L17 8h3v11H4z') + circle(12, 13.5, 3.2),
+  globe: circle(12, 12, 8.5) + path('M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17'),
+  mail: rect(3, 5, 18, 14, 2.5) + path('M4 7l8 6 8-6'),
+  lock: rect(5, 11, 14, 9, 2) + path('M8 11V8a4 4 0 0 1 8 0v3'),
+  calendar: rect(4, 5, 16, 15, 3) + path('M4 10h16M9 3v4M15 3v4'),
+  dots: circle(6, 12, 1.3) + circle(12, 12, 1.3) + circle(18, 12, 1.3),
+};
+
+export function icon(name, size) {
+  const body = icons[name];
+  if (!body) throw new Error(`unknown icon: ${name}`);
+  const el = h('span.icon', { 'aria-hidden': 'true' });
+  // The markup comes from the constants above, never from input.
+  el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  if (size) el.style.fontSize = `${size}px`;
+  return el;
+}
+
+/* ---------- avatar ---------- */
+
+const hueOf = (name) => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+
+export function avatar(person = {}, { size = 42, ring = false } = {}) {
+  const name = (person.name || '?').trim();
+  const hue = person.hue ?? hueOf(name);
+  return h('span.avatar', { class: ring ? 'ring' : '', style: { '--h': hue, '--size': `${size}px` }, 'aria-hidden': 'true' },
+    person.photo ? h('img', { src: person.photo, alt: '' }) : name[0].toUpperCase());
+}
+
+/* ---------- segmented control ---------- */
+
+export function segmented({ options, value, onchange, tone } = {}) {
+  const opts = options.map((o) => (typeof o === 'object' ? o : { value: o, label: o }));
+  let current = value ?? opts[0].value;
+  const root = h('div.seg', { class: tone, role: 'radiogroup', style: { '--n': opts.length } }, h('i.seg-thumb'));
+  const btns = opts.map((o) => h('button', { type: 'button', role: 'radio', onclick: () => set(o.value, true) }, o.label));
+  root.append(...btns);
+  function set(v, notify) {
+    const i = opts.findIndex((o) => o.value === v);
+    if (i < 0) return;
+    const changed = v !== current;
+    current = v;
+    root.style.setProperty('--i', i);
+    btns.forEach((b, j) => b.setAttribute('aria-checked', j === i));
+    if (notify && changed && onchange) onchange(v);
+  }
+  Object.defineProperty(root, 'value', { get: () => current, set: (v) => set(v, false) });
+  set(current, false);
+  return root;
+}
+
+/* ---------- hash bookkeeping ---------- */
+
+const pages = [];
+const overlays = new Map(); // route -> close()
+const stateMode = () => location.hash.startsWith('#state=');
+const baseUrl = () => location.pathname + location.search;
+
+function writeHash(route) {
+  if (stateMode()) return;
+  const hash = route || '';
+  if (location.hash === hash || (!hash && !location.hash)) return;
+  history.pushState(null, '', baseUrl() + hash);
+}
+function restoreHash() {
+  if (stateMode()) return;
+  const top = pages.at(-1)?.route || '';
+  if (location.hash !== top) history.replaceState(null, '', baseUrl() + top);
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- pushed pages ---------- */
+
+export function push({ title = '', body, route, right, onClose, label = 'Back' } = {}) {
+  const content = h('div.page-body');
+  fill(content, body);
+  const bar = h('div.page-bar', h('button.back', { type: 'button', onclick: back }, icon('back'), label), right);
+  const scroll = h('div.page-scroll', h('h1.page-title', title), content);
+  const el = h('section.page.enter', { 'aria-label': title }, bar, scroll);
+  const below = pages.at(-1)?.el || shell.app;
+  const page = { el, body: content, route, onClose, title: scroll.firstChild, close: back };
+  pages.push(page);
+  shell.pages.append(el);
+  shell.pages.style.pointerEvents = 'auto';
+  below.inert = true;
+  el.getBoundingClientRect();
+  el.classList.remove('enter');
+  below.classList.add('under');
+  if (route) writeHash(route);
+  scroll.focus?.();
+  return page;
+}
+
+async function closeTop() {
+  const page = pages.pop();
+  const below = pages.at(-1)?.el || shell.app;
+  below.classList.remove('under');
+  below.inert = false;
+  page.el.classList.add('leave');
+  restoreHash();
+  page.onClose?.();
+  await wait(480);
+  page.el.remove();
+  if (!pages.length) shell.pages.style.pointerEvents = '';
+}
+
+export function back() {
+  if (pages.length) return closeTop();
+}
+
+/* ---------- overlays: bottom sheet, popover, toast ---------- */
+
+function claim(route, close) {
+  if (!route) return;
+  overlays.set(route, close);
+  writeHash(route);
+}
+function release(route) {
+  if (!route) return;
+  overlays.delete(route);
+  restoreHash();
+}
+
+export function openSheet({ title, body, route, onClose } = {}) {
+  const content = h('div.bsheet-body');
+  fill(content, body);
+  const scrim = h('div.scrim', { onclick: () => close() });
+  const el = h('div.bsheet', { role: 'dialog', 'aria-label': title },
+    h('div.bsheet-grip'),
+    h('div.bsheet-head', h('h2.bsheet-title', title), h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: () => close() }, icon('close'))),
+    content);
+  shell.layer.append(scrim, el);
+  el.getBoundingClientRect();
+  scrim.classList.add('on');
+  el.classList.add('on');
+  let open = true;
+  async function close() {
+    if (!open) return;
+    open = false;
+    scrim.classList.remove('on');
+    el.classList.remove('on');
+    release(route);
+    onClose?.();
+    await wait(460);
+    scrim.remove();
+    el.remove();
+  }
+  claim(route, close);
+  return { el, body: content, close };
+}
+
+export function popover(anchor, items, { route } = {}) {
+  const a = anchor.getBoundingClientRect();
+  const s = shell.layer.getBoundingClientRect();
+  const catcher = h('div.pop-catch', { onclick: () => close() });
+  let i = 0;
+  const el = h('div.pop', { role: 'menu', style: { top: `${a.bottom - s.top + 8}px`, right: `${s.right - a.right}px` } },
+    items.map((it) => {
+      const style = { '--i': i++ };
+      if (it.divider) return h('hr.pop-sep', { style });
+      return h('button.pop-item', { type: 'button', role: 'menuitem', style, onclick: () => { close(); it.onclick?.(); } }, it.icon && icon(it.icon), it.label);
+    }));
+  shell.layer.append(catcher, el);
+  let open = true;
+  async function close() {
+    if (!open) return;
+    open = false;
+    el.classList.add('closing');
+    release(route);
+    await wait(150);
+    catcher.remove();
+    el.remove();
+  }
+  claim(route, close);
+  return { el, close };
+}
+
+let toasts = null;
+let toastTimer = 0;
+let toastClose = null;
+
+export function toast(message, { action, duration = 5000 } = {}) {
+  if (!toasts) { toasts = h('div.toasts', { role: 'status' }); shell.layer.append(toasts); }
+  toastClose?.();
+  const el = h('div.toast', h('span', message), action && h('button.toast-action', { type: 'button', onclick: () => { action.onclick?.(); close(); } }, action.label));
+  toasts.append(el);
+  el.getBoundingClientRect();
+  el.classList.add('on');
+  let open = true;
+  async function close() {
+    if (!open) return;
+    open = false;
+    clearTimeout(toastTimer);
+    el.classList.remove('on');
+    await wait(300);
+    el.remove();
+  }
+  toastClose = close;
+  toastTimer = setTimeout(close, duration);
+  return { close };
+}
+
+/* ---------- routing ---------- */
+
+const routes = new Map();
+
+export function register(name, fn) {
+  routes.set(name, fn);
+}
+
+function onHash() {
+  if (stateMode()) return;
+  const hash = location.hash;
+  for (const [route, close] of overlays) if (route !== hash) close();
+  if (overlays.has(hash)) return;
+  const at = pages.findIndex((p) => p.route === hash);
+  if (at >= 0 || !hash) {
+    while (pages.length > at + 1) closeTop();
+    return;
+  }
+  const [name, ...args] = hash.replace(/^#\/?/, '').split('/');
+  routes.get(name)?.(args.map(decodeURIComponent));
+}
+
+export function startRouting() {
+  addEventListener('hashchange', onHash);
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const last = [...shell.layer.querySelectorAll('.bsheet.on, .pop:not(.closing)')].at(-1);
+    if (last) last.querySelector('.icon-btn, .pop-item')?.click();
+    else back();
+  });
+  onHash();
+}
+
+/* ---------- header and theme ---------- */
+
+export function setHero({ title, sub, figure, unit } = {}) {
+  const hero = shell.hero;
+  if (title !== undefined) { fill(hero.title, title); fill(shell.slim.title, title); }
+  if (sub !== undefined) fill(hero.sub, sub);
+  if (figure !== undefined) hero.figure.textContent = figure;
+  if (unit !== undefined) hero.unit.textContent = unit;
+  const fig = hero.figure.textContent;
+  fill(shell.slim.fig, fig ? [fig, hero.unit.textContent && h('small', hero.unit.textContent)] : null);
+}
+
+export function setTheme(mode) {
+  if (mode === 'light' || mode === 'dark') document.documentElement.dataset.theme = mode;
+  else delete document.documentElement.dataset.theme;
+}
+
+// The header collapses on a phone as the page scrolls; on a laptop the sheet scrolls by itself.
+for (const el of [shell.app, shell.sheet]) {
+  el.addEventListener('scroll', () => shell.root.classList.toggle('collapsed', el.scrollTop > 120), { passive: true });
+}

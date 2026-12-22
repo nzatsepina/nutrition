@@ -1,0 +1,72 @@
+/* Design tokens. Every colour is a light-dark() pair; the theme follows the system
+   unless <html data-theme="light|dark"> forces one. */
+
+@font-face { font-family: "Inter"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/inter-400.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-style: normal; font-display: swap; src: url("../fonts/inter-500.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/inter-600.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-style: italic; font-display: swap; src: url("../fonts/inter-700-italic.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 500; font-style: normal; font-display: swap; src: url("../fonts/space-grotesk-500.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/space-grotesk-600.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 700; font-style: normal; font-display: swap; src: url("../fonts/space-grotesk-700.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+
+  /* Basil: the header, and the accent used on the sheet. */
+  --hero-a: light-dark(#2a9566, #1b6c4a);
+  --hero-b: light-dark(#0c5033, #0a3a28);
+  --hero-glow: light-dark(rgb(255 255 255 / .26), rgb(120 230 175 / .16));
+  --hero-glow-2: light-dark(rgb(150 255 205 / .22), rgb(60 190 130 / .14));
+  --on-hero: #fff;
+  --on-hero-dim: rgb(255 255 255 / .74);
+  --on-hero-fill: rgb(255 255 255 / .16);
+  --on-hero-fill-strong: rgb(255 255 255 / .3);
+  --accent: light-dark(#17704a, #5fd09a);
+  --accent-strong: light-dark(#0e5a39, #8be3b8);
+  --accent-soft: light-dark(#e8f4ed, #17302a);
+  --accent-soft-2: light-dark(#cfe7da, #21433a);
+  --on-accent: light-dark(#fff, #06261a);
+
+  /* Neutrals. */
+  --desk: light-dark(#dfe3ea, #0a0c0f);
+  --sheet: light-dark(#fff, #15181c);
+  --raised: light-dark(#fff, #1d2127);
+  --ink: light-dark(#15171c, #eceef2);
+  --ink-2: light-dark(#5b6270, #a3aab7);
+  --ink-3: light-dark(#8a91a0, #6f7684);
+  --line: light-dark(#e4e7ec, #2a2f37);
+  --fill: light-dark(#f1f3f6, #1f242b);
+  --fill-2: light-dark(#e6e9ee, #2a3039);
+  --scrim: light-dark(rgb(15 20 30 / .38), rgb(0 0 0 / .6));
+  --toast-bg: light-dark(#1b1e24, #eceef2);
+  --toast-ink: light-dark(#fff, #15171c);
+
+  /* Cautions are ink and warm amber, never red. */
+  --warn: light-dark(#9a5b00, #f2bd55);
+  --warn-soft: light-dark(#fdf0d6, #3a2c12);
+
+  /* Supplement colours, distinct from basil and from each other. */
+  --multi: light-dark(#d89a14, #f2c04c);
+  --omega: light-dark(#0f5f86, #52b4dd);
+
+  /* Avatar pastels are built from --h in the avatar rule: a var() here would resolve on :root. */
+  --ring: light-dark(#fff, rgb(255 255 255 / .85));
+
+  /* Spacing, radii, type. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 32px; --s8: 48px;
+  --gutter: 24px;
+  --r-sm: 10px; --r-md: 16px; --r-lg: 22px; --r-sheet: 28px; --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --fs-xs: 12px; --fs-sm: 14px; --fs-base: 16px; --fs-md: 18px; --fs-lg: 22px; --fs-xl: 28px;
+  --fs-title: 40px;
+  --fs-figure: clamp(56px, 18vw, 76px);
+
+  --shadow-pop: 0 18px 40px -8px rgb(0 0 0 / .28), 0 2px 8px rgb(0 0 0 / .12);
+  --shadow-card: 0 30px 80px -20px rgb(20 30 50 / .35);
+  --ease-push: cubic-bezier(.32, .72, 0, 1);
+  --ease-pop: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

@@ -15,10 +15,10 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/nzatsepina/nutrition/app"
 	"github.com/nzatsepina/nutrition/internal/access"
 	"github.com/nzatsepina/nutrition/internal/devaccess"
 	"github.com/nzatsepina/nutrition/internal/web"
-	"github.com/nzatsepina/nutrition/prototype"
 )
 
 const team = "example.cloudflareaccess.com"
@@ -48,8 +48,8 @@ func run(ctx context.Context, port int) error {
 		return fmt.Errorf("%w; -port takes another one", err)
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	app := web.New(prototype.Files, access.New(team, audiences), log)
-	server := web.NewServer(signIn.Front(app, "alex@example.com"), log)
+	page := web.New(app.Files, access.New(team, audiences), log)
+	server := web.NewServer(signIn.Front(page, "alex@example.com"), log)
 	go func() {
 		<-ctx.Done()
 		_ = server.Close()

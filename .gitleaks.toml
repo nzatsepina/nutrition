@@ -20,4 +20,4 @@ regexes = [
 
 [[rules.allowlists]]
 description = "licence texts that ship with the fonts"
-paths = ['''^prototype/fonts/''']
+paths = ['''^app/fonts/''']

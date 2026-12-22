@@ -91,14 +91,14 @@ cmd/dev/            the app on your machine, with the sign-in played
 internal/access/    checks the Cloudflare Access proof
 internal/config/    the settings
 internal/web/       serves the page to whoever is signed in
-prototype/          the page: css, js, fonts, and made-up data in js/data.js
+app/                the page: css, js, fonts, and made-up data in js/data.js
 deploy/             compose file and settings to copy
 ```
 
-The page is plain ES modules with no build step. `prototype/viewer.html` shows it in phone and laptop frames
-with a picker for every state (`cd prototype && python3 -m http.server 8000`), and `node scripts/bundle.mjs`
+The page is plain ES modules with no build step. `app/viewer.html` shows it in phone and laptop frames
+with a picker for every state (`cd app && python3 -m http.server 8000`), and `node scripts/bundle.mjs`
 writes it as one HTML file.
 
 ## Licence
 
-GPL-3.0. Inter and Space Grotesk are under the SIL Open Font License; the texts are in `prototype/fonts`.
+GPL-3.0. Inter and Space Grotesk are under the SIL Open Font License; the texts are in `app/fonts`.

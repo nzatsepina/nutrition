@@ -1,5 +1,5 @@
-// Package prototype holds the page's files, so that the program that serves them is one file.
-package prototype
+// Package app holds the page's files, so that the program that serves them is one file.
+package app
 
 import "embed"
 

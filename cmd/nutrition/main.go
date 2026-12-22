@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nzatsepina/nutrition/app"
 	"github.com/nzatsepina/nutrition/internal/access"
 	"github.com/nzatsepina/nutrition/internal/config"
 	"github.com/nzatsepina/nutrition/internal/web"
-	"github.com/nzatsepina/nutrition/prototype"
 )
 
 const (
@@ -64,7 +64,7 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 
 // serve runs the app on these listeners until ctx is done, and closes them.
 func serve(ctx context.Context, c config.Config, site, well net.Listener, log *slog.Logger) (err error) {
-	server := web.NewServer(web.New(prototype.Files, access.New(c.Team, c.Audiences), log), log)
+	server := web.NewServer(web.New(app.Files, access.New(c.Team, c.Audiences), log), log)
 	healthServer := &http.Server{Handler: healthHandler(), ReadHeaderTimeout: 5 * time.Second}
 	served := make(chan error, 2)
 	go func() { served <- server.Serve(site) }()

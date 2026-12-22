@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nzatsepina/nutrition/app"
 	"github.com/nzatsepina/nutrition/internal/access"
 	"github.com/nzatsepina/nutrition/internal/devaccess"
-	"github.com/nzatsepina/nutrition/prototype"
 )
 
 const team = "example.cloudflareaccess.com"
@@ -51,7 +51,7 @@ func proofFor(t *testing.T, a *devaccess.Access) string {
 }
 
 func newApp(log *bytes.Buffer) http.Handler {
-	return New(prototype.Files, access.New(team, audiences), slog.New(slog.NewTextHandler(log, nil)))
+	return New(app.Files, access.New(team, audiences), slog.New(slog.NewTextHandler(log, nil)))
 }
 
 func TestNobodyGetsAnythingWithoutAGoodProof(t *testing.T) {

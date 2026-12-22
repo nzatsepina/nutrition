@@ -12,7 +12,7 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /out/nutrition ./cmd/nutrition
 
 # Fonts are embedded in the binary, so their licences travel beside it.
-RUN mkdir -p /out/licences && cp prototype/fonts/OFL-*.txt /out/licences/
+RUN mkdir -p /out/licences && cp app/fonts/OFL-*.txt /out/licences/
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/nutrition /nutrition

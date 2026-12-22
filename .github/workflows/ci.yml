@@ -299,6 +299,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The one check main's protection asks for. A check skipped because nothing it covers changed is
+  # fine; a skipped matrix job never reports under its own names, so those cannot be asked for.
+  all-checks:
+    name: All checks
+    if: always() && github.event_name == 'pull_request'
+    needs: [changes, tests, lint, secret-scan, vulnerability-scan, dependency-review, browser-tests, docker-build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Fail if any check failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
   # Assemble the two per-arch digests into a single multi-arch manifest list and
   # attach the human tags. Cheap (no build) — just a registry-side manifest op.
   docker-merge:

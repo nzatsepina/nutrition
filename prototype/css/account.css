@@ -50,7 +50,6 @@
 .ac-big { display: inline-flex; align-items: baseline; gap: 6px; color: var(--ink-2); font-size: var(--fs-md); }
 .ac-big b { color: var(--ink); font: 700 var(--fs-xl) / 1 var(--font-display); font-variant-numeric: tabular-nums; }
 .ac-big small { font-size: var(--fs-md); }
-.ac-note { margin: var(--s2) 0 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .ac-target + .ac-target { border-top: 1px solid var(--line); }
 .ac-reset { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 6px; justify-self: start; color: var(--accent); font-size: var(--fs-sm); font-weight: 600; padding: 4px 0; }
 .ac-bmi { display: flex; align-items: center; gap: var(--s4); }

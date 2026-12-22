@@ -40,7 +40,7 @@ export function mount({ store }) {
       }, h('span.mark-ico', icon(m.icon)), m.label));
       taste.replaceChildren(
         h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons),
-        offline ? h('p.mark-note', 'Changes are unavailable offline') : [],
+        offline ? h('p.mark-note', 'Offline') : [],
         store.isUnsaved(key) ? h('div.save-fail', { role: 'alert' },
           icon('alert'),
           h('span', 'Not saved yet'),

@@ -210,8 +210,7 @@ function goalsPage() {
           icon('undo'), `Suggested ${fmt(sug[key])} ${unit}`));
     };
     targetsBox.replaceChildren(
-      target('kcal', 'Calories', 'kcal', 500), target('proteinG', 'Protein', 'g', 10), target('fibreG', 'Fibre', 'g', 5),
-      h('p.ac-note', mine ? 'Your own numbers are in use.' : 'Worked out from your aim, body and activity.'));
+      target('kcal', 'Calories', 'kcal', 500), target('proteinG', 'Protein', 'g', 10), target('fibreG', 'Fibre', 'g', 5));
     const bmi = bmiOf(g);
     bmiBox.replaceChildren(h('span.ac-bmi-num', bmi.value.toFixed(1)), h('span.chip.accent', bmi.range));
     const inputs = targetsBox.querySelectorAll('.ac-target input');

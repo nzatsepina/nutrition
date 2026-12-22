@@ -14,8 +14,12 @@
 //   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
 //   shell                          { hero: { el, extra, account }, sheet, app } containers to fill
 //   setTheme('auto' | 'light' | 'dark')
-// A route given to push/openSheet/popover is written to the hash while it is open,
-// except when the hash holds a '#state=' flag, which is never touched.
+// A route given to push/openSheet/popover is written to the hash while it is open.
+// The hash is read and written through store.js's parseHash, so a state flag in any of
+// its forms ('#offline', '#state=offline', '#day/2?state=offline') is kept, once, as
+// '#route?state=flag'.
+
+import { parseHash } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -157,20 +161,20 @@ export function segmented({ options, value, onchange, tone } = {}) {
 
 const pages = [];
 const overlays = new Map(); // route -> close()
-const stateMode = () => location.hash.startsWith('#state=');
 const baseUrl = () => location.pathname + location.search;
+const bare = (route) => parseHash(route || '').route;
 
-function writeHash(route) {
-  if (stateMode()) return;
-  const hash = route || '';
-  if (location.hash === hash || (!hash && !location.hash)) return;
-  history.pushState(null, '', baseUrl() + hash);
+function hashFor(route, flag) {
+  const r = bare(route);
+  if (flag === 'ready') return r ? `#${r}` : '';
+  return r ? `#${r}?state=${flag}` : `#${flag}`;
 }
-function restoreHash() {
-  if (stateMode()) return;
-  const top = pages.at(-1)?.route || '';
-  if (location.hash !== top) history.replaceState(null, '', baseUrl() + top);
+function setHash(route, mode) {
+  const { route: now, flag } = parseHash(location.hash);
+  if (now !== bare(route)) history[mode](null, '', baseUrl() + hashFor(route, flag));
 }
+const writeHash = (route) => setHash(route, 'pushState');
+const restoreHash = () => setHash(pages.at(-1)?.route, 'replaceState');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -217,12 +221,12 @@ export function back() {
 
 function claim(route, close) {
   if (!route) return;
-  overlays.set(route, close);
+  overlays.set(bare(route), close);
   writeHash(route);
 }
 function release(route) {
   if (!route) return;
-  overlays.delete(route);
+  overlays.delete(bare(route));
   restoreHash();
 }
 
@@ -314,17 +318,16 @@ export function register(name, fn) {
 }
 
 function onHash() {
-  if (stateMode()) return;
-  const hash = location.hash;
+  const { route: hash } = parseHash(location.hash);
   for (const [route, close] of overlays) if (route !== hash) close();
   if (overlays.has(hash)) return;
-  const at = pages.findIndex((p) => p.route === hash);
+  const at = pages.findIndex((p) => bare(p.route) === hash);
   if (at >= 0 || !hash) {
     while (pages.length > at + 1) closeTop();
     return;
   }
-  const [name, ...args] = hash.replace(/^#\/?/, '').split('/');
-  routes.get(name)?.(args.map(decodeURIComponent));
+  const [name, ...args] = hash.replace(/^\//, '').split('/');
+  routes.get(name)?.(args);
 }
 
 export function startRouting() {

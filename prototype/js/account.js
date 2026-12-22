@@ -178,6 +178,8 @@ function goalsPage() {
 
   const derived = h('div.ac-derived');
   function refresh() {
+    const targets = [...derived.querySelectorAll('.ac-target')];
+    const focused = targets.findIndex((t) => t.contains(document.activeElement));
     const sug = suggest(g);
     const live = inForce(g);
     const mine = g.override || {};
@@ -201,6 +203,7 @@ function goalsPage() {
         target('kcal', 'Calories', 'kcal', 500), target('proteinG', 'Protein', 'g', 10), target('fibreG', 'Fibre', 'g', 5),
         g.override && h('button.btn.soft.small.ac-all', { type: 'button', onclick: () => commit({ override: null }) }, icon('undo'), 'Use all suggested')),
       section('Body mass index', h('div.ac-bmi', h('span.ac-bmi-num', bmi.value.toFixed(1)), h('span.chip.accent', bmi.range))));
+    if (focused >= 0) derived.querySelectorAll('.ac-target')[focused]?.querySelector('input')?.focus();
   }
 
   function build() {

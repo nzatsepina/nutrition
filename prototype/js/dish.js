@@ -22,7 +22,7 @@ export function mount({ store }) {
   function openDish(id) {
     const dish = store.dishOf(id);
     if (!dish) {
-      return push({ title: 'Dish', body: h('p.dish-missing', 'This dish is not on the menu'), route: `#dish/${id}` });
+      return push({ title: 'Dish', body: h('p.dish-missing', 'This dish is not on the menu'), route: id ? `#dish/${id}` : undefined });
     }
     let unsub = () => {};
     const taste = h('section.taste');

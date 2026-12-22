@@ -131,15 +131,6 @@ export function dayTotals(index) {
   return { ...sum, meals: meals.length };
 }
 
-// Mean per day over the days reached (today included) that have a plan; days ahead are not shortfalls.
-export function weekAverage() {
-  const reached = [];
-  for (let i = 0; i <= state.todayIndex; i++) if (state.days[i].meals.length) reached.push(dayTotals(i));
-  if (!reached.length) return null;
-  const mean = (k) => Math.round(reached.reduce((s, d) => s + d[k], 0) / reached.length);
-  return { kcal: mean('kcal'), proteinG: mean('proteinG'), fibreG: mean('fibreG'), days: reached.length };
-}
-
 export function vitamins(index) {
   if (!state.days[index].meals.length) return null;
   return vitaminsForDay(index).map((v) => ({ ...v, total: v.food + v.multi + v.omega3 }));

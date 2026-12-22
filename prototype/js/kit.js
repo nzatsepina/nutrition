@@ -46,7 +46,9 @@ export function h(tag, props, ...kids) {
   }
   if (isProps(props)) {
     for (const [k, v] of Object.entries(props)) {
-      if (v == null || v === false) continue;
+      if (v == null) continue;
+      if (k.startsWith('aria-')) { el.setAttribute(k, String(v)); continue; }
+      if (v === false) continue;
       if (k === 'class' || k === 'className') el.classList.add(...String(v).split(/\s+/).filter(Boolean));
       else if (k === 'style' && typeof v === 'object') {
         for (const [p, val] of Object.entries(v)) {

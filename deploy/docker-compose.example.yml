@@ -1,0 +1,16 @@
+name: nutrition
+
+services:
+  nutrition:
+    image: ghcr.io/nzatsepina/nutrition:latest
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    env_file: .env
+    ports:
+      - "127.0.0.1:8090:8080" # plain HTTP: put the tunnel or proxy in front
+    # The image's own health check applies: /nutrition health.

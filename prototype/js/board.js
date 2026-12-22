@@ -14,6 +14,37 @@ function go(route) {
 }
 
 const openDays = new Set();
+
+// The mock week is stored Monday first. Starting on Sunday shows that week's Sunday up front,
+// dated the day before its Monday so the dates keep running.
+function weekView(st) {
+  const order = st.settings.weekStart === 'sunday' ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
+  return order.map((idx) => {
+    const day = st.days[idx];
+    if (idx !== 6 || order[0] !== 6) return { idx, day };
+    const date = new Date(Date.parse(`${st.days[0].date}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+    return { idx, day: { ...day, date } };
+  });
+}
+const todayAt = (st) => weekView(st).findIndex((v) => v.idx === st.todayIndex);
+
+// Mean per day over the days reached (today included) that have a plan; days ahead are not shortfalls.
+function weekAverage(st) {
+  const reached = weekView(st).slice(0, todayAt(st) + 1).filter((v) => v.day.meals.length).map((v) => store.dayTotals(v.idx));
+  if (!reached.length) return null;
+  const mean = (k) => Math.round(reached.reduce((sum, d) => sum + d[k], 0) / reached.length);
+  return { kcal: mean('kcal'), proteinG: mean('proteinG'), fibreG: mean('fibreG'), days: reached.length };
+}
+
+// A redraw replaces the controls; put focus back on the one that had it.
+function redraw(root, build) {
+  const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null;
+  const key = had && `${had.className}|${had.textContent}`;
+  build();
+  if (!had) return;
+  const same = [...root.querySelectorAll('button, a, input, select, textarea, [tabindex]')].find((el) => `${el.className}|${el.textContent}` === key);
+  if (same) same.focus();
+}
 let seenChanges = 0;
 
 /* ---------- small pieces ---------- */
@@ -51,11 +82,13 @@ const problem = () => h('div.bd-problem', h('h2', 'This week didn’t load'),
 
 function chart(st, plan) {
   const t = store.targets();
-  const totals = st.days.map((d, i) => (d.meals.length ? store.dayTotals(i).kcal : null));
+  const week = weekView(st);
+  const todayI = todayAt(st);
+  const totals = week.map((v) => (v.day.meals.length ? store.dayTotals(v.idx).kcal : null));
   const top = Math.max(1.2, ...totals.map((k) => (k ? k / t.kcal : 0))) + 0.05;
-  const cols = st.days.map((d, i) => {
-    const reached = i <= st.todayIndex;
-    const today = i === st.todayIndex;
+  const cols = week.map(({ day: d }, i) => {
+    const reached = i <= todayI;
+    const today = i === todayI;
     const kcal = totals[i];
     const changed = d.meals.some((m) => st.changedMeals.includes(m.id));
     let bar;
@@ -77,17 +110,17 @@ function chart(st, plan) {
 function renderHero(st) {
   const plan = st.ready.plan;
   const t = store.targets();
-  const avg = plan === true ? store.weekAverage() : null;
+  const avg = plan === true ? weekAverage(st) : null;
   setHero({
     title: 'Week so far',
     sub: plan !== true ? '' : avg ? `${avg.days} of 7 days` : 'No meals',
     figure: avg ? fmt(avg.kcal) : '–',
     unit: `of ${fmt(t.kcal)} kcal`,
   });
-  shell.hero.extra.replaceChildren(
+  redraw(shell.hero.extra, () => shell.hero.extra.replaceChildren(
     ...[!st.online && h('span.chip.bd-offline', icon('offline'), 'Offline')].filter(Boolean),
     chart(st, plan),
-    h('div.bd-stats', stat('Protein', avg?.proteinG, t.proteinG, 'g', plan === false), stat('Fibre', avg?.fibreG, t.fibreG, 'g', plan === false)));
+    h('div.bd-stats', stat('Protein', avg?.proteinG, t.proteinG, 'g', plan === false), stat('Fibre', avg?.fibreG, t.fibreG, 'g', plan === false))));
 }
 
 /* ---------- meals ---------- */
@@ -125,9 +158,9 @@ function mealSkeleton() {
   return [0, 1, 2].map(() => h('div.bd-meal.skel', h('i.bone.bd-ic-bone'), h('span.bd-meal-body', bones('40%', '85%', '70%'))));
 }
 
-function meals(i, st) {
+function meals(idx, st) {
   if (st.ready.plan === false) return h('div.bd-meals', mealSkeleton());
-  return h('div.bd-meals', st.days[i].meals.map((m) => mealRow(m, i, st)));
+  return h('div.bd-meals', st.days[idx].meals.map((m) => mealRow(m, idx, st)));
 }
 
 /* ---------- home sheet ---------- */
@@ -155,7 +188,8 @@ function kitchenDoor(st) {
 
 function renderSheet(st) {
   const plan = st.ready.plan;
-  const today = st.days[st.todayIndex];
+  const todayI = todayAt(st);
+  const today = weekView(st)[todayI].day;
   const firstRun = plan === true && st.days.every((d) => !d.meals.length) && st.ready.stock && !st.stock.length;
   const parts = [banner(st), h('div.bd-doors', shopDoor(st), kitchenDoor(st))];
   if (plan === 'error') parts.push(problem());
@@ -163,14 +197,14 @@ function renderSheet(st) {
     parts.push(h('div.bd-offers', planButton(st), h('button.btn.soft', { type: 'button', onclick: () => go('kitchen') }, icon('plus'), 'Add stock')));
   } else {
     if (plan === true && st.days.some((d) => !d.meals.length) && st.days.some((d) => d.meals.length)) parts.push(h('div.bd-offers', planButton(st)));
-    if (plan === true && !today.meals.length && !st.days.every((d) => !d.meals.length)) parts.push(emptyDay(st, st.todayIndex));
+    if (plan === true && !today.meals.length && !st.days.every((d) => !d.meals.length)) parts.push(emptyDay(st));
     else if (plan === false || today.meals.length) {
       parts.push(
-        h('button.bd-today', { type: 'button', onclick: () => openDay(st.todayIndex) }, h('span', 'Today'), h('small', dateOf(today.date)), icon('forward')),
+        h('button.bd-today', { type: 'button', onclick: () => openDay(todayI) }, h('span', 'Today'), h('small', dateOf(today.date)), icon('forward')),
         meals(st.todayIndex, st));
     } else if (plan === true) parts.push(h('div.bd-offers', planButton(st)));
   }
-  shell.sheet.replaceChildren(...parts.filter(Boolean));
+  redraw(shell.sheet, () => shell.sheet.replaceChildren(...parts.filter(Boolean)));
 }
 
 /* ---------- day page ---------- */
@@ -191,23 +225,23 @@ function totalRow(label, value, target, unit) {
 
 function renderDay({ i, body }) {
   const st = store.getState();
-  const day = st.days[i];
+  const { idx, day } = weekView(st)[i];
   const t = store.targets();
   const planned = day.meals.length > 0;
-  const tot = store.dayTotals(i);
+  const tot = store.dayTotals(idx);
   const parts = [
-    h('div.bd-day-head', h('span', dateOf(day.date)), i === st.todayIndex && h('span.chip.accent', 'Today'), !st.online && h('span.chip.bd-offline', icon('offline'), 'Offline')),
+    h('div.bd-day-head', h('span', dateOf(day.date)), idx === st.todayIndex && h('span.chip.accent', 'Today'), !st.online && h('span.chip.bd-offline', icon('offline'), 'Offline')),
     banner(st),
   ];
   if (st.ready.plan === 'error') parts.push(problem());
-  else if (st.ready.plan === false) parts.push(meals(i, st));
+  else if (st.ready.plan === false) parts.push(meals(idx, st));
   else if (!planned) parts.push(emptyDay(st));
   else {
-    parts.push(meals(i, st),
+    parts.push(meals(idx, st),
       h('div.bd-totals', totalRow('Calories', tot.kcal, t.kcal, 'kcal'), totalRow('Protein', tot.proteinG, t.proteinG, 'g'), totalRow('Fibre', tot.fibreG, t.fibreG, 'g')),
-      h('button.bd-link', { type: 'button', onclick: () => go(`vitamins/${i}`) }, icon('sliders'), h('span', 'Vitamins and minerals'), icon('forward')));
+      h('button.bd-link', { type: 'button', onclick: () => go(`vitamins/${idx}`) }, icon('sliders'), h('span', 'Vitamins and minerals'), icon('forward')));
   }
-  body.replaceChildren(...parts.filter(Boolean));
+  redraw(body, () => body.replaceChildren(...parts.filter(Boolean)));
 }
 
 function openDay(i) {
@@ -215,7 +249,7 @@ function openDay(i) {
   const st = store.getState();
   const entry = { i, body: null };
   const tail = st.flag === 'ready' ? '' : `?state=${st.flag}`;
-  const page = push({ title: st.days[i].weekday, route: `#day/${i}${tail}`, onClose: () => openDays.delete(entry) });
+  const page = push({ title: weekView(st)[i].day.weekday, route: `#day/${i}${tail}`, onClose: () => openDays.delete(entry) });
   entry.body = page.body;
   openDays.add(entry);
   renderDay(entry);

@@ -1,0 +1,253 @@
+// The kitchen page: what is in the fridge, freezer and pantry, and what to buy more of.
+import { h, icon, push, openSheet, toast, register, segmented } from './kit.js';
+import * as store from './store.js';
+
+const PLACES = [
+  { value: 'fridge', label: 'Fridge', icon: 'fridge' },
+  { value: 'freezer', label: 'Freezer', icon: 'snow' },
+  { value: 'pantry', label: 'Pantry', icon: 'jar' },
+];
+const GROUPS = [{ key: 'useSoon', label: 'Use soon', icon: 'clock' }, ...PLACES.map((p) => ({ key: p.value, label: p.label, icon: p.icon }))];
+const STANDING_ICON = { enough: 'check', 'buy-more': 'cart', 'might-run-short': 'alert', 'not-in-plan': 'minus' };
+const LEVEL_NAME = Object.fromEntries(store.levels.map((l) => [l.id, l.label]));
+
+const placeLabel = (id) => PLACES.find((p) => p.value === id).label;
+const standingLabel = (id) => ({ enough: 'Enough', 'buy-more': 'Buy more', 'might-run-short': 'Might run short', 'not-in-plan': 'Not in plan' })[id];
+
+function singular(unit) {
+  if (unit === 'loaves') return 'loaf';
+  if (/(x|ch|sh|ss)es$/.test(unit)) return unit.slice(0, -2);
+  return unit.replace(/s$/, '');
+}
+const unitFor = (item) => (item.count === 1 ? singular(item.unit) : item.unit);
+
+let page = null;
+let unsubscribe = null;
+let query = '';
+let searching = false;
+let ui = null;
+
+/* ---------- page ---------- */
+
+export function openKitchen() {
+  if (page) return page;
+  query = '';
+  searching = false;
+  ui = buildFrame();
+  page = push({
+    title: 'Kitchen',
+    route: 'kitchen',
+    body: [ui.bar, ui.notice, ui.list],
+    right: h('button.icon-btn', { type: 'button', 'aria-label': 'Add item', onclick: () => openItemSheet() }, icon('plus')),
+    onClose: () => { unsubscribe?.(); unsubscribe = null; page = null; ui = null; },
+  });
+  unsubscribe = store.subscribe(render);
+  render();
+  return page;
+}
+
+function buildFrame() {
+  const count = h('span.chip.k-count');
+  const input = h('input.k-input', {
+    type: 'search', 'aria-label': 'Search the kitchen', autocomplete: 'off', enterkeyhint: 'search',
+    oninput: () => { query = input.value; renderList(); },
+    onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); setSearching(false); } },
+  });
+  const toggle = h('button.k-search-btn', { type: 'button', 'aria-label': 'Search', onclick: () => setSearching(true) }, icon('search'));
+  const close = h('button.k-search-close', { type: 'button', 'aria-label': 'Close search', onclick: () => setSearching(false) }, icon('close'));
+  const rest = h('span.k-search-rest', input, close);
+  const pill = h('div.k-search', toggle, rest);
+  rest.inert = true;
+  function setSearching(on) {
+    searching = on;
+    pill.classList.toggle('open', on);
+    bar.classList.toggle('searching', on);
+    rest.inert = !on;
+    toggle.setAttribute('aria-expanded', on);
+    if (on) input.focus(); else { input.value = ''; query = ''; toggle.focus(); renderList(); }
+  }
+  const bar = h('div.k-bar', count, pill);
+  return { bar, count, input, notice: h('div.k-notice'), list: h('div.k-list') };
+}
+
+function render() {
+  if (!ui) return;
+  const state = store.getState();
+  const missing = store.missingCount();
+  ui.count.replaceChildren(icon('cart'), state.ready.stock && state.stock.length ? `${missing} to buy` : 'Kitchen');
+  ui.count.classList.toggle('warn', missing > 0);
+  ui.count.hidden = !state.ready.stock || !state.stock.length;
+  renderNotice(state);
+  renderList();
+}
+
+function renderNotice(state) {
+  const n = state.unsaved.length;
+  const retry = () => {
+    const r = store.retry();
+    if (!r.ok) toast('Still offline');
+  };
+  ui.notice.replaceChildren(...(!n && state.online ? [] : [
+    h('div.k-banner', { role: 'status' },
+      icon(state.online ? 'alert' : 'offline'),
+      h('span', state.online ? `${n} not saved` : n ? `Offline, ${n} waiting` : 'Offline'),
+      n || !state.online ? h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry') : null),
+  ]));
+}
+
+function renderList() {
+  if (!ui) return;
+  const state = store.getState();
+  const q = query.trim().toLowerCase();
+  if (!state.ready.stock) return ui.list.replaceChildren(skeleton());
+  if (!state.stock.length) {
+    return ui.list.replaceChildren(emptyState('fridge', 'The kitchen is empty', h('button.btn.primary', { type: 'button', onclick: () => openItemSheet() }, icon('plus'), 'Add an item')));
+  }
+  const groups = store.stockGroups();
+  const parts = [];
+  let shown = 0;
+  for (const g of GROUPS) {
+    const items = groups[g.key].filter((it) => !q || it.name.toLowerCase().includes(q));
+    if (!items.length) continue;
+    shown += items.length;
+    parts.push(h('section.k-group', h('h2.head-row', h('span.k-group-name', icon(g.icon), g.label), h('small.num', items.length)), h('div.rows', items.map((it) => row(it, g.key === 'useSoon')))));
+  }
+  if (!shown) {
+    parts.push(emptyState('search', `Nothing matches “${query.trim()}”`, h('button.btn.soft', { type: 'button', onclick: () => openItemSheet({ name: query.trim() }) }, icon('plus'), 'Add it')));
+  }
+  ui.list.replaceChildren(...parts);
+}
+
+function emptyState(iconName, title, action) {
+  return h('div.k-empty', h('span.k-empty-art', icon(iconName)), h('p.k-empty-title', title), action);
+}
+
+function skeleton() {
+  return h('div.k-skeleton', { 'aria-hidden': 'true' }, [0, 1, 2, 3, 4, 5].map((i) =>
+    h('div.k-row', h('div', h('i.bone', { style: { width: `${48 + (i * 17) % 30}%`, height: '18px' } }), h('i.bone', { style: { width: '30%', height: '14px', marginTop: '8px' } })), h('i.bone', { style: { width: '120px', height: '40px', borderRadius: '999px' } }))));
+}
+
+/* ---------- rows ---------- */
+
+function row(item, showPlace) {
+  const standing = store.standing(item);
+  const unsaved = store.isUnsaved(`count:${item.id}`) || store.isUnsaved(`stock:${item.id}`);
+  const sub = h('div.k-sub',
+    h('span.k-standing', { class: standing }, icon(STANDING_ICON[standing], 14), standingLabel(standing)),
+    showPlace ? h('span.k-place', icon(PLACES.find((p) => p.value === item.place).icon, 14), placeLabel(item.place)) : null,
+    unsaved ? h('button.k-unsaved', { type: 'button', onclick: () => { if (!store.retry().ok) toast('Still offline'); } }, icon('refresh', 14), 'Not saved') : null);
+  const name = h('button.k-name', { type: 'button', 'aria-label': `Edit ${item.name}`, onclick: () => openItemSheet(item) }, item.name);
+  const el = h('div.k-row', { class: item.kind, dataset: { id: item.id } }, h('div.k-main', name, sub));
+  if (item.kind === 'count') el.append(stepper(item));
+  else el.append(h('span.k-level-word', LEVEL_NAME[item.level]), levels(item));
+  return el;
+}
+
+function stepper(item) {
+  const step = (d) => () => { store.changeCount(item.id, d); };
+  return h('div.k-step', { role: 'group', 'aria-label': `${item.name} quantity` },
+    h('button.k-btn', { type: 'button', 'aria-label': `One less ${item.name}`, disabled: item.count <= 0, onclick: step(-1) }, icon('minus')),
+    h('span.k-qty', h('b.num', item.count), h('small', unitFor(item))),
+    h('button.k-btn', { type: 'button', 'aria-label': `One more ${item.name}`, onclick: step(1) }, icon('plus')));
+}
+
+function levels(item) {
+  const at = store.levels.findIndex((l) => l.id === item.level);
+  return h('div.k-levels',
+    h('div.k-meter', { role: 'radiogroup', 'aria-label': `${item.name} amount` },
+      store.levels.map((l, i) => h('button.k-seg', {
+        type: 'button', role: 'radio', 'aria-checked': i === at, 'aria-label': l.label, title: l.label, class: i <= at ? 'on' : '',
+        onclick: () => store.setLevel(item.id, l.id),
+      }, h('i')))),
+    h('button.k-full', { type: 'button', 'aria-label': `${item.name}: plenty`, disabled: item.level === 'plenty', onclick: () => store.setLevel(item.id, 'plenty') }, icon('plus', 14), 'Plenty'));
+}
+
+/* ---------- add and edit ---------- */
+
+function openItemSheet(seed = {}) {
+  const editing = !!seed.id;
+  const draft = {
+    name: seed.name || '',
+    kind: seed.kind || 'count',
+    unit: seed.unit || 'pieces',
+    place: seed.place || 'fridge',
+    useSoon: !!seed.useSoon,
+  };
+  const save = h('button.btn.primary.block', { type: 'button', onclick: submit }, editing ? 'Save' : 'Add');
+  const name = h('input.input', { type: 'text', value: draft.name, 'aria-label': 'Name', autocomplete: 'off', maxlength: 60, oninput: () => { draft.name = name.value; check(); } });
+  const unit = h('input.input', { type: 'text', value: draft.unit, 'aria-label': 'Unit', autocomplete: 'off', maxlength: 24, oninput: () => { draft.unit = unit.value; check(); } });
+  const unitField = h('label.field', h('span.label', 'Unit'), unit);
+  const kind = segmented({
+    options: [{ value: 'count', label: 'Countable' }, { value: 'level', label: 'Uncountable' }], value: draft.kind,
+    onchange: (v) => { draft.kind = v; unitField.hidden = v !== 'count'; check(); },
+  });
+  const place = segmented({ options: PLACES.map((p) => ({ value: p.value, label: p.label })), value: draft.place, onchange: (v) => { draft.place = v; } });
+  const soon = h('button.k-switch', { type: 'button', role: 'switch', 'aria-checked': draft.useSoon, onclick: () => { draft.useSoon = !draft.useSoon; soon.setAttribute('aria-checked', draft.useSoon); } },
+    h('span', icon('clock'), 'Use soon'), h('i.k-knob'));
+  unitField.hidden = draft.kind !== 'count';
+
+  function check() {
+    save.disabled = !draft.name.trim() || (draft.kind === 'count' && !draft.unit.trim());
+  }
+
+  const sheet = openSheet({
+    title: editing ? 'Edit item' : 'Add an item',
+    route: editing ? `add/${seed.id}` : 'add',
+    body: [
+      h('label.field', h('span.label', 'Name'), name),
+      h('div.field', h('span.label', 'Kind'), kind),
+      unitField,
+      h('div.field', h('span.label', 'Place'), place),
+      soon,
+      save,
+      editing ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
+    ],
+  });
+  check();
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !save.disabled) submit(); });
+  if (!editing) setTimeout(() => name.focus({ preventScroll: true }), 480);
+
+  function submit() {
+    const state = store.getState();
+    const label = draft.name.trim();
+    const isCount = draft.kind === 'count';
+    const id = seed.id || `k-new-${Date.now().toString(36)}${state.stock.length}`;
+    const result = store.save({ kind: 'stock', key: `stock:${id}`, label }, () => {
+      let item = state.stock.find((s) => s.id === id);
+      const created = !item;
+      if (created) item = { id, need: null };
+      const changedKind = !created && item.kind !== draft.kind;
+      Object.assign(item, { name: label, kind: draft.kind, place: draft.place, useSoon: draft.useSoon });
+      if (changedKind) item.need = null;
+      if (isCount) {
+        item.unit = draft.unit.trim();
+        if (typeof item.count !== 'number') item.count = 1;
+        delete item.level;
+      } else {
+        if (!item.level) item.level = 'some';
+        delete item.unit;
+        delete item.count;
+      }
+      if (created) state.stock.push(item);
+    });
+    if (result.blocked) return toast('Needs a connection');
+    sheet.close();
+  }
+
+  function remove() {
+    const result = store.removeStock(seed.id);
+    if (result.blocked) return toast('Needs a connection');
+    sheet.close();
+    toast(`${seed.name} removed`, { action: { label: 'Undo', onclick: () => store.undoRemove() } });
+  }
+}
+
+/* ---------- mount ---------- */
+
+export function mount() {
+  register('kitchen', () => { openKitchen(); });
+  register('add', ([id]) => {
+    openKitchen();
+    openItemSheet(id ? store.getState().stock.find((s) => s.id === id) : {});
+  });
+}

@@ -25,6 +25,7 @@ let page = null;
 let unsubscribe = null;
 let query = '';
 let searching = false;
+let placeFilter = 'all';
 let ui = null;
 
 /* ---------- page ---------- */
@@ -33,12 +34,12 @@ export function openKitchen() {
   if (page) return page;
   query = '';
   searching = false;
+  placeFilter = 'all';
   ui = buildFrame();
   page = push({
     title: 'Kitchen',
     route: 'kitchen',
-    body: [ui.bar, ui.notice, ui.list],
-    right: h('button.icon-btn', { type: 'button', 'aria-label': 'Add item', onclick: () => openItemSheet() }, icon('plus')),
+    body: [ui.figure, ui.bar, ui.notice, ui.filter, ui.list],
     onClose: () => { unsubscribe?.(); unsubscribe = null; page = null; ui = null; },
   });
   unsubscribe = store.subscribe(render);
@@ -47,7 +48,6 @@ export function openKitchen() {
 }
 
 function buildFrame() {
-  const count = h('span.chip.k-count');
   const input = h('input.k-input', {
     type: 'search', 'aria-label': 'Search the kitchen', autocomplete: 'off', enterkeyhint: 'search',
     oninput: () => { query = input.value; renderList(); },
@@ -66,17 +66,26 @@ function buildFrame() {
     toggle.setAttribute('aria-expanded', on);
     if (on) input.focus(); else { input.value = ''; query = ''; toggle.focus(); renderList(); }
   }
-  const bar = h('div.k-bar', count, pill);
-  return { bar, count, input, notice: h('div.k-notice'), list: h('div.k-list') };
+  const add = h('button.k-add', { type: 'button', 'aria-label': 'Add item', onclick: () => openItemSheet() }, icon('plus', 24));
+  const bar = h('div.k-bar', pill, add);
+  const filter = segmented({ options: [{ value: 'all', label: 'All' }, ...PLACES.map((p) => ({ value: p.value, label: p.label }))], value: placeFilter, onchange: (v) => { placeFilter = v; renderList(); } });
+  filter.classList.add('k-filter');
+  const figure = h('div.k-figure', h('div.k-figure-row', h('span.k-fig.num'), h('span.k-fig-unit', 'to buy')), h('p.k-summary'));
+  return { bar, add, figure, filter, input, pill, notice: h('div.k-notice'), list: h('div.k-list') };
 }
 
 function render() {
   if (!ui) return;
   const state = store.getState();
   const missing = store.missingCount();
-  ui.count.replaceChildren(icon('cart'), state.ready.stock && state.stock.length ? `${missing} to buy` : 'Kitchen');
-  ui.count.classList.toggle('warn', missing > 0);
-  ui.count.hidden = !state.ready.stock || !state.stock.length;
+  const has = state.ready.stock && state.stock.length > 0;
+  const counts = store.standingCounts();
+  const soon = state.stock.filter((it) => it.useSoon).length;
+  ui.figure.hidden = !has;
+  ui.bar.hidden = !has;
+  ui.filter.hidden = !has;
+  ui.figure.querySelector('.k-fig').textContent = missing;
+  ui.figure.querySelector('.k-summary').textContent = `${counts['might-run-short']} might run short, ${soon} to use soon`;
   renderNotice(state);
   renderList();
 }
@@ -90,7 +99,7 @@ function renderNotice(state) {
   ui.notice.replaceChildren(...(!n && state.online ? [] : [
     h('div.k-banner', { role: 'status' },
       icon(state.online ? 'alert' : 'offline'),
-      h('span', state.online ? `${n} not saved` : n ? `Offline, ${n} waiting` : 'Offline'),
+      h('span', [!state.online && 'Offline', n > 0 && `${n} not saved`].filter(Boolean).join(' · ')),
       n || !state.online ? h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry') : null),
   ]));
 }
@@ -108,13 +117,15 @@ function renderList() {
   const parts = [];
   let shown = 0;
   for (const g of GROUPS) {
-    const items = groups[g.key].filter((it) => !q || it.name.toLowerCase().includes(q));
+    const items = groups[g.key].filter((it) => (placeFilter === 'all' || it.place === placeFilter) && (!q || it.name.toLowerCase().includes(q)));
     if (!items.length) continue;
     shown += items.length;
     parts.push(h('section.k-group', h('h2.head-row', h('span.k-group-name', icon(g.icon), g.label), h('small.num', items.length)), h('div.rows', items.map((it) => row(it, g.key)))));
   }
-  if (!shown) {
-    parts.push(emptyState('search', `Nothing matches “${query.trim()}”`, h('button.btn.soft', { type: 'button', onclick: () => openItemSheet({ name: query.trim() }) }, icon('plus'), 'Add it')));
+  if (!shown && q) {
+    parts.push(emptyState('search', 'No matches', h('button.btn.soft.k-add-query', { type: 'button', onclick: () => openItemSheet({ name: query.trim() }) }, h('span', `Add ${query.trim()}`))));
+  } else if (!shown) {
+    parts.push(emptyState('fridge', `Nothing in the ${placeLabel(placeFilter).toLowerCase()}`));
   }
   ui.list.replaceChildren(...parts);
   if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"][data-group="${kept.group}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
@@ -129,7 +140,7 @@ function focusedControl() {
 }
 
 function emptyState(iconName, title, action) {
-  return h('div.k-empty', h('span.k-empty-art', icon(iconName)), h('p.k-empty-title', title), action);
+  return h('div.k-empty', h('span.k-empty-art', icon(iconName)), h('p.k-empty-title', title), action || null);
 }
 
 function skeleton() {
@@ -183,19 +194,29 @@ function openItemSheet(seed = {}) {
     unit: seed.unit || 'pieces',
     place: seed.place || 'fridge',
     useSoon: !!seed.useSoon,
+    count: typeof seed.count === 'number' ? seed.count : 1,
   };
   const save = h('button.btn.primary.block', { type: 'button', onclick: submit }, editing ? 'Save' : 'Add');
   const name = h('input.input', { type: 'text', value: draft.name, 'aria-label': 'Name', autocomplete: 'off', maxlength: 60, oninput: () => { draft.name = name.value; check(); } });
-  const unit = h('input.input', { type: 'text', value: draft.unit, 'aria-label': 'Unit', autocomplete: 'off', maxlength: 24, oninput: () => { draft.unit = unit.value; check(); } });
+  const unit = h('input.input', { type: 'text', value: draft.unit, 'aria-label': 'Unit', autocomplete: 'off', maxlength: 24, oninput: () => { draft.unit = unit.value; showQty(); check(); } });
   const unitField = h('label.field', h('span.label', 'Unit'), unit);
+  const qty = h('b.num');
+  const qtyUnit = h('small');
+  const showQty = () => { qty.textContent = draft.count; qtyUnit.textContent = unitFor({ unit: draft.unit.trim() || 'units', count: draft.count }); less.setAttribute('aria-disabled', draft.count <= 0); };
+  const bump = (d) => () => { if (draft.count + d < 0) return; draft.count += d; showQty(); };
+  const less = h('button.k-btn', { type: 'button', 'aria-label': 'One less', onclick: bump(-1) }, icon('minus'));
+  const qtyField = h('div.field', h('span.label', 'Quantity'),
+    h('div.k-step', { role: 'group', 'aria-label': 'Quantity' }, less, h('span.k-qty', qty, qtyUnit), h('button.k-btn', { type: 'button', 'aria-label': 'One more', onclick: bump(1) }, icon('plus'))));
+  const pair = h('div.k-pair', unitField, qtyField);
   const kind = segmented({
-    options: [{ value: 'count', label: 'Countable' }, { value: 'level', label: 'Uncountable' }], value: draft.kind,
-    onchange: (v) => { draft.kind = v; unitField.hidden = v !== 'count'; check(); },
+    options: [{ value: 'count', label: 'Counted' }, { value: 'level', label: 'By level' }], value: draft.kind,
+    onchange: (v) => { draft.kind = v; pair.hidden = v !== 'count'; check(); },
   });
   const place = segmented({ options: PLACES.map((p) => ({ value: p.value, label: p.label })), value: draft.place, onchange: (v) => { draft.place = v; } });
   const soon = h('button.k-switch', { type: 'button', role: 'switch', 'aria-checked': draft.useSoon, onclick: () => { draft.useSoon = !draft.useSoon; soon.setAttribute('aria-checked', draft.useSoon); } },
     h('span', icon('clock'), 'Use soon'), h('i.k-knob'));
-  unitField.hidden = draft.kind !== 'count';
+  pair.hidden = draft.kind !== 'count';
+  showQty();
 
   function check() {
     save.disabled = !draft.name.trim() || (draft.kind === 'count' && !draft.unit.trim());
@@ -207,7 +228,7 @@ function openItemSheet(seed = {}) {
     body: [
       h('label.field', h('span.label', 'Name'), name),
       h('div.field', h('span.label', 'Kind'), kind),
-      unitField,
+      pair,
       h('div.field', h('span.label', 'Place'), place),
       soon,
       save,
@@ -232,7 +253,7 @@ function openItemSheet(seed = {}) {
       if (changedKind) item.need = null;
       if (isCount) {
         item.unit = draft.unit.trim();
-        if (typeof item.count !== 'number') item.count = 1;
+        item.count = draft.count;
         delete item.level;
       } else {
         if (!item.level) item.level = 'some';

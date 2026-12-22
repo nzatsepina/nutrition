@@ -1,5 +1,5 @@
 // The week board (home) and the day page.
-import { h, icon, push, register, setHero, shell, toast } from './kit.js';
+import { h, icon, setHero, shell, toast } from './kit.js';
 import * as store from './store.js';
 
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -13,7 +13,39 @@ function go(route) {
   location.hash = `#${route}${flag === 'ready' ? '' : `?state=${flag}`}`;
 }
 
-const openDays = new Set();
+// The day shown under the week: null follows today; a number is a position in the week, kept in the hash as day/<i>.
+let picked = null;
+const pickedAt = (st) => (picked ?? todayAt(st));
+
+function writeDay(i, mode) {
+  const { flag } = store.getState();
+  const hash = i == null ? (flag === 'ready' ? '' : `#${flag}`) : `#day/${i}${flag === 'ready' ? '' : `?state=${flag}`}`;
+  history[mode](null, '', location.pathname + location.search + hash);
+}
+
+// Choosing a column pushes one history entry, so Back returns to today; stepping within the week replaces it.
+function pick(i) {
+  if (!Number.isInteger(i) || i < 0 || i > 6) return;
+  if (i === picked) return;
+  if (picked == null) { location.hash = `#day/${i}${store.getState().flag === 'ready' ? '' : `?state=${store.getState().flag}`}`; return; }
+  picked = i;
+  writeDay(i, 'replaceState');
+  render();
+}
+
+let lastRoute = '';
+function onHash() {
+  const route = store.parseHash(location.hash).route;
+  const m = /^day\/([0-6])$/.exec(route);
+  if (m) picked = Number(m[1]);
+  else if (!route && /^day\//.test(lastRoute)) picked = null;
+  lastRoute = route;
+  render();
+  // Closing a pushed page (Back) blanks the route; put the open day back once that has settled.
+  setTimeout(() => {
+    if (picked != null && !store.parseHash(location.hash).route) { writeDay(picked, 'replaceState'); lastRoute = `day/${picked}`; }
+  });
+}
 
 // The mock week is stored Monday first. Starting on Sunday shows that week's Sunday up front,
 // dated the day before its Monday so the dates keep running.
@@ -39,13 +71,15 @@ function weekAverage(st) {
 // A redraw replaces the controls; put focus back on the one that had it.
 function redraw(root, build) {
   const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null;
-  const key = had && `${had.className}|${had.textContent}`;
+  const keyOf = (el) => `${el.className}|${el.textContent}|${el.getAttribute('aria-label')}`;
+  const key = had && keyOf(had);
   build();
   if (!had) return;
-  const same = [...root.querySelectorAll('button, a, input, select, textarea, [tabindex]')].find((el) => `${el.className}|${el.textContent}` === key);
+  const same = [...root.querySelectorAll('button, a, input, select, textarea, [tabindex]')].find((el) => keyOf(el) === key);
   if (same) same.focus();
 }
 let seenChanges = 0;
+const UPDATED = '14:05';
 
 /* ---------- small pieces ---------- */
 
@@ -54,25 +88,28 @@ const bones = (...widths) => widths.map((w) => h('i.bone', { style: { width: w, 
 function stat(label, value, target, unit, loading) {
   let body;
   if (loading) body = h('i.bone', { style: { width: '84px', height: '28px' } });
-  else if (target == null) body = h('span.bd-stat-val', 'Not set');
-  else body = [h('span.bd-stat-val', value == null ? '–' : fmt(value)), h('span.bd-stat-of', `of ${fmt(target)} ${unit}`)];
+  else if (target == null) body = [h('span.bd-stat-val', value == null ? h('span.dash', '–') : fmt(value)), h('span.bd-stat-of', `${value == null ? '' : `${unit}, `}no target`)];
+  else body = [h('span.bd-stat-val', value == null ? h('span.dash', '–') : fmt(value)), h('span.bd-stat-of', `of ${fmt(target)} ${unit}`)];
   return h('div.bd-stat', h('span.bd-stat-label', label), h('div.bd-stat-row', body));
 }
 
 function banner(st) {
-  if (!st.unsaved.length) return null;
   const retry = () => {
     const r = store.retry();
     if (!r.ok) toast('Still offline');
   };
-  return h('div.bd-banner', h('span', `${st.unsaved.length} not saved`), h('button.btn.small.soft', { type: 'button', onclick: retry }, 'Retry'));
+  const rows = [
+    !st.online && h('div.bd-banner', icon('offline'), h('b', 'Offline'), h('span.bd-banner-note', `Updated ${UPDATED}`)),
+    st.unsaved.length > 0 && h('div.bd-banner', h('b', `${st.unsaved.length} not saved`), h('button.btn.small.bd-retry', { type: 'button', onclick: retry }, 'Retry')),
+  ].filter(Boolean);
+  return rows.length ? h('div.bd-banners', rows) : null;
 }
 
-function planButton(st) {
+function planButton(st, label) {
   const empty = st.days.filter((d) => !d.meals.length).length;
   if (!empty) return null;
   return h('button.btn.primary.bd-plan', { type: 'button', disabled: !store.canChange('plan'), onclick: () => store.planEmptyDays() },
-    icon('calendar'), empty === 7 ? 'Plan the week' : 'Plan the empty days');
+    icon('calendar'), label || (empty === 7 ? 'Plan the week' : 'Plan the empty days'));
 }
 
 const problem = () => h('div.bd-problem', h('h2', 'This week didn’t load'),
@@ -84,26 +121,24 @@ function chart(st, plan) {
   const t = store.targets();
   const week = weekView(st);
   const todayI = todayAt(st);
+  const pickI = pickedAt(st);
   const totals = week.map((v) => (v.day.meals.length ? store.dayTotals(v.idx).kcal : null));
-  const top = Math.max(1.2, ...totals.map((k) => (k ? k / t.kcal : 0))) + 0.05;
+  const anyPlanned = totals.some(Boolean);
+  const top = Math.min(1.6, Math.max(1, ...totals.map((k) => (k ? k / t.kcal : 0))));
   const cols = week.map(({ day: d }, i) => {
-    const reached = i <= todayI;
-    const today = i === todayI;
-    const kcal = totals[i];
     const changed = d.meals.some((m) => st.changedMeals.includes(m.id));
-    let bar;
+    const kcal = totals[i];
+    let bar = null;
     let p = 0;
-    if (plan === false) { bar = h('i.bone.bd-bar'); p = (0.5 + ((i * 37) % 40) / 100) / top; }
-    else if (plan === 'error') bar = null;
-    else if (kcal) { bar = h('i.bd-bar', { class: reached ? 'solid' : 'future' }); p = kcal / t.kcal / top; }
-    else bar = h('i.bd-bar.stub');
-    return h('button.bd-col', { type: 'button', class: today ? 'today' : '', style: { '--p': p }, 'aria-label': `${d.weekday} ${dateOf(d.date)}`, onclick: () => openDay(i) },
-      h('span.bd-plot', kcal && today && plan === true && h('span.bd-val', fmt(kcal)), bar),
+    if (plan === true && kcal) { p = Math.min(top, kcal / t.kcal); bar = h('i.bd-bar', { class: i === pickI ? 'pick' : i <= todayI ? 'past' : 'future' }); }
+    else if (plan === true && anyPlanned) bar = h('i.bd-bar.stub');
+    return h('button.bd-col', { type: 'button', class: i === pickI ? 'pick' : i === todayI ? 'today' : '', style: { '--p': p }, 'aria-label': `${d.weekday} ${dateOf(d.date)}`, 'aria-current': i === pickI ? 'true' : null, onclick: () => (i === picked ? (picked = null, writeDay(null, 'replaceState'), render()) : pick(i)) },
+      h('span.bd-plot', kcal && i === pickI && plan === true && h('span.bd-val', fmt(kcal)), bar),
       h('span.bd-wd', d.weekday[0]),
       h('span.bd-dn', { class: changed ? 'changed' : '' }, dayNumber(d.date)));
   });
-  return h('div.bd-chart', { style: { '--line': 1 - 1 / top } },
-    h('div.bd-line', h('span', fmt(t.kcal))),
+  return h('div.bd-chart', { style: { '--top': top } },
+    h('div.bd-line'),
     h('div.bd-week', cols));
 }
 
@@ -114,11 +149,10 @@ function renderHero(st) {
   setHero({
     title: 'Week so far',
     sub: plan !== true ? '' : avg ? `${avg.days} of 7 days` : 'No meals',
-    figure: avg ? fmt(avg.kcal) : '–',
+    figure: avg ? fmt(avg.kcal) : '',
     unit: `of ${fmt(t.kcal)} kcal`,
   });
   redraw(shell.hero.extra, () => shell.hero.extra.replaceChildren(
-    ...[!st.online && h('span.chip.bd-offline', icon('offline'), 'Offline')].filter(Boolean),
     chart(st, plan),
     h('div.bd-stats', stat('Protein', avg?.proteinG, t.proteinG, 'g', plan === false), stat('Fibre', avg?.fibreG, t.fibreG, 'g', plan === false))));
 }
@@ -186,73 +220,55 @@ function kitchenDoor(st) {
     h('div.bd-door-sub', `${store.stockGroups().useSoon.length} to use soon`)));
 }
 
-function renderSheet(st) {
-  const plan = st.ready.plan;
+function strip(st) {
+  const view = weekView(st);
+  const i = pickedAt(st);
+  const d = view[i].day;
+  const step = (by) => h('button.bd-step', { type: 'button', 'aria-label': by < 0 ? 'Previous day' : 'Next day', disabled: i + by < 0 || i + by > 6, onclick: () => pick(i + by) }, icon(by < 0 ? 'back' : 'forward'));
   const todayI = todayAt(st);
-  const today = weekView(st)[todayI].day;
-  const firstRun = plan === true && st.days.every((d) => !d.meals.length) && st.ready.stock && !st.stock.length;
-  const parts = [banner(st), h('div.bd-doors', shopDoor(st), kitchenDoor(st))];
-  if (plan === 'error') parts.push(problem());
-  else if (firstRun) {
-    parts.push(h('div.bd-offers', planButton(st), h('button.btn.soft', { type: 'button', onclick: () => go('kitchen') }, icon('plus'), 'Add stock')));
-  } else {
-    if (plan === true && st.days.some((d) => !d.meals.length) && st.days.some((d) => d.meals.length)) parts.push(h('div.bd-offers', planButton(st)));
-    if (plan === true && !today.meals.length && !st.days.every((d) => !d.meals.length)) parts.push(emptyDay(st));
-    else if (plan === false || today.meals.length) {
-      parts.push(
-        h('button.bd-today', { type: 'button', onclick: () => openDay(todayI) }, h('span', 'Today'), h('small', dateOf(today.date)), icon('forward')),
-        meals(st.todayIndex, st));
-    } else if (plan === true) parts.push(h('div.bd-offers', planButton(st)));
-  }
-  redraw(shell.sheet, () => shell.sheet.replaceChildren(...parts.filter(Boolean)));
+  return h('div.bd-strip', step(-1),
+    h('div.bd-strip-day', h('b', i === todayI ? 'Today' : d.weekday), h('small', dateOf(d.date))), step(1));
 }
 
-/* ---------- day page ---------- */
-
-function emptyDay(st) {
-  return h('div.bd-problem', h('h2', 'No meals'), planButton(st));
+function noMeals(st, label) {
+  return h('div.bd-problem', h('h2', 'No meals'), planButton(st, label));
 }
 
 function totalRow(label, value, target, unit) {
   const diff = target == null ? null : value - target;
+  const full = Math.max(value, target || 0);
   return h('div.bd-tot',
     h('div.bd-tot-head', h('span.label', label), h('span.bd-tot-val', h('b', fmt(value)), target == null ? ` ${unit}` : ` of ${fmt(target)} ${unit}`)),
     target == null
       ? h('div.bd-tot-note', 'Target not set')
-      : [h('div.track', h('i', { style: { width: `${Math.min(100, (value / target) * 100)}%` } })),
+      : [h('div.track', h('i', { class: diff > 0 ? 'over' : '', style: { width: `${(value / full) * 100}%`, '--at': `${(target / full) * 100}%` } })),
         h('div.bd-tot-note', diff === 0 ? 'On target' : `${fmt(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'}`)]);
 }
 
-function renderDay({ i, body }) {
-  const st = store.getState();
+function renderSheet(st) {
+  const plan = st.ready.plan;
+  const i = pickedAt(st);
   const { idx, day } = weekView(st)[i];
-  const t = store.targets();
-  const planned = day.meals.length > 0;
-  const tot = store.dayTotals(idx);
-  const parts = [
-    h('div.bd-day-head', h('span', dateOf(day.date)), idx === st.todayIndex && h('span.chip.accent', 'Today'), !st.online && h('span.chip.bd-offline', icon('offline'), 'Offline')),
-    banner(st),
-  ];
-  if (st.ready.plan === 'error') parts.push(problem());
-  else if (st.ready.plan === false) parts.push(meals(idx, st));
-  else if (!planned) parts.push(emptyDay(st));
+  const parts = [banner(st), h('div.bd-doors', shopDoor(st), kitchenDoor(st))];
+  if (plan === 'error') parts.push(problem());
+  else if (plan === false) parts.push(meals(idx, st));
   else {
-    parts.push(meals(idx, st),
-      h('div.bd-totals', totalRow('Calories', tot.kcal, t.kcal, 'kcal'), totalRow('Protein', tot.proteinG, t.proteinG, 'g'), totalRow('Fibre', tot.fibreG, t.fibreG, 'g')),
-      h('button.bd-link', { type: 'button', onclick: () => go(`vitamins/${idx}`) }, icon('sliders'), h('span', 'Vitamins and minerals'), icon('forward')));
+    const anyPlanned = st.days.some((d) => d.meals.length);
+    const anyEmpty = st.days.some((d) => !d.meals.length);
+    if (anyPlanned && anyEmpty) parts.push(h('div.bd-offers', planButton(st)));
+    parts.push(strip(st));
+    if (!day.meals.length) parts.push(noMeals(st, anyPlanned ? undefined : 'Plan the week'));
+    else {
+      parts.push(meals(idx, st));
+      if (picked != null) {
+        const t = store.targets();
+        const tot = store.dayTotals(idx);
+        parts.push(h('div.bd-totals', totalRow('Calories', tot.kcal, t.kcal, 'kcal'), totalRow('Protein', tot.proteinG, t.proteinG, 'g'), totalRow('Fibre', tot.fibreG, t.fibreG, 'g')),
+          h('button.bd-link', { type: 'button', onclick: () => go(`vitamins/${idx}`) }, icon('sliders'), h('span', 'Vitamins and minerals'), icon('forward')));
+      }
+    }
   }
-  redraw(body, () => body.replaceChildren(...parts.filter(Boolean)));
-}
-
-function openDay(i) {
-  if (!Number.isInteger(i) || i < 0 || i > 6) return;
-  const st = store.getState();
-  const entry = { i, body: null };
-  const tail = st.flag === 'ready' ? '' : `?state=${st.flag}`;
-  const page = push({ title: weekView(st)[i].day.weekday, route: `#day/${i}${tail}`, onClose: () => openDays.delete(entry) });
-  entry.body = page.body;
-  openDays.add(entry);
-  renderDay(entry);
+  redraw(shell.sheet, () => shell.sheet.replaceChildren(...parts.filter(Boolean)));
 }
 
 /* ---------- mount ---------- */
@@ -261,7 +277,6 @@ function render() {
   const st = store.getState();
   renderHero(st);
   renderSheet(st);
-  for (const entry of openDays) renderDay(entry);
   if (st.changedMeals.length > seenChanges) {
     toast('Plan updated', { action: { label: 'Got it', onclick: () => store.clearChanged() } });
   }
@@ -269,7 +284,7 @@ function render() {
 }
 
 export function mount() {
-  register('day', ([i]) => openDay(parseInt(i, 10)));
+  addEventListener('hashchange', onHash);
   store.subscribe(render);
-  render();
+  onHash();
 }

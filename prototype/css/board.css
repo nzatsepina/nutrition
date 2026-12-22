@@ -1,32 +1,33 @@
 /* Week board and day page. */
 
 /* ---- Header: week columns ---- */
-.bd-offline { background: var(--on-hero-fill); color: var(--on-hero); margin-bottom: var(--s4); }
-.bd-chart { --plot: 140px; position: relative; margin: 0 -4px; }
+.bd-chart { --plot: 75px; position: relative; margin: 0 -4px; padding-top: 22px; }
 .bd-line {
-  position: absolute; left: 0; right: 0; top: calc(var(--plot) * var(--line)); height: 0; pointer-events: none;
+  position: absolute; left: 0; right: 0; top: calc(22px + var(--plot) * (var(--top) - 1)); height: 0; pointer-events: none;
   border-top: 1.5px dashed var(--on-hero-fill-strong);
 }
-.bd-line span { position: absolute; right: 4px; bottom: 3px; font-size: var(--fs-xs); color: var(--on-hero-dim); font-variant-numeric: tabular-nums; }
-.bd-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.bd-week { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .bd-col { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 0 2px; color: var(--on-hero); border-radius: 12px; min-width: 0; }
-.bd-plot { position: relative; display: flex; align-items: flex-end; justify-content: center; width: 100%; height: var(--plot); }
+.bd-plot { position: relative; display: flex; align-items: flex-end; justify-content: center; width: 100%; height: calc(var(--plot) * var(--top)); }
 .bd-bar { display: block; width: 100%; height: max(8px, calc(var(--p, 0) * var(--plot))); border-radius: 10px 10px 6px 6px; transition: height .5s var(--ease-push); }
-.bd-bar.solid { background: rgb(255 255 255 / .52); }
-.bd-col.today .bd-bar.solid { background: var(--on-hero); }
-.bd-bar.future { background: var(--on-hero-fill); border: 1.5px solid var(--on-hero-fill-strong); }
-.bd-bar.stub { height: 8px; border: 1.5px dashed var(--on-hero-fill-strong); }
-.bd-val { position: absolute; left: 50%; bottom: calc(var(--p, 0) * var(--plot)); transform: translateX(-50%); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bd-bar.past { background: color-mix(in srgb, var(--hero-a) 46%, white); }
+.bd-bar.pick { background: var(--on-hero); }
+.bd-bar.future { border: 1.5px solid var(--on-hero-fill-strong); }
+.bd-bar.stub { height: 8px; border: 1.5px solid var(--on-hero-fill); }
+.bd-val { position: absolute; left: 50%; bottom: calc(var(--p, 0) * var(--plot) + 4px); transform: translateX(-50%); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bd-wd { margin-top: var(--s3); font-size: var(--fs-sm); color: var(--on-hero-dim); }
 .bd-dn { min-width: 30px; padding: 2px 0; border-radius: var(--r-pill); font: 600 var(--fs-sm) var(--font-display); font-variant-numeric: tabular-nums; text-align: center; border: 1.5px solid transparent; }
-.bd-col.today .bd-dn { background: var(--on-hero); color: var(--hero-b); }
+.bd-col.pick .bd-dn { background: var(--on-hero); color: var(--hero-b); }
+.bd-col.today .bd-dn { border-color: var(--on-hero-fill-strong); }
 .bd-dn.changed { position: relative; }
 .bd-dn.changed::after { content: ""; position: absolute; top: -2px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn-soft); box-shadow: 0 0 0 1.5px var(--warn); }
 .bd-col:active .bd-bar { filter: brightness(1.15); }
+.fig:empty::before { content: "–"; font-weight: 300; opacity: .6; }
 
 .bd-stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin-top: var(--s5); }
 .bd-stat-label { font-size: var(--fs-base); color: var(--on-hero-dim); }
 .bd-stat-row { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; margin-top: 2px; min-height: 36px; }
+.bd-stat-val .dash { font-weight: 400; opacity: .7; }
 .bd-stat-val { font: 700 var(--fs-xl) / 1.2 var(--font-display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .bd-stat-of { font: 500 var(--fs-base) var(--font-display); color: var(--on-hero-dim); }
 
@@ -46,24 +47,27 @@
 .bd-door-none { font: 500 var(--fs-md) var(--font-display); }
 
 /* ---- Notices and offers ---- */
+.bd-banners { display: flex; flex-direction: column; gap: var(--s3); margin-bottom: var(--s3); }
 .bd-banner {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s3);
-  padding: var(--s3) var(--s3) var(--s3) var(--s5); border-radius: var(--r-lg); background: var(--warn-soft); color: var(--warn);
-  font: 600 var(--fs-md) var(--font-display);
+  display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-radius: var(--r-lg);
+  background: var(--fill); color: var(--ink); font: 600 var(--fs-md) var(--font-display);
 }
-.bd-banner .btn { background: var(--sheet); color: var(--ink); }
+.bd-banner:has(.bd-retry) { justify-content: space-between; padding: var(--s3) var(--s3) var(--s3) var(--s5); }
+.bd-banner .icon { color: var(--ink-2); }
+.bd-banner-note { margin-left: auto; color: var(--ink-2); font: 500 var(--fs-base) var(--font-display); }
+.bd-retry { background: var(--accent-soft-2); color: var(--accent); }
 .bd-offers { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s5); }
-.bd-offers .btn { flex: 1 1 auto; }
-.bd-problem { display: flex; flex-direction: column; align-items: center; gap: var(--s4); padding: var(--s7) 0 var(--s4); text-align: center; }
+.bd-offers { justify-content: center; }
+.bd-problem { display: flex; flex-direction: column; align-items: center; gap: var(--s4); padding: var(--s6) 0 var(--s4); text-align: center; }
 .bd-problem h2 { font: 600 var(--fs-lg) / 1.2 var(--font-display); }
 
 /* ---- Meals ---- */
-.bd-today {
-  display: flex; align-items: baseline; justify-content: center; gap: var(--s3); width: 100%; margin-top: var(--s5); padding: var(--s3) 0;
-  font: 600 var(--fs-lg) var(--font-display); text-align: center;
-}
-.bd-today small { font: 500 var(--fs-base) var(--font-display); color: var(--ink-2); }
-.bd-today .icon { color: var(--accent); align-self: center; }
+.bd-strip { display: flex; align-items: center; justify-content: space-between; margin-top: var(--s4); }
+.bd-strip-day { display: flex; align-items: baseline; gap: var(--s3); font: 600 var(--fs-lg) var(--font-display); }
+.bd-strip-day small { font: 500 var(--fs-base) var(--font-display); color: var(--ink-2); }
+.bd-step { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; color: var(--accent); }
+.bd-step:disabled { opacity: .3; }
+.bd-step:active:not(:disabled) { background: var(--accent-soft); }
 .bd-meals { display: flex; flex-direction: column; }
 .bd-meal {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--s4); width: 100%; padding: var(--s4) 0;
@@ -96,11 +100,10 @@
 .bd-meal.skel .bd-meal-body { gap: 10px; padding-top: 4px; }
 .bd-meal.skel .bone { max-width: 100%; }
 
-/* ---- Day page ---- */
-.bd-day-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin: calc(var(--s3) * -1) 0 var(--s3); color: var(--ink-2); font: 500 var(--fs-md) var(--font-display); }
-.bd-day-head .bd-offline { margin: 0; background: var(--fill); color: var(--ink-2); }
+/* ---- Day under the week ---- */
 .bd-totals { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s6); padding: var(--s5); border-radius: var(--r-lg); background: var(--fill); }
 .bd-tot .track { background: var(--fill-2); }
+.bd-tot .track > i.over { background: linear-gradient(90deg, var(--accent) var(--at), var(--warn) var(--at)); }
 .bd-tot-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); flex-wrap: wrap; }
 .bd-tot-val { color: var(--ink-2); font: 500 var(--fs-base) var(--font-display); font-variant-numeric: tabular-nums; }
 .bd-tot-val b { color: var(--ink); font: 700 var(--fs-lg) var(--font-display); }
@@ -114,5 +117,6 @@
 .bd-link:active { background: var(--accent-soft-2); }
 
 @media (min-width: 860px) and (min-height: 520px) {
-  .bd-chart { --plot: 170px; }
+  .bd-chart { --plot: 110px; }
 }
+.bd-doors + .bd-meals { margin-top: var(--s7); }

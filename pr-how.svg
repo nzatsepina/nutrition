@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="836" viewBox="0 0 830 836" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<style>
+:root{--bg:#ffffff;--box:#f6f8fa;--bd:#d1d9e0;--tx:#1f2328;--q:#59636e;--ln:#6e7781;--bl:#0969da;--tint:#ddf4ff}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--box:#151b23;--bd:#3d444d;--tx:#f0f6fc;--q:#9198a1;--ln:#7d8590;--bl:#4493f8;--tint:#121d2f}}
+.bg{fill:var(--bg)}.frame{fill:var(--box);stroke:var(--bl);stroke-width:1.5}
+.tag{fill:var(--bl)}.tagt{fill:#fff;font-size:12px;font-weight:600}
+.h1{fill:var(--tx);font-size:24px;font-weight:700}.sub{fill:var(--q);font-size:14px}
+.sec{fill:var(--tx);font-size:14px;font-weight:600}
+.box{fill:var(--tint);stroke:var(--bl);stroke-width:1.5}
+.card{fill:var(--bg);stroke:var(--bd);stroke-width:1.5}
+.nm{fill:var(--tx);font-size:15px;font-weight:700}.bd{fill:var(--q);font-size:12px}
+.lab{fill:var(--q);font-size:12px}
+.ln{fill:none;stroke:var(--ln);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.ar{fill:none;stroke:var(--ln);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.hl{fill:var(--bl);fill-opacity:.14;stroke:var(--bl);stroke-width:3;opacity:0}
+.dot{fill:var(--bl);opacity:0}.pill{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+*{animation-duration:18.0s;animation-iteration-count:infinite;animation-timing-function:linear}
+.cardhl0{animation-name:k_cardhl0}
+.pill0{animation-name:k_pill0}
+.cardhl1{animation-name:k_cardhl1}
+.pill1{animation-name:k_pill1}
+.cardhl2{animation-name:k_cardhl2}
+.pill2{animation-name:k_pill2}
+.h_screens{animation-name:k_h_screens}
+.h_hash{animation-name:k_h_hash}
+.h_store{animation-name:k_h_store}
+.h_viewer{animation-name:k_h_viewer}
+.d1{animation-name:k_d1}
+.d2{animation-name:k_d2}
+.d3{animation-name:k_d3}
+.d4{animation-name:k_d4}
+.d5{animation-name:k_d5}
+.d6{animation-name:k_d6}
+.d7{animation-name:k_d7}
+.d8{animation-name:k_d8}
+.d9{animation-name:k_d9}
+.d10{animation-name:k_d10}
+@keyframes k_cardhl0{0%{opacity:0}0.5%{opacity:0}0.56%{opacity:1}32.78%{opacity:1}32.83%{opacity:0}100%{opacity:0}}
+@keyframes k_pill0{0%{opacity:0}0.5%{opacity:0}0.56%{opacity:1}32.78%{opacity:1}32.83%{opacity:0}100%{opacity:0}}
+@keyframes k_cardhl1{0%{opacity:0}33.83%{opacity:0}33.89%{opacity:1}66.11%{opacity:1}66.17%{opacity:0}100%{opacity:0}}
+@keyframes k_pill1{0%{opacity:0}33.83%{opacity:0}33.89%{opacity:1}66.11%{opacity:1}66.17%{opacity:0}100%{opacity:0}}
+@keyframes k_cardhl2{0%{opacity:0}67.17%{opacity:0}67.22%{opacity:1}99.44%{opacity:1}99.5%{opacity:0}100%{opacity:0}}
+@keyframes k_pill2{0%{opacity:0}67.17%{opacity:0}67.22%{opacity:1}99.44%{opacity:1}99.5%{opacity:0}100%{opacity:0}}
+@keyframes k_h_screens{0%{opacity:0}1.06%{opacity:0}1.11%{opacity:1}6.67%{opacity:1}6.72%{opacity:0}27.17%{opacity:0}27.22%{opacity:1}32.22%{opacity:1}32.28%{opacity:0}34.39%{opacity:0}34.44%{opacity:1}37.78%{opacity:1}37.83%{opacity:0}48.28%{opacity:0}48.33%{opacity:1}53.33%{opacity:1}53.39%{opacity:0}65.5%{opacity:0}65.56%{opacity:1}66.67%{opacity:1}66.72%{opacity:0}93.28%{opacity:0}93.33%{opacity:1}99.44%{opacity:1}99.5%{opacity:0}100%{opacity:0}}
+@keyframes k_h_hash{0%{opacity:0}13.28%{opacity:0}13.33%{opacity:1}17.78%{opacity:1}17.83%{opacity:0}76.61%{opacity:0}76.67%{opacity:1}80.56%{opacity:1}80.61%{opacity:0}100%{opacity:0}}
+@keyframes k_h_store{0%{opacity:0}19.94%{opacity:0}20%{opacity:1}23.33%{opacity:1}23.39%{opacity:0}40.5%{opacity:0}40.56%{opacity:1}44.44%{opacity:1}44.5%{opacity:0}58.28%{opacity:0}58.33%{opacity:1}61.67%{opacity:1}61.72%{opacity:0}84.39%{opacity:0}84.44%{opacity:1}88.89%{opacity:1}88.94%{opacity:0}100%{opacity:0}}
+@keyframes k_h_viewer{0%{opacity:0}67.72%{opacity:0}67.78%{opacity:1}72.22%{opacity:1}72.28%{opacity:0}100%{opacity:0}}
+@keyframes k_d1{0%{opacity:0;transform:translate(468px,312px)}5.5%{opacity:0;transform:translate(468px,312px)}5.56%{opacity:1;transform:translate(468px,312px)}6.56%{opacity:1;transform:translate(468px,280px)}12.33%{opacity:1;transform:translate(651px,280px)}13.33%{opacity:1;transform:translate(651px,248px)}13.39%{opacity:0;transform:translate(651px,248px)}100%{opacity:0;transform:translate(651px,248px)}}
+@keyframes k_d2{0%{opacity:0;transform:translate(711px,248px)}16.61%{opacity:0;transform:translate(711px,248px)}16.67%{opacity:1;transform:translate(711px,248px)}20%{opacity:1;transform:translate(711px,312px)}20.06%{opacity:0;transform:translate(711px,312px)}100%{opacity:0;transform:translate(711px,312px)}}
+@keyframes k_d3{0%{opacity:0;transform:translate(616px,400px)}23.28%{opacity:0;transform:translate(616px,400px)}23.33%{opacity:1;transform:translate(616px,400px)}27.22%{opacity:1;transform:translate(508px,400px)}27.28%{opacity:0;transform:translate(508px,400px)}100%{opacity:0;transform:translate(508px,400px)}}
+@keyframes k_d4{0%{opacity:0;transform:translate(508px,352px)}36.61%{opacity:0;transform:translate(508px,352px)}36.67%{opacity:1;transform:translate(508px,352px)}40.56%{opacity:1;transform:translate(616px,352px)}40.61%{opacity:0;transform:translate(616px,352px)}100%{opacity:0;transform:translate(616px,352px)}}
+@keyframes k_d5{0%{opacity:0;transform:translate(616px,400px)}44.39%{opacity:0;transform:translate(616px,400px)}44.44%{opacity:1;transform:translate(616px,400px)}48.33%{opacity:1;transform:translate(508px,400px)}48.39%{opacity:0;transform:translate(508px,400px)}100%{opacity:0;transform:translate(508px,400px)}}
+@keyframes k_d6{0%{opacity:0;transform:translate(508px,352px)}54.39%{opacity:0;transform:translate(508px,352px)}54.44%{opacity:1;transform:translate(508px,352px)}58.33%{opacity:1;transform:translate(616px,352px)}58.39%{opacity:0;transform:translate(616px,352px)}100%{opacity:0;transform:translate(616px,352px)}}
+@keyframes k_d7{0%{opacity:0;transform:translate(616px,400px)}61.61%{opacity:0;transform:translate(616px,400px)}61.67%{opacity:1;transform:translate(616px,400px)}65.56%{opacity:1;transform:translate(508px,400px)}65.61%{opacity:0;transform:translate(508px,400px)}100%{opacity:0;transform:translate(508px,400px)}}
+@keyframes k_d8{0%{opacity:0;transform:translate(508px,186px)}72.17%{opacity:0;transform:translate(508px,186px)}72.22%{opacity:1;transform:translate(508px,186px)}76.67%{opacity:1;transform:translate(616px,186px)}76.72%{opacity:0;transform:translate(616px,186px)}100%{opacity:0;transform:translate(616px,186px)}}
+@keyframes k_d9{0%{opacity:0;transform:translate(711px,248px)}80.5%{opacity:0;transform:translate(711px,248px)}80.56%{opacity:1;transform:translate(711px,248px)}84.44%{opacity:1;transform:translate(711px,312px)}84.5%{opacity:0;transform:translate(711px,312px)}100%{opacity:0;transform:translate(711px,312px)}}
+@keyframes k_d10{0%{opacity:0;transform:translate(616px,400px)}88.83%{opacity:0;transform:translate(616px,400px)}88.89%{opacity:1;transform:translate(616px,400px)}93.33%{opacity:1;transform:translate(508px,400px)}93.39%{opacity:0;transform:translate(508px,400px)}100%{opacity:0;transform:translate(508px,400px)}}
+}</style>
+<rect class="bg" width="830" height="836"/>
+<rect class="frame" x="8" y="14" width="814" height="810" rx="12"/>
+<rect class="tag" x="24" y="2" width="42" height="24" rx="12"/><text class="tagt" x="45" y="18" text-anchor="middle">new</text>
+<text class="h1" x="24" y="64">How the prototype works</text>
+<rect class="tag" x="630" y="42" width="176" height="30" rx="15"/><text class="tagt" x="718" y="62" text-anchor="middle" style="font-size:14px">New prototype</text>
+<text class="sub" x="24" y="92">Eight new parts. Arrows say what moves; the dots play three stories, one at a time.</text>
+<text class="sec" x="20" y="664">Three stories, played in turn</text>
+<path class="ln" d="M115 312 L115 248"/>
+<path class="ar" d="M108 255 L115 248 L122 255"/>
+<path class="ln" d="M210 374 L318 374"/>
+<path class="ar" d="M311 367 L318 374 L311 381"/>
+<path class="ln" d="M413 500 L413 436"/>
+<path class="ar" d="M406 443 L413 436 L420 443"/>
+<path class="ln" d="M508 352 L616 352"/>
+<path class="ar" d="M609 345 L616 352 L609 359"/>
+<path class="ln" d="M616 400 L508 400"/>
+<path class="ar" d="M515 393 L508 400 L515 407"/>
+<path class="ln" d="M508 186 L616 186"/>
+<path class="ar" d="M609 179 L616 186 L609 193"/>
+<path class="ln" d="M711 248 L711 312"/>
+<path class="ar" d="M704 305 L711 312 L718 305"/>
+<path class="ln" d="M468 312 L468 280 L651 280 L651 248"/>
+<path class="ar" d="M644 255 L651 248 L658 255"/>
+<path class="ln" d="M711 500 L711 436"/>
+<path class="ar" d="M704 443 L711 436 L718 443"/>
+<rect class="box" x="20" y="124" width="190" height="124" rx="10"/>
+<text class="nm" x="32" y="160">Bundle script</text>
+<text class="bd" x="32" y="182">Writes one self-contained</text>
+<text class="bd" x="32" y="200">HTML with the fonts inlined,</text>
+<text class="bd" x="32" y="218">for review on a phone.</text>
+<rect class="box" x="318" y="124" width="190" height="124" rx="10"/>
+<text class="nm" x="330" y="160">State viewer</text>
+<text class="bd" x="330" y="182">viewer.html: pick a screen</text>
+<text class="bd" x="330" y="200">and a state, shown in phone</text>
+<text class="bd" x="330" y="218">and laptop frames.</text>
+<rect class="box" x="616" y="124" width="190" height="124" rx="10"/>
+<text class="nm" x="628" y="160">URL hash</text>
+<text class="bd" x="628" y="182">Names the screen and the</text>
+<text class="bd" x="628" y="200">state flag, for example</text>
+<text class="bd" x="628" y="218">#day/2?state=offline.</text>
+<rect class="box" x="20" y="312" width="190" height="124" rx="10"/>
+<text class="nm" x="32" y="348">Page</text>
+<text class="bd" x="32" y="370">index.html loads the style</text>
+<text class="bd" x="32" y="388">sheet and the modules.</text>
+<text class="bd" x="32" y="406">No build step.</text>
+<rect class="box" x="318" y="312" width="190" height="124" rx="10"/>
+<text class="nm" x="330" y="348">Screens</text>
+<text class="bd" x="330" y="370">Board, day, dish, shop,</text>
+<text class="bd" x="330" y="388">kitchen and account: each</text>
+<text class="bd" x="330" y="406">draws itself from the store.</text>
+<rect class="box" x="616" y="312" width="190" height="124" rx="10"/>
+<text class="nm" x="628" y="348">Store</text>
+<text class="bd" x="628" y="370">Holds the mock data, the</text>
+<text class="bd" x="628" y="388">state flags, saves, retry</text>
+<text class="bd" x="628" y="406">and undo.</text>
+<rect class="box" x="318" y="500" width="190" height="124" rx="10"/>
+<text class="nm" x="330" y="536">Shell kit</text>
+<text class="bd" x="330" y="558">Page push, sheets, the menu</text>
+<text class="bd" x="330" y="576">popover and toasts, and the</text>
+<text class="bd" x="330" y="594">theme: system or Settings.</text>
+<rect class="box" x="616" y="500" width="190" height="124" rx="10"/>
+<text class="nm" x="628" y="536">Mock data</text>
+<text class="bd" x="628" y="558">An invented two-person</text>
+<text class="bd" x="628" y="576">household. Today is fixed</text>
+<text class="bd" x="628" y="594">at Wed 23 Dec.</text>
+<text class="lab" x="123" y="284" text-anchor="start">files to inline</text>
+<text class="lab" x="264" y="366" text-anchor="middle">loads modules</text>
+<text class="lab" x="421" y="472" text-anchor="start">sheets, menu, toasts</text>
+<text class="lab" x="562" y="344" text-anchor="middle">ticks, retries</text>
+<text class="lab" x="562" y="420" text-anchor="middle">state to draw</text>
+<text class="lab" x="562" y="178" text-anchor="middle">sets the hash</text>
+<text class="lab" x="719" y="276" text-anchor="start">route and</text>
+<text class="lab" x="719" y="291" text-anchor="start">state flag</text>
+<text class="lab" x="560" y="272" text-anchor="middle">a tap sets the hash</text>
+<text class="lab" x="719" y="464" text-anchor="start">invented</text>
+<text class="lab" x="719" y="479" text-anchor="start">household</text>
+<rect class="card" x="20" y="680" width="190" height="118" rx="10"/>
+<text class="nm" x="32" y="714">1  A tap on a day</text>
+<text class="bd" x="32" y="738">The hash changes and the</text>
+<text class="bd" x="32" y="756">screen draws again in place,</text>
+<text class="bd" x="32" y="774">keeping its hero.</text>
+<rect class="hl cardhl0" x="20" y="680" width="190" height="118" rx="10"/>
+<g class="pill pill0"><rect class="tag" x="122" y="671" width="76" height="18" rx="9"/><text class="tagt" x="160" y="684" text-anchor="middle">playing</text></g>
+<rect class="card" x="318" y="680" width="190" height="118" rx="10"/>
+<text class="nm" x="330" y="714">2  A failed save</text>
+<text class="bd" x="330" y="738">Tick, the save fails, the row</text>
+<text class="bd" x="330" y="756">says Not saved with Retry,</text>
+<text class="bd" x="330" y="774">and a retry goes through.</text>
+<rect class="hl cardhl1" x="318" y="680" width="190" height="118" rx="10"/>
+<g class="pill pill1"><rect class="tag" x="420" y="671" width="76" height="18" rx="9"/><text class="tagt" x="458" y="684" text-anchor="middle">playing</text></g>
+<rect class="card" x="616" y="680" width="190" height="118" rx="10"/>
+<text class="nm" x="628" y="714">3  Open a state</text>
+<text class="bd" x="628" y="738">The viewer sets a state flag,</text>
+<text class="bd" x="628" y="756">the store reads it, then</text>
+<text class="bd" x="628" y="774">the screens show offline.</text>
+<rect class="hl cardhl2" x="616" y="680" width="190" height="118" rx="10"/>
+<g class="pill pill2"><rect class="tag" x="718" y="671" width="76" height="18" rx="9"/><text class="tagt" x="756" y="684" text-anchor="middle">playing</text></g>
+<rect class="hl h_screens" x="318" y="312" width="190" height="124" rx="10"/>
+<rect class="hl h_hash" x="616" y="124" width="190" height="124" rx="10"/>
+<rect class="hl h_store" x="616" y="312" width="190" height="124" rx="10"/>
+<rect class="hl h_viewer" x="318" y="124" width="190" height="124" rx="10"/>
+<circle class="dot d1" r="5" cx="0" cy="0"/>
+<circle class="dot d2" r="5" cx="0" cy="0"/>
+<circle class="dot d3" r="5" cx="0" cy="0"/>
+<circle class="dot d4" r="5" cx="0" cy="0"/>
+<circle class="dot d5" r="5" cx="0" cy="0"/>
+<circle class="dot d6" r="5" cx="0" cy="0"/>
+<circle class="dot d7" r="5" cx="0" cy="0"/>
+<circle class="dot d8" r="5" cx="0" cy="0"/>
+<circle class="dot d9" r="5" cx="0" cy="0"/>
+<circle class="dot d10" r="5" cx="0" cy="0"/>
+<rect class="tag" x="32" y="115" width="38" height="18" rx="9"/><text class="tagt" x="51" y="128" text-anchor="middle">new</text>
+<rect class="tag" x="330" y="115" width="38" height="18" rx="9"/><text class="tagt" x="349" y="128" text-anchor="middle">new</text>
+<rect class="tag" x="628" y="115" width="38" height="18" rx="9"/><text class="tagt" x="647" y="128" text-anchor="middle">new</text>
+<rect class="tag" x="32" y="303" width="38" height="18" rx="9"/><text class="tagt" x="51" y="316" text-anchor="middle">new</text>
+<rect class="tag" x="330" y="303" width="38" height="18" rx="9"/><text class="tagt" x="349" y="316" text-anchor="middle">new</text>
+<rect class="tag" x="628" y="303" width="38" height="18" rx="9"/><text class="tagt" x="647" y="316" text-anchor="middle">new</text>
+<rect class="tag" x="330" y="491" width="38" height="18" rx="9"/><text class="tagt" x="349" y="504" text-anchor="middle">new</text>
+<rect class="tag" x="628" y="491" width="38" height="18" rx="9"/><text class="tagt" x="647" y="504" text-anchor="middle">new</text>
+</svg>

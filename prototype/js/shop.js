@@ -71,7 +71,7 @@ function itemRow(item, lists, tagged) {
       type: 'button', role: 'checkbox', 'aria-checked': String(item.done), dataset: { id: item.id },
       onclick: () => tick(item),
     },
-    h('span.shop-box', { class: justTicked === item.id ? 'pop' : '' }, item.done && icon('check', 18)),
+    h('span.shop-box', { class: justTicked === item.id ? 'shop-box-pop' : '' }, item.done && icon('check', 18)),
     h('span.shop-main',
       h('span.shop-name', item.name),
       h('ul.shop-needs', needs),
@@ -116,7 +116,7 @@ function render() {
   }
   const ids = selection();
   const all = ids.length === state.lists.length;
-  const items = state.shop.filter((s) => ids.includes(s.list));
+  const items = state.shop.filter((s) => ids.includes(s.list)).sort((a, b) => a.done - b.done); // stable: ticked sink below pending
   const { done, total } = store.shopProgress(ids);
   const lists = state.lists;
 

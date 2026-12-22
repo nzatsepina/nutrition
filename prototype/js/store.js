@@ -7,7 +7,7 @@ import {
 //   #day/2                 route only
 //   #offline               state flag only (the bare name)
 //   #day/2?state=offline   route plus state flag (also #state=offline, #day/2&state=offline)
-export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'emptyday', 'halfplanned', 'ready'];
+export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'emptyday', 'halfplanned', 'nosupplements', 'ready'];
 
 export function parseHash(hash = '') {
   let raw = hash.replace(/^#/, '');
@@ -77,6 +77,7 @@ export function init(hash = typeof location === 'undefined' ? '' : location.hash
     changedMeals: [],
     profile: { ...people[0] },
     settings: { ...settings },
+    supplements: empty || flag === 'nosupplements' ? [] : structuredClone(supplements),
   };
   if (flag === 'loading') {
     state.ready = { plan: false, shop: false, stock: false };
@@ -100,7 +101,7 @@ if (typeof window !== 'undefined') {
 
 export const person = (id = 'alex') => people.find((p) => p.id === id);
 export const household = () => people.map((p) => ({ id: p.id, name: p.name, firstName: p.firstName, role: p.role, targets: targets(p.id) }));
-export const supplementsOf = (id = 'alex') => supplements[id];
+export const supplementsOf = (id = 'alex') => state.supplements.filter((s) => s.takers.includes(id));
 export const goalsOf = (id = 'alex') => goals[id];
 
 export function targets(id = 'alex') {
@@ -133,7 +134,11 @@ export function dayTotals(index) {
 
 export function vitamins(index) {
   if (!state.days[index].meals.length) return null;
-  return vitaminsForDay(index).map((v) => ({ ...v, total: v.food + v.multi + v.omega3 }));
+  const taken = supplementsOf(state.me);
+  return vitaminsForDay(index).map((v) => {
+    const added = Object.fromEntries(taken.map((s) => [s.id, Math.round(((s.amounts[v.key] || 0) * s.perDay * 100) / v.need)]));
+    return { ...v, added, total: Object.values(added).reduce((a, b) => a + b, v.food) };
+  });
 }
 
 // "Cook Tuesday, reheat Thursday" on the cooking day, "Uses leftover from Tuesday" on the other.
@@ -239,6 +244,31 @@ export function setTaste(dishId, mark) {
 
 export function saveProfile(patch) {
   return save({ kind: 'profile', key: 'profile', label: 'Profile' }, () => { Object.assign(state.profile, patch); });
+}
+
+// The distinct supplement colours; a supplement beyond them is neutral.
+const COLOURS = 4;
+
+// A supplement keeps its colour for good, so adding or removing another never repaints it.
+export function saveSupplement({ id = `supplement-${Date.now().toString(36)}`, ...fields }) {
+  return save({ kind: 'supplement', key: `supplement:${id}`, label: fields.name }, () => {
+    const known = state.supplements.find((s) => s.id === id);
+    if (known) { Object.assign(known, fields); return; }
+    const used = state.supplements.map((s) => s.colour);
+    let colour = 0;
+    while (colour < COLOURS && used.includes(colour)) colour++;
+    state.supplements.push({ id, colour, ...fields });
+  });
+}
+
+export function removeSupplement(id) {
+  const index = state.supplements.findIndex((s) => s.id === id);
+  if (index < 0) return { ok: false, missing: true };
+  const item = state.supplements[index];
+  const change = { kind: 'supplement', key: `supplement:${id}`, label: item.name };
+  const result = save(change, () => { state.supplements.splice(index, 1); });
+  const undo = () => save(change, () => { state.supplements.splice(index, 0, item); });
+  return { ...result, undo };
 }
 
 export function removeStock(stockId) {

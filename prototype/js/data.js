@@ -29,13 +29,20 @@ export const goalOptions = {
   pace: [0.25, 0.5],
 };
 
-export const supplements = {
-  alex: [
-    { id: 'multivitamin', name: 'Multivitamin', amount: '1 tablet a day' },
-    { id: 'omega3', name: 'Omega-3', amount: '2 capsules a day' },
-  ],
-  sam: [{ id: 'multivitamin', name: 'Multivitamin', amount: '1 tablet a day' }],
-};
+// Amounts are what one serving holds, in the unit each nutrient has in `nutrients`.
+export const supplements = [
+  {
+    id: 'multivitamin', name: 'Multivitamin', serving: 'tablet', perDay: 1, takers: ['alex', 'sam'], colour: 0,
+    amounts: {
+      vitaminA: 480, vitaminC: 72, vitaminD: 3.75, vitaminE: 6, vitaminK: 22.5, vitaminB1: 0.99, vitaminB2: 0.98, vitaminB3: 9.6, vitaminB6: 0.98,
+      folate: 120, vitaminB12: 1.5, calcium: 160, iron: 5.6, magnesium: 94, zinc: 5, selenium: 33, iodine: 105, biotin: 20, copper: 0.3,
+    },
+  },
+  {
+    id: 'omega3', name: 'Omega-3', serving: 'capsule', perDay: 1, takers: ['alex'], colour: 1,
+    amounts: { vitaminA: 40, vitaminD: 0.75, vitaminE: 1, omega3: 200 },
+  },
+];
 
 export const settings = { appearance: 'system', weekStart: 'monday' };
 
@@ -302,33 +309,44 @@ export function standingOf(item) {
 
 // ---- vitamins and minerals, as a percent of a day's need
 
-// [key, label, food %, multivitamin %, omega-3 %]. Omega-3 adds to only a few.
+// [key, label, unit, a day's need in that unit, food %]. The needs are the EU label reference values;
+// EPA and DHA, potassium and sodium use the general advice for adults.
 const NUTRIENTS = [
-  ['vitaminA', 'Vitamin A', 70, 60, 5],
-  ['vitaminC', 'Vitamin C', 85, 90, 0],
-  ['vitaminD', 'Vitamin D', 22, 75, 15],
-  ['vitaminE', 'Vitamin E', 55, 50, 8],
-  ['vitaminK', 'Vitamin K', 130, 30, 0],
-  ['vitaminB1', 'Vitamin B1', 75, 90, 0],
-  ['vitaminB2', 'Vitamin B2', 95, 70, 0],
-  ['vitaminB3', 'Vitamin B3', 85, 60, 0],
-  ['vitaminB6', 'Vitamin B6', 90, 70, 0],
-  ['folate', 'Folate', 65, 60, 0],
-  ['vitaminB12', 'Vitamin B12', 115, 60, 0],
-  ['calcium', 'Calcium', 75, 20, 0],
-  ['iron', 'Iron', 80, 40, 0],
-  ['magnesium', 'Magnesium', 65, 25, 0],
-  ['potassium', 'Potassium', 70, 0, 0],
-  ['zinc', 'Zinc', 90, 50, 0],
-  ['selenium', 'Selenium', 85, 60, 0],
-  ['iodine', 'Iodine', 60, 70, 0],
-  ['sodium', 'Sodium', 95, 0, 0],
+  ['vitaminA', 'Vitamin A', 'µg', 800, 70],
+  ['vitaminC', 'Vitamin C', 'mg', 80, 85],
+  ['vitaminD', 'Vitamin D', 'µg', 5, 22],
+  ['vitaminE', 'Vitamin E', 'mg', 12, 55],
+  ['vitaminK', 'Vitamin K', 'µg', 75, 130],
+  ['vitaminB1', 'Vitamin B1', 'mg', 1.1, 75],
+  ['vitaminB2', 'Vitamin B2', 'mg', 1.4, 95],
+  ['vitaminB3', 'Vitamin B3', 'mg', 16, 85],
+  ['vitaminB6', 'Vitamin B6', 'mg', 1.4, 90],
+  ['folate', 'Folate', 'µg', 200, 65],
+  ['vitaminB12', 'Vitamin B12', 'µg', 2.5, 115],
+  ['calcium', 'Calcium', 'mg', 800, 75],
+  ['iron', 'Iron', 'mg', 14, 80],
+  ['magnesium', 'Magnesium', 'mg', 375, 65],
+  ['potassium', 'Potassium', 'mg', 2000, 70],
+  ['zinc', 'Zinc', 'mg', 10, 90],
+  ['selenium', 'Selenium', 'µg', 55, 85],
+  ['iodine', 'Iodine', 'µg', 150, 60],
+  ['sodium', 'Sodium', 'mg', 2000, 95],
+  ['biotin', 'Biotin', 'µg', 50, 80],
+  ['pantothenicAcid', 'Pantothenic acid', 'mg', 6, 85],
+  ['phosphorus', 'Phosphorus', 'mg', 700, 140],
+  ['copper', 'Copper', 'mg', 1, 110],
+  ['manganese', 'Manganese', 'mg', 2, 120],
+  ['chromium', 'Chromium', 'µg', 40, 75],
+  ['molybdenum', 'Molybdenum', 'µg', 50, 130],
+  ['omega3', 'EPA + DHA', 'mg', 250, 45],
 ];
+
+export const nutrients = NUTRIENTS.map(([key, label, unit, need]) => ({ key, label, unit, need }));
 
 // Food varies by day in a fixed way, between 85% and 115% of its base.
 export function vitaminsForDay(dayIndex) {
-  return NUTRIENTS.map(([key, label, food, multi, omega3], n) => {
+  return NUTRIENTS.map(([key, label, , need, food], n) => {
     const wobble = ((dayIndex * 7 + n * 13) % 11) / 10;
-    return { key, label, food: Math.round(food * (0.85 + 0.3 * wobble)), multi, omega3 };
+    return { key, label, need, food: Math.round(food * (0.85 + 0.3 * wobble)) };
   });
 }

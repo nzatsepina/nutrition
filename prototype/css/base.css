@@ -220,6 +220,13 @@ button.avatar { padding: 0; }
 .seg.on-hero button { color: var(--on-hero-dim); }
 .seg.on-hero button[aria-checked="true"] { color: var(--on-hero); }
 
+/* ---- Supplement colours ---- */
+.supp-0 { background: var(--supp-0); }
+.supp-1 { background: var(--supp-1); }
+.supp-2 { background: var(--supp-2); }
+.supp-3 { background: var(--supp-3); }
+.supp-4 { background: var(--supp-4); }
+
 /* ---- Laptop: two-pane card on a grey desk ---- */
 @media (min-width: 860px) and (min-height: 520px) {
   html, body { background: var(--desk); }

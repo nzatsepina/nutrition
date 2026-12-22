@@ -46,8 +46,11 @@
   --warn-soft: light-dark(#fdf0d6, #3a2c12);
 
   /* Supplement colours, distinct from basil and from each other. */
-  --multi: light-dark(#d89a14, #f2c04c);
-  --omega: light-dark(#0f5f86, #52b4dd);
+  --supp-0: light-dark(#d89a14, #f2c04c);
+  --supp-1: light-dark(#0f5f86, #52b4dd);
+  --supp-2: light-dark(#a77be8, #8a63d8);
+  --supp-3: light-dark(#8f4a00, #c07a2c);
+  --supp-4: light-dark(#8a91a0, #6f7684);
 
   /* Avatar pastels are built from --h in the avatar rule: a var() here would resolve on :root. */
   --ring: light-dark(#fff, rgb(255 255 255 / .85));

@@ -55,9 +55,9 @@
 .vit-key { list-style: none; margin: 0 0 var(--s3); padding: 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
 .vit-key li { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); font-weight: 600; }
 .sw { width: 14px; height: 14px; border-radius: 4px; }
-.sw.food, .seg-food { background: var(--food); }
-.sw.multi, .seg-multi { background: var(--multi); }
-.sw.omega3, .seg-omega3 { background: var(--omega); }
+.sw { flex: none; }
+.vit-key span { min-width: 0; overflow-wrap: anywhere; }
+.vit .food { background: var(--food); }
 .vit-scale, .vit-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 44px; column-gap: var(--s3); align-items: center; }
 .vit-scale { position: relative; height: 16px; margin-bottom: 2px; font-size: 11px; color: var(--ink-2); }
 .vit-scale span { position: absolute; left: calc(104px + var(--s3) + (100% - 104px - 44px - 2 * var(--s3)) * var(--at)); transform: translateX(-50%); }

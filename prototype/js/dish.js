@@ -7,12 +7,8 @@ const MARKS = [
   { value: 'never', label: 'Never', icon: 'close' },
 ];
 
-// The three food and supplement sources, in the order they stack in a bar.
-const SOURCES = [
-  { key: 'food', label: 'Food' },
-  { key: 'multi', label: 'Multivitamin', supplement: 'multivitamin' },
-  { key: 'omega3', label: 'Omega-3', supplement: 'omega3' },
-];
+// A bar stops here, so one very strong supplement does not flatten all the others; its total is still written out.
+const MAX_SCALE = 300;
 
 export function mount({ store }) {
   const state = () => store.getState();
@@ -85,23 +81,25 @@ export function mount({ store }) {
   function openVitamins(i) {
     const valid = Number.isInteger(i) && i >= 0 && i < state().days.length;
     const rows = valid ? store.vitamins(i) : null;
-    const taken = new Set(store.supplementsOf().map((s) => s.id));
-    const sources = SOURCES.filter((s) => !s.supplement || taken.has(s.supplement));
+    const sources = [
+      { label: 'Food', colour: 'food', of: (r) => r.food },
+      ...store.supplementsOf(state().me).map((s) => ({ label: s.name, colour: `supp-${s.colour}`, of: (r) => r.added[s.id] })),
+    ];
     let body;
     if (!rows) body = h('p.vit-empty', valid ? 'No meals planned' : 'That day is not in the plan');
     else {
       const top = Math.max(...rows.map((r) => r.total));
-      const scale = Math.max(200, Math.ceil(top / 50) * 50);
+      const scale = Math.min(MAX_SCALE, Math.max(200, Math.ceil(top / 50) * 50));
       body = h('div.vit',
-        h('ul.vit-key', sources.map((s) => h('li', h(`i.sw.${s.key}`), s.label))),
+        h('ul.vit-key', sources.map((s) => h('li', h(`i.sw.${s.colour}`), h('span', s.label)))),
         h('div.vit-scale', [100, 200].map((v) => h('span', { style: { '--at': v / scale }, class: v === scale ? 'end' : '' }, `${v}%`))),
         h('ul.vit-rows', rows.map((r) => {
-          const parts = sources.filter((s) => r[s.key] > 0);
-          const detail = parts.map((s) => `${s.label} ${r[s.key]}`).join(', ');
+          const parts = sources.filter((s) => s.of(r) > 0);
+          const detail = parts.map((s) => `${s.label} ${s.of(r)}`).join(', ');
           return h('li.vit-row',
             h('span.vit-name', r.label),
             h('span.vit-bar', { role: 'img', 'aria-label': `${r.label} ${r.total} percent: ${detail}`, style: { '--scale': scale } },
-              h('span.vit-track', parts.map((s) => h(`i.seg-${s.key}`, { style: { '--v': r[s.key] } }))),
+              h('span.vit-track', parts.map((s) => h(`i.${s.colour}`, { style: { '--v': s.of(r) } }))),
               h('b.vit-tick', { style: { left: `${(100 / scale) * 100}%` } })),
             h('span.vit-total.num', `${r.total}%`));
         })));

@@ -1,7 +1,7 @@
 // The account menu and its pages: profile, time zone, goals, household, settings.
 import { h, icon, avatar, segmented, push, popover, toast, register, setTheme, shell } from './kit.js';
 import * as store from './store.js';
-import { goalOptions } from './data.js';
+import { goalOptions, nutrients } from './data.js';
 
 const ZONES = [
   'Asia/Almaty', 'Asia/Aqtobe', 'Asia/Aqtau', 'Asia/Atyrau', 'Asia/Oral', 'Asia/Qostanay', 'Asia/Qyzylorda',
@@ -71,6 +71,7 @@ function numberField({ value, min, max, unit, onchange, label }) {
 /* ---------- menu ---------- */
 
 let menu = null;
+let goals = null; // the open goals page
 let button = null;
 
 function openMenu() {
@@ -240,7 +241,6 @@ function goalsPage() {
     const steps = h('div.ac-steps', [0, 1, 2, 3, 4].map((n) => h('i', { class: n <= g.activity ? 'on' : '' })));
     slider.addEventListener('input', () => [...steps.children].forEach((d, i) => d.classList.toggle('on', i <= slider.value)));
 
-    const supplements = store.supplementsOf(me());
     body.replaceChildren(
       section('Daily targets', modeSeg, targetsBox),
       section('Aim', aim), pace,
@@ -250,12 +250,102 @@ function goalsPage() {
         row('Weight', numberField({ value: g.weightKg, min: 30, max: 250, unit: 'kg', label: 'Weight', onchange: (v) => commit({ weightKg: v }) }))),
       section('Activity level', h('div.ac-level', levelName, slider, steps)),
       section('Body mass index', bmiBox),
-      supplements.length ? section('Supplements', ...supplements.map((s) =>
-        h('div.ac-supp', h('i.ac-dot', { class: s.id }), h('span.ac-label', s.name), h('span.ac-dim', s.amount)))) : null);
+      section('Supplements', suppList,
+        h('button.btn.soft.small', { type: 'button', onclick: () => supplementPage() }, icon('plus'), 'Add a supplement')));
     refresh();
   }
+  const suppList = h('div.ac-supp-list');
+  const drawSupplements = () => suppList.replaceChildren(...store.supplementsOf(me()).map((s) =>
+    h('button.ac-supp', { type: 'button', onclick: () => supplementPage(s) },
+      h('i.ac-dot', { class: `supp-${s.colour}` }), h('span.ac-label', s.name), h('span.ac-dim', `${s.serving}, ${s.perDay} a day`), icon('forward'))));
+  drawSupplements();
   build();
-  push({ title: 'Your goals', body, route: 'goals' });
+  const unsub = store.subscribe(drawSupplements);
+  goals = push({ title: 'Your goals', body, route: 'goals', onClose: () => { unsub(); goals = null; } });
+}
+
+/* ---------- a supplement ---------- */
+
+function supplementPage(seed) {
+  const draft = {
+    name: seed?.name || '', serving: seed?.serving || '', perDay: seed?.perDay || 1,
+    takers: new Set(seed?.takers || [me()]), amounts: { ...seed?.amounts },
+  };
+  const save = h('button.btn.primary.small', { type: 'button', onclick: submit }, 'Save');
+  const check = () => { save.disabled = !draft.name.trim() || !draft.serving.trim() || !draft.takers.size; };
+  const text = (key, label, maxlength) => {
+    const input = h('input.input', { type: 'text', value: draft[key], 'aria-label': label, autocomplete: 'off', maxlength });
+    input.addEventListener('input', () => { draft[key] = input.value; check(); });
+    return h('label.field', h('span.label', label), input);
+  };
+
+  const count = h('b.num', draft.perDay);
+  const less = h('button.icon-btn', { type: 'button', 'aria-label': 'One less a day', onclick: () => bump(-1) }, icon('minus'));
+  const more = h('button.icon-btn', { type: 'button', 'aria-label': 'One more a day', onclick: () => bump(1) }, icon('plus'));
+  const bump = (d) => {
+    draft.perDay = Math.min(20, Math.max(1, draft.perDay + d));
+    count.textContent = draft.perDay;
+    less.disabled = draft.perDay === 1;
+    more.disabled = draft.perDay === 20;
+  };
+  bump(0);
+
+  const people = store.household();
+  const taker = (p) => {
+    const mine = p.id === me();
+    const name = mine ? profile().firstName : p.firstName;
+    const el = h('button.ac-taker', { type: 'button', role: 'checkbox', 'aria-checked': draft.takers.has(p.id), onclick: () => {
+      if (!draft.takers.delete(p.id)) draft.takers.add(p.id);
+      el.setAttribute('aria-checked', draft.takers.has(p.id));
+      check();
+    } }, avatar({ name, photo: mine ? profile().picture : null }, { size: 36 }), name, icon('check'));
+    return el;
+  };
+
+  const amount = ({ key, label, unit, need }) => {
+    const pct = h('span.ac-pct');
+    const input = h('input.ac-num', { type: 'number', inputmode: 'decimal', min: 0, step: 'any', value: draft.amounts[key] ?? '', 'aria-label': `${label}, ${unit}` });
+    const read = () => {
+      const v = Number(input.value);
+      if (v > 0) draft.amounts[key] = v; else delete draft.amounts[key];
+      pct.textContent = v > 0 ? `${fmt((v / need) * 100)}%` : '';
+    };
+    input.addEventListener('input', read);
+    input.addEventListener('change', () => { if (!(Number(input.value) > 0)) input.value = ''; });
+    read();
+    return h('div.ac-amount', h('span.ac-label', label), h('span.ac-num-wrap', input, h('span.ac-unit', unit)), pct);
+  };
+
+  const page = push({
+    title: seed ? 'Edit supplement' : 'Add a supplement', route: seed ? `supplement/${seed.id}` : 'supplement', right: save, label: 'Your goals',
+    body: h('div.ac-page',
+      text('name', 'Name', 60),
+      h('div.ac-pair', text('serving', 'Serving', 24),
+        h('div.field', h('span.label', 'A day'), h('div.ac-step', { role: 'group', 'aria-label': 'Servings a day' }, less, count, more))),
+      people.length > 1 && h('div.field', h('span.label', 'Taken by'), h('div.ac-takers', people.map(taker))),
+      section('In one serving', ...nutrients.map(amount)),
+      seed && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove')),
+  });
+  check();
+
+  function submit() {
+    const { name, serving, perDay, takers, amounts } = draft;
+    const result = store.saveSupplement({ ...(seed && { id: seed.id }), name: name.trim(), serving: serving.trim(), perDay, takers: [...takers], amounts });
+    if (report(result)) page.close();
+  }
+
+  function remove() {
+    const result = store.removeSupplement(seed.id);
+    if (!report(result)) return;
+    page.close();
+    toast(`${seed.name} removed`, { action: { label: 'Undo', onclick: () => report(result.undo()) } });
+  }
+}
+
+function openSupplement([id] = []) {
+  if (!goals) goalsPage();
+  const seed = store.supplementsOf(me()).find((s) => s.id === id);
+  if (!id || seed) supplementPage(seed);
 }
 
 /* ---------- household ---------- */
@@ -315,5 +405,6 @@ export function mount() {
   applyTheme(store.getState().settings.appearance);
   mountButton();
   for (const [name, open] of Object.entries({ profile: profilePage, zone: zonePage, goals: goalsPage, household: householdPage, settings: settingsPage })) register(name, () => open());
+  register('supplement', openSupplement);
   register('menu', openMenu);
 }

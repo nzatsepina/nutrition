@@ -230,8 +230,9 @@ function strip(st) {
     h('div.bd-strip-day', h('b', i === todayI ? 'Today' : d.weekday), h('small', dateOf(d.date))), step(1));
 }
 
-function noMeals(st, label) {
-  return h('div.bd-problem', h('h2', 'No meals'), planButton(st, label));
+function noMeals(st, label, firstRun) {
+  return h('div.bd-problem', h('h2', 'No meals'), planButton(st, label),
+    firstRun && h('button.btn.soft', { type: 'button', onclick: () => go('add') }, icon('plus'), 'Add what you have'));
 }
 
 function totalRow(label, value, target, unit) {
@@ -255,9 +256,9 @@ function renderSheet(st) {
   else {
     const anyPlanned = st.days.some((d) => d.meals.length);
     const anyEmpty = st.days.some((d) => !d.meals.length);
-    if (anyPlanned && anyEmpty) parts.push(h('div.bd-offers', planButton(st)));
+    if (anyPlanned && anyEmpty && day.meals.length) parts.push(h('div.bd-offers', planButton(st)));
     parts.push(strip(st));
-    if (!day.meals.length) parts.push(noMeals(st, anyPlanned ? undefined : 'Plan the week'));
+    if (!day.meals.length) parts.push(noMeals(st, anyPlanned ? undefined : 'Plan the week', !anyPlanned));
     else {
       parts.push(meals(idx, st));
       if (picked != null) {

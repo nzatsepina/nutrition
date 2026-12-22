@@ -30,11 +30,22 @@
   </main>
   <script>
     // Needs the folder to be served over http: the app is made of ES modules, which a file:// page cannot load.
+    // Opens the kitchen's search and types something nothing matches.
+    function noMatch(doc) {
+      const open = doc.querySelector('.k-search-btn');
+      const input = doc.querySelector('.k-input');
+      if (!open || !input) return false;
+      open.click();
+      input.value = 'zzqx';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
     const STATES = [
-      ['Usual', ''], ['Loading', 'loading'], ['First run', 'empty'], ['Offline', 'offline'], ['Saves fail', 'unsaved'],
+      ['Usual', ''], ['Loading', 'loading'], ['First run', 'empty'], ['Offline', 'offline'], ['Saves fail', 'unsaved', 'shop'],
       ["Plan didn't load", 'error'], ['Plan replaced while open', 'replacing'], ['No shopping', 'noshopping'],
-      ['Far over/under', 'far'], ['No fibre target', 'notarget'], ['A day with no plan', 'emptyday'], ['Half-planned week', 'halfplanned'],
+      ['Far over/under', 'far'], ['No fibre target', 'notarget'], ['A day with no plan', 'emptyday', 'day/4'], ['Half-planned week', 'halfplanned'],
       ['Long dish name', '', 'dish/stroganoff'],
+      ['Search with no match', '', 'kitchen', noMatch], ['No picture', '', 'profile'],
     ];
     const SCREENS = [
       ['Home', ''], ['Day', 'day/2'], ['Dish', 'dish/oats'], ['Vitamins', 'vitamins/2'], ['Shopping', 'shop'], ['Kitchen', 'kitchen'],
@@ -53,7 +64,22 @@
       if (!root) return;
       if (mode === 'system') delete root.dataset.theme; else root.dataset.theme = mode;
     };
-    frames.forEach((f) => f.addEventListener('load', () => applyTheme(f)));
+    // The app sets its own theme while it mounts, so the picker and the state's own step wait until it has.
+    function afterMount(frame, step) {
+      let tries = 0;
+      const timer = setInterval(() => {
+        const doc = frame.contentDocument;
+        if (doc?.documentElement.dataset.mounted) {
+          clearInterval(timer);
+          applyTheme(frame);
+          if (step) {
+            const tick = setInterval(() => { if (step(doc) || ++tries > 40) clearInterval(tick); }, 100);
+          }
+        } else if (++tries > 100) clearInterval(timer);
+      }, 50);
+    }
+
+    frames.forEach((f) => f.addEventListener('load', () => afterMount(f, STATES[$('state').value][3])));
 
     let n = 0;
     function load() {
@@ -61,7 +87,9 @@
       const route = forced || SCREENS[$('screen').value][1];
       const hash = route && flag ? `${route}?state=${flag}` : route || flag;
       n += 1; // a new query makes the frame reload, so the state starts over
-      for (const f of frames) f.src = `index.html?v=${n}${hash ? '#' + hash : ''}`;
+      for (const f of frames) {
+        f.src = `index.html?v=${n}${hash ? '#' + hash : ''}`;
+      }
     }
     $('state').onchange = $('screen').onchange = load;
     $('theme').onchange = () => frames.forEach(applyTheme);

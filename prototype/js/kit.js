@@ -358,7 +358,10 @@ export function setHero({ title, sub, figure, unit } = {}) {
   const hero = shell.hero;
   if (title !== undefined) { fill(hero.title, title); fill(shell.slim.title, title); }
   if (sub !== undefined) fill(hero.sub, sub);
-  if (figure !== undefined) hero.figure.textContent = figure;
+  if (figure !== undefined) {
+    hero.figure.textContent = figure;
+    hero.figure.classList.toggle('is-empty', /^[–—-]?$/.test(String(figure).trim()));
+  }
   if (unit !== undefined) hero.unit.textContent = unit;
   const fig = hero.figure.textContent;
   fill(shell.slim.fig, fig ? [fig, hero.unit.textContent && h('small', hero.unit.textContent)] : null);

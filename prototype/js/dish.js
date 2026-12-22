@@ -21,7 +21,9 @@ export function mount({ store }) {
 
   function openDish(id) {
     const dish = store.dishOf(id);
-    if (!dish) return null;
+    if (!dish) {
+      return push({ title: 'Dish', body: h('p.dish-missing', 'This dish is not on the menu'), route: `#dish/${id}` });
+    }
     let unsub = () => {};
     const taste = h('section.taste');
     let failed = null; // a mark that could not be saved, kept so Retry can try it again
@@ -37,6 +39,7 @@ export function mount({ store }) {
     function drawTaste() {
       const current = state().taste[id] || null;
       const unsaved = store.isUnsaved(key);
+      const focused = taste.contains(document.activeElement) ? document.activeElement.className : null;
       const buttons = MARKS.map((m) => h(`button.mark.${m.value}`, {
         type: 'button', 'aria-pressed': String(current === m.value), onclick: () => choose(m.value),
       }, icon(m.icon), m.label));
@@ -46,6 +49,7 @@ export function mount({ store }) {
           icon('alert'),
           h('span', failed ? 'Not saved' : 'Not saved yet'),
           h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry')) : []);
+      if (focused) taste.querySelector(`[class="${focused}"]`)?.focus({ preventScroll: true });
     }
 
     function retry() {
@@ -87,11 +91,12 @@ export function mount({ store }) {
   /* ---------- vitamins and minerals ---------- */
 
   function openVitamins(i) {
-    const rows = Number.isInteger(i) && i >= 0 && i < state().days.length ? store.vitamins(i) : null;
+    const valid = Number.isInteger(i) && i >= 0 && i < state().days.length;
+    const rows = valid ? store.vitamins(i) : null;
     const taken = new Set(store.supplementsOf().map((s) => s.id));
     const sources = SOURCES.filter((s) => !s.supplement || taken.has(s.supplement));
     let body;
-    if (!rows) body = h('p.vit-empty', 'No meals planned');
+    if (!rows) body = h('p.vit-empty', valid ? 'No meals planned' : 'That day is not in the plan');
     else {
       const top = Math.max(...rows.map((r) => r.total));
       const scale = Math.max(200, Math.ceil(top / 50) * 50);
@@ -108,10 +113,10 @@ export function mount({ store }) {
             h('span.vit-total.num', `${r.total}%`));
         })));
     }
-    return openSheet({ title: 'Vitamins and minerals', body, route: `#vitamins/${i}` });
+    return openSheet({ title: 'Vitamins and minerals', body, route: valid ? `#vitamins/${i}` : '#vitamins' });
   }
 
   register('dish', ([id]) => openDish(id));
-  register('vitamins', ([i]) => openVitamins(Number(i)));
+  register('vitamins', ([i]) => openVitamins(i ? Number(i) : NaN));
   return { openDish, openVitamins };
 }

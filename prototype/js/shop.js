@@ -31,8 +31,9 @@ function chooseAll() {
 }
 
 function tick(item) {
+  justTicked = item.id; // read by the render the toggle triggers, which then clears it
   const result = store.toggleTick(item.id);
-  if (!result.blocked) justTicked = item.id;
+  if (result.blocked) justTicked = null;
 }
 
 function retry() {

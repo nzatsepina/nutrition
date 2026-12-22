@@ -111,7 +111,7 @@ export function targets(id = 'alex') {
 
 // ---- derived values
 
-export const dishOf = (id) => dishById[id];
+export const dishOf = (id) => (Object.hasOwn(dishById, id) ? dishById[id] : undefined);
 
 // A meal's portion for the signed-in person.
 export function mealNutrition(meal) {
@@ -147,7 +147,7 @@ export function vitamins(index) {
 
 // "Cook Tuesday, reheat Thursday" on the cooking day, "Uses leftover from Tuesday" on the other.
 export function batchNote(dishId, dayIndex) {
-  const b = dishById[dishId].batch;
+  const b = dishOf(dishId)?.batch;
   if (!b) return null;
   const name = (i) => state.days[i].weekday;
   if (dayIndex === b.cookDay) return { relation: 'cooked-for', day: b.eatDay, text: `Cook ${name(b.cookDay)}, reheat ${name(b.eatDay)}` };
@@ -241,7 +241,7 @@ export function setLevel(stockId, level) {
 }
 
 export function setTaste(dishId, mark) {
-  return save({ kind: 'taste', key: `taste:${dishId}`, label: dishById[dishId].name }, () => {
+  return save({ kind: 'taste', key: `taste:${dishId}`, label: dishOf(dishId)?.name ?? dishId }, () => {
     if (mark) state.taste[dishId] = mark; else delete state.taste[dishId];
   });
 }

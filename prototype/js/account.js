@@ -113,7 +113,7 @@ function profilePage() {
       const prev = profile().picture;
       if (report(store.saveProfile({ picture: url }))) { dropBlob(prev); draw(); } else dropBlob(url);
     });
-    const name = h('input.input', { type: 'text', dataset: { f: 'name' }, value: p.name, 'aria-label': 'Name', autocomplete: 'off' });
+    const name = h('input.input.ac-name', { type: 'text', dataset: { f: 'name' }, value: p.name, 'aria-label': 'Name', autocomplete: 'off' });
     const commit = () => {
       const v = name.value.trim();
       if (!v || v === p.name) { name.value = p.name; return; }
@@ -124,18 +124,18 @@ function profilePage() {
     const focused = body.contains(document.activeElement) ? document.activeElement.dataset.f : null;
     body.replaceChildren(
       h('div.ac-photo',
-        avatar({ name: p.name, photo: p.picture }, { size: 104, ring: true }),
-        h('div.ac-photo-actions',
-          h('button.btn.soft.small', { type: 'button', dataset: { f: 'change' }, onclick: () => file.click() }, icon('camera'), p.picture ? 'Change picture' : 'Add picture'),
-          p.picture && h('button.btn.quiet.small', { type: 'button', dataset: { f: 'remove' }, onclick: () => {
-            const prev = profile().picture;
-            if (report(store.saveProfile({ picture: null }))) { dropBlob(prev); draw(); }
-          } }, 'Remove'),
-          file)),
-      h('label.field', h('span.label', 'Name'), name),
-      h('label.field', h('span.label', 'Email'), h('input.input', { type: 'email', value: p.email, readonly: true })),
-      h('div.field', h('span.label', 'Time zone'),
-        h('button.ac-pick', { type: 'button', dataset: { f: 'zone' }, onclick: zonePage }, icon('globe'), h('span', p.timeZone), icon('forward'))));
+        h('button.ac-photo-btn', { type: 'button', dataset: { f: 'change' }, 'aria-label': p.picture ? 'Change picture' : 'Add picture', onclick: () => file.click() },
+          avatar({ name: p.name, photo: p.picture }, { size: 120, ring: true }),
+          h('span.ac-badge', icon('camera'))),
+        p.picture && h('button.btn.quiet.small', { type: 'button', dataset: { f: 'remove' }, onclick: () => {
+          const prev = profile().picture;
+          if (report(store.saveProfile({ picture: null }))) { dropBlob(prev); draw(); }
+        } }, 'Remove picture'),
+        file),
+      h('label.ac-inline', h('span.ac-label', 'Name'), name),
+      h('div.ac-stack', h('span.ac-label', 'Email address'), h('span.ac-dim', p.email)),
+      h('button.ac-stack.ac-link', { type: 'button', dataset: { f: 'zone' }, onclick: () => zonePage(true) },
+        h('span.ac-label', 'Time zone'), h('span.ac-dim', p.timeZone), icon('forward')));
     if (focused) (body.querySelector(`[data-f="${focused}"]`) || body.querySelector('[data-f="change"]'))?.focus();
   };
   draw();
@@ -143,18 +143,18 @@ function profilePage() {
   const unsub = store.subscribe(() => { if (!body.isConnected) unsub(); else if (!body.contains(document.activeElement)) draw(); });
 }
 
-function zonePage() {
+function zonePage(fromProfile) {
   const list = h('div.rows');
-  const query = h('input.input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search time zones', autocomplete: 'off' });
+  const query = h('input.input', { type: 'search', placeholder: 'Search cities', 'aria-label': 'Search time zones', autocomplete: 'off' });
   const draw = () => {
     const q = query.value.trim().toLowerCase();
     const now = profile().timeZone;
     list.replaceChildren(...ZONES.filter((z) => z.toLowerCase().includes(q)).map((z) =>
       h('button.row.flush.is-link', { type: 'button', onclick: () => { if (report(store.saveProfile({ timeZone: z }))) page.close(); } },
-        h('span.row-title', z), z === now ? h('span.ac-check', icon('check')) : null)));
+        h('span.row-title', z), h('span.ac-radio', { class: z === now ? 'on' : '' }, z === now ? icon('check') : null))));
   };
   query.addEventListener('input', draw);
-  const page = push({ title: 'Time zone', body: [h('div.ac-search', query), list], route: 'zone' });
+  const page = push({ title: 'Time zone', body: [h('div.ac-search', query, icon('search')), list], route: 'zone', label: fromProfile ? 'Your profile' : 'Back' });
   draw();
 }
 
@@ -176,34 +176,46 @@ function goalsPage() {
     return !result.blocked;
   };
 
-  const derived = h('div.ac-derived');
+  const modeSeg = segmented({ options: [{ value: 'suggested', label: 'Suggested' }, { value: 'own', label: 'My own' }], value: g.override ? 'own' : 'suggested',
+    onchange: (v) => {
+      const sug = suggest(g);
+      const seed = { kcal: sug.kcal, proteinG: sug.proteinG, ...(noFibre() ? {} : { fibreG: sug.fibreG }) };
+      commit({ override: v === 'own' ? seed : null });
+    } });
+  const targetsBox = h('div.ac-targets-list');
+  const bmiBox = h('div.ac-bmi');
+  // The no-target state leaves fibre unset until the person sets their own.
+  const noFibre = () => store.getState().flag === 'notarget' && !(g.override && 'fibreG' in g.override);
+
   function refresh() {
-    const targets = [...derived.querySelectorAll('.ac-target')];
+    const targets = [...targetsBox.querySelectorAll('.ac-target')];
     const focused = targets.findIndex((t) => t.contains(document.activeElement));
     const sug = suggest(g);
     const live = inForce(g);
-    const mine = g.override || {};
+    if (noFibre()) live.fibreG = null;
+    const mine = g.override;
+    modeSeg.value = mine ? 'own' : 'suggested';
     const target = (key, label, unit, min) => {
-      const own = key in mine;
-      const field = numberField({
-        value: live[key], min, max: 9999, unit, label,
-        onchange: (v) => commit({ override: v === sug[key] ? withoutKey(mine, key) : { ...mine, [key]: v } }),
-      });
+      const diff = mine && live[key] != null && live[key] !== sug[key];
+      const value = !mine
+        ? h('span.ac-big', live[key] == null ? 'Not set' : h('b', fmt(live[key])), live[key] == null ? null : h('small', unit))
+        : numberField({
+          value: live[key] ?? '', min, max: 9999, unit, label,
+          onchange: (v) => commit({ override: { ...mine, [key]: v } }),
+        });
       return h('div.ac-target',
-        h('div.ac-target-main',
-          h('span.ac-label', label),
-          h('span.ac-tag', { class: own ? 'own' : '' }, own ? 'Yours' : 'Suggested')),
-        field,
-        own && h('button.ac-reset', { type: 'button', onclick: () => commit({ override: withoutKey(mine, key) }) },
+        h('span.ac-label', label),
+        value,
+        diff && h('button.ac-reset', { type: 'button', onclick: () => commit({ override: { ...mine, [key]: sug[key] } }) },
           icon('undo'), `Suggested ${fmt(sug[key])} ${unit}`));
     };
+    targetsBox.replaceChildren(
+      target('kcal', 'Calories', 'kcal', 500), target('proteinG', 'Protein', 'g', 10), target('fibreG', 'Fibre', 'g', 5),
+      h('p.ac-note', mine ? 'Your own numbers are in use.' : 'Worked out from your aim, body and activity.'));
     const bmi = bmiOf(g);
-    derived.replaceChildren(
-      section('Daily targets',
-        target('kcal', 'Calories', 'kcal', 500), target('proteinG', 'Protein', 'g', 10), target('fibreG', 'Fibre', 'g', 5),
-        g.override && h('button.btn.soft.small.ac-all', { type: 'button', onclick: () => commit({ override: null }) }, icon('undo'), 'Use all suggested')),
-      section('Body mass index', h('div.ac-bmi', h('span.ac-bmi-num', bmi.value.toFixed(1)), h('span.chip.accent', bmi.range))));
-    if (focused >= 0) derived.querySelectorAll('.ac-target')[focused]?.querySelector('input')?.focus();
+    bmiBox.replaceChildren(h('span.ac-bmi-num', bmi.value.toFixed(1)), h('span.chip.accent', bmi.range));
+    const inputs = targetsBox.querySelectorAll('.ac-target input');
+    if (focused >= 0) (inputs[focused] || inputs[0])?.focus();
   }
 
   function build() {
@@ -231,24 +243,20 @@ function goalsPage() {
 
     const supplements = store.supplementsOf(me());
     body.replaceChildren(
-      derived,
+      section('Daily targets', modeSeg, targetsBox),
       section('Aim', aim), pace,
       section('Body', sex,
         row('Age', numberField({ value: g.age, min: 10, max: 100, unit: 'years', label: 'Age', onchange: (v) => commit({ age: v }) })),
         row('Height', numberField({ value: g.heightCm, min: 100, max: 230, unit: 'cm', label: 'Height', onchange: (v) => commit({ heightCm: v }) })),
         row('Weight', numberField({ value: g.weightKg, min: 30, max: 250, unit: 'kg', label: 'Weight', onchange: (v) => commit({ weightKg: v }) }))),
       section('Activity level', h('div.ac-level', levelName, slider, steps)),
+      section('Body mass index', bmiBox),
       supplements.length ? section('Supplements', ...supplements.map((s) =>
         h('div.ac-supp', h('i.ac-dot', { class: s.id }), h('span.ac-label', s.name), h('span.ac-dim', s.amount)))) : null);
     refresh();
   }
   build();
   push({ title: 'Your goals', body, route: 'goals' });
-}
-
-function withoutKey(obj, key) {
-  const { [key]: _, ...rest } = obj;
-  return Object.keys(rest).length ? rest : null;
 }
 
 /* ---------- household ---------- */
@@ -263,20 +271,19 @@ function householdPage() {
       const t = p.targets;
       const editable = !mine && iAmAdmin();
       const role = editable
-        ? segmented({ options: [{ value: 'admin', label: 'Admin' }, { value: 'member', label: 'Member' }], value: p.role, onchange: (v) => {
+        ? h('span.ac-select', h('select', { 'aria-label': `${name}, role`, onchange: () => {
+          const v = role.firstChild.value;
           const result = store.save({ kind: 'role', key: `role:${p.id}`, label: 'Role' }, () => { store.person(p.id).role = v; });
-          if (result.blocked) role.value = p.role;
+          if (result.blocked) role.firstChild.value = p.role;
           report(result);
-        } })
-        : h('span.chip', { class: p.role === 'admin' ? 'accent' : '' }, cap(p.role));
+        } }, ...['admin', 'member'].map((v) => h('option', { value: v, selected: v === p.role }, cap(v)))), icon('down'))
+        : h('span.ac-dim', cap(p.role));
+      const stat = (label, value, unit) => h('div', h('small', label), h('span', value == null ? '–' : h('b.num', value), value == null ? null : h('small', ` ${unit}`)));
       return h('div.ac-person',
-        h('div.ac-person-top', avatar({ name, photo: mine ? profile().picture : null }, { size: 52 }), h('span.ac-person-name', name),
-          editable ? null : role),
-        editable && role,
+        h('div.ac-person-top', avatar({ name, photo: mine ? profile().picture : null }, { size: 52 }), h('span.ac-person-name', name), role),
         h('div.ac-targets',
-          h('div', h('b.num', t.kcal == null ? '–' : fmt(t.kcal)), h('small', 'kcal')),
-          h('div', h('b.num', t.proteinG == null ? '–' : t.proteinG), h('small', 'g protein')),
-          h('div', h('b.num', t.fibreG == null ? '–' : t.fibreG), h('small', 'g fibre'))));
+          stat('Calories', t.kcal == null ? null : fmt(t.kcal), 'kcal'), stat('Protein', t.proteinG, 'g'), stat('Fibre', t.fibreG, 'g')),
+        mine && h('button.btn.soft.small.ac-edit', { type: 'button', onclick: goalsPage }, 'Edit goals'));
     }));
   };
   draw();
@@ -294,13 +301,13 @@ function settingsPage() {
     report(result);
   };
   const segs = {
-    appearance: segmented({ options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }], value: s.appearance,
+    appearance: segmented({ options: [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], value: s.appearance,
       onchange: (v) => change('appearance', v, applyTheme) }),
     weekStart: segmented({ options: [{ value: 'monday', label: 'Monday' }, { value: 'sunday', label: 'Sunday' }], value: s.weekStart,
       onchange: (v) => change('weekStart', v) }),
   };
   const seg = (k) => segs[k];
-  push({ title: 'Settings', route: 'settings', body: h('div.ac-page', section('Appearance', segs.appearance), section('First day of the week', segs.weekStart)) });
+  push({ title: 'Settings', route: 'settings', body: h('div.ac-page', section('Appearance', segs.appearance), section('Week starts on', segs.weekStart)) });
 }
 
 const applyTheme = (v) => setTheme(THEME[v] || 'auto');

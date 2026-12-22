@@ -17,10 +17,9 @@ export const people = [
   },
 ];
 
-// Body details are invented. Only the signed-in person's are ever shown.
+// Body details are invented, and kept only for the signed-in person.
 export const goals = {
   alex: { sex: 'female', age: 38, heightCm: 168, weightKg: 65, activity: 2, aim: 'maintain', pace: null, override: null },
-  sam: { sex: 'male', age: 41, heightCm: 183, weightKg: 86, activity: 3, aim: 'maintain', pace: null, override: { kcal: 1900, fibreG: 32 } },
 };
 
 export const goalOptions = {

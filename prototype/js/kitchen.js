@@ -103,6 +103,7 @@ function renderList() {
   if (!state.stock.length) {
     return ui.list.replaceChildren(emptyState('fridge', 'The kitchen is empty', h('button.btn.primary', { type: 'button', onclick: () => openItemSheet() }, icon('plus'), 'Add an item')));
   }
+  const kept = focusedControl();
   const groups = store.stockGroups();
   const parts = [];
   let shown = 0;
@@ -110,12 +111,21 @@ function renderList() {
     const items = groups[g.key].filter((it) => !q || it.name.toLowerCase().includes(q));
     if (!items.length) continue;
     shown += items.length;
-    parts.push(h('section.k-group', h('h2.head-row', h('span.k-group-name', icon(g.icon), g.label), h('small.num', items.length)), h('div.rows', items.map((it) => row(it, g.key === 'useSoon')))));
+    parts.push(h('section.k-group', h('h2.head-row', h('span.k-group-name', icon(g.icon), g.label), h('small.num', items.length)), h('div.rows', items.map((it) => row(it, g.key)))));
   }
   if (!shown) {
     parts.push(emptyState('search', `Nothing matches “${query.trim()}”`, h('button.btn.soft', { type: 'button', onclick: () => openItemSheet({ name: query.trim() }) }, icon('plus'), 'Add it')));
   }
   ui.list.replaceChildren(...parts);
+  if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"][data-group="${kept.group}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
+}
+
+// Rows are rebuilt on every change, so note which row control has focus to put it back.
+function focusedControl() {
+  const el = document.activeElement;
+  const rowEl = el && ui.list.contains(el) ? el.closest('.k-row[data-id]') : null;
+  if (!rowEl || !el.dataset.ctl) return null;
+  return { id: rowEl.dataset.id, group: rowEl.dataset.group, ctl: el.dataset.ctl };
 }
 
 function emptyState(iconName, title, action) {
@@ -129,26 +139,27 @@ function skeleton() {
 
 /* ---------- rows ---------- */
 
-function row(item, showPlace) {
+function row(item, group) {
+  const showPlace = group === 'useSoon';
   const standing = store.standing(item);
   const unsaved = store.isUnsaved(`count:${item.id}`) || store.isUnsaved(`stock:${item.id}`);
   const sub = h('div.k-sub',
     h('span.k-standing', { class: standing }, icon(STANDING_ICON[standing], 14), standingLabel(standing)),
     showPlace ? h('span.k-place', icon(PLACES.find((p) => p.value === item.place).icon, 14), placeLabel(item.place)) : null,
-    unsaved ? h('button.k-unsaved', { type: 'button', onclick: () => { if (!store.retry().ok) toast('Still offline'); } }, icon('refresh', 14), 'Not saved') : null);
-  const name = h('button.k-name', { type: 'button', 'aria-label': `Edit ${item.name}`, onclick: () => openItemSheet(item) }, item.name);
-  const el = h('div.k-row', { class: item.kind, dataset: { id: item.id } }, h('div.k-main', name, sub));
+    unsaved ? h('button.k-unsaved', { type: 'button', dataset: { ctl: 'unsaved' }, onclick: () => { if (!store.retry().ok) toast('Still offline'); } }, icon('refresh', 14), 'Not saved') : null);
+  const name = h('button.k-name', { type: 'button', 'aria-label': `Edit ${item.name}`, dataset: { ctl: 'name' }, onclick: () => openItemSheet(item) }, item.name);
+  const el = h('div.k-row', { class: item.kind, dataset: { id: item.id, group } }, h('div.k-main', name, sub));
   if (item.kind === 'count') el.append(stepper(item));
   else el.append(h('span.k-level-word', LEVEL_NAME[item.level]), levels(item));
   return el;
 }
 
 function stepper(item) {
-  const step = (d) => () => { store.changeCount(item.id, d); };
+  const step = (d) => () => { if (d < 0 && item.count <= 0) return; store.changeCount(item.id, d); };
   return h('div.k-step', { role: 'group', 'aria-label': `${item.name} quantity` },
-    h('button.k-btn', { type: 'button', 'aria-label': `One less ${item.name}`, disabled: item.count <= 0, onclick: step(-1) }, icon('minus')),
+    h('button.k-btn', { type: 'button', 'aria-label': `One less ${item.name}`, 'aria-disabled': item.count <= 0, dataset: { ctl: 'less' }, onclick: step(-1) }, icon('minus')),
     h('span.k-qty', h('b.num', item.count), h('small', unitFor(item))),
-    h('button.k-btn', { type: 'button', 'aria-label': `One more ${item.name}`, onclick: step(1) }, icon('plus')));
+    h('button.k-btn', { type: 'button', 'aria-label': `One more ${item.name}`, dataset: { ctl: 'more' }, onclick: step(1) }, icon('plus')));
 }
 
 function levels(item) {
@@ -156,10 +167,10 @@ function levels(item) {
   return h('div.k-levels',
     h('div.k-meter', { role: 'radiogroup', 'aria-label': `${item.name} amount` },
       store.levels.map((l, i) => h('button.k-seg', {
-        type: 'button', role: 'radio', 'aria-checked': i === at, 'aria-label': l.label, title: l.label, class: i <= at ? 'on' : '',
+        type: 'button', role: 'radio', 'aria-checked': i === at, 'aria-label': l.label, title: l.label, class: i <= at ? 'on' : '', dataset: { ctl: `seg${i}` },
         onclick: () => store.setLevel(item.id, l.id),
       }, h('i')))),
-    h('button.k-full', { type: 'button', 'aria-label': `${item.name}: plenty`, disabled: item.level === 'plenty', onclick: () => store.setLevel(item.id, 'plenty') }, icon('plus', 14), 'Plenty'));
+    h('button.k-full', { type: 'button', 'aria-label': `${item.name}: plenty`, 'aria-disabled': item.level === 'plenty', dataset: { ctl: 'plenty' }, onclick: () => { if (item.level !== 'plenty') store.setLevel(item.id, 'plenty'); } }, icon('plus', 14), 'Plenty'));
 }
 
 /* ---------- add and edit ---------- */

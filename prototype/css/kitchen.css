@@ -25,6 +25,7 @@
 .k-banner > span:not(.icon) { flex: 1; }
 .k-banner .btn { background: var(--sheet); color: var(--ink); }
 
+.k-group + .k-group { margin-top: var(--s6); }
 .k-group-name { display: inline-flex; align-items: center; gap: var(--s2); }
 .k-group-name .icon { color: var(--accent); }
 
@@ -46,7 +47,8 @@
 
 .k-step { display: flex; align-items: center; gap: var(--s1); }
 .k-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--fill); color: var(--accent); transition: transform .15s var(--ease-push), background .2s; }
-.k-btn:active:not(:disabled) { transform: scale(.9); background: var(--accent-soft-2); }
+.k-btn[aria-disabled='true'], .k-full[aria-disabled='true'] { cursor: default; opacity: .4; }
+.k-btn:active:not([aria-disabled='true']) { transform: scale(.9); background: var(--accent-soft-2); }
 .k-qty { min-width: 58px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
 .k-qty b { font: 700 var(--fs-md) var(--font-display); }
 .k-qty small { font-size: var(--fs-xs); color: var(--ink-2); }

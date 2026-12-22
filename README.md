@@ -1,39 +1,104 @@
-# Meals prototype
+# nutrition
 
-A clickable design prototype of a household meal planner: a week of meals, dishes, shopping, the kitchen stock and account pages. It runs on mock data only; nothing is saved or sent anywhere.
+A household meal planner: a week of meals against each person's own targets, dishes, shopping lists and
+what is in the kitchen.
 
-## Open it
+**It is a design preview so far.** Every screen works, on made-up data, and nothing is saved: a reload starts
+over. The sign-in, the image and the checks around it are the real ones.
 
-The app is plain ES modules with no build step, so serve the folder and open it:
-
-```sh
-cd prototype && python3 -m http.server 8000
-# http://localhost:8000/            the app
-# http://localhost:8000/viewer.html phone and laptop frames side by side
-```
-
-`viewer.html` picks the theme, a state (offline, loading, first run, saves failing, and so on) and a screen for you. The app itself has no such picker; open a state by its address instead: `#offline`, `#day/2`, `#day/2?state=offline`.
-
-## One file
+## Try it
 
 ```sh
-node scripts/bundle.mjs            # writes dist/nutrition-prototype.html
-node scripts/bundle.mjs out.html   # or a path of your choice
+go run ./cmd/dev
 ```
 
-The file holds the styles, scripts and fonts, needs no server and opens by double-click: `file.html#offline`.
+The whole app on http://127.0.0.1:8080, with the sign-in played for you. Open a state by its address, such as
+`#offline`, `#empty` or `#day/2?state=offline`.
 
-## Layout
+## Deploy
+
+You need a server with Docker, and a domain on Cloudflare with a `cloudflared` tunnel to that server.
 
 ```
-prototype/index.html   the page
-prototype/css/         tokens first, then one file per screen group
-prototype/js/          kit (shared pieces), store (state), data (mock data), one file per screen
-prototype/fonts/       Inter and Space Grotesk, with their licences
-prototype/viewer.html  state and screen picker
-scripts/bundle.mjs     single-file build
+browser -> Cloudflare Access -> cloudflared tunnel -> nginx -> 127.0.0.1:8090 -> nutrition
 ```
 
-## Fonts
+The app answers only requests that carry a valid Cloudflare Access proof, whatever stands in front of it.
+Everything else gets an empty 403.
 
-Inter and Space Grotesk are under the SIL Open Font License; the texts are in `prototype/fonts`.
+1. In Cloudflare Zero Trust, make a self-hosted Access application for the site's whole host, with a policy
+   that allows the household's email addresses. No path needs a Bypass policy.
+2. Fill in the settings. Both are required; a missing or malformed one is named in the log and the app exits.
+   ```sh
+   cp deploy/.env.example deploy/.env
+   ```
+   | Setting | Value |
+   |---|---|
+   | `NUTRITION_ACCESS_TEAM` | the team's host, such as `example.cloudflareaccess.com` |
+   | `NUTRITION_AUDIENCE_SITE` | the application's audience tag, 64 characters |
+3. Start it:
+   ```sh
+   docker compose -f deploy/docker-compose.example.yml up -d
+   ```
+   It runs read-only, as user 65532, with no capabilities, and serves plain HTTP on `127.0.0.1:8090`.
+4. Point nginx at it, and the tunnel at nginx. nginx passes the proof on by itself, in the
+   `Cf-Access-Jwt-Assertion` header, so do not clear that header:
+   ```nginx
+   server {
+       listen 127.0.0.1:80;
+       server_name meals.example.test;
+       location / {
+           proxy_pass http://127.0.0.1:8090;
+       }
+   }
+   ```
+   If nginx or `cloudflared` runs in a container, `127.0.0.1` is that container: put it on a Docker network
+   with the app and use `nutrition:8080` instead.
+
+The server must be able to reach the team's host over HTTPS, for the keys the proofs are signed with. That is
+the only call the app makes, and it honours `HTTPS_PROXY`.
+
+To update, `docker compose -f deploy/docker-compose.example.yml pull`, then `up -d` again. There is no data to
+back up yet.
+
+### The image
+
+CI publishes `ghcr.io/nzatsepina/nutrition` from `main`, for amd64 and arm64, and signs it. To check that an
+image came from here:
+
+```sh
+cosign verify ghcr.io/nzatsepina/nutrition:latest \
+  --certificate-identity https://github.com/nzatsepina/nutrition/.github/workflows/ci.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Or build it yourself: `docker build -t nutrition .`
+
+## Work on it
+
+| | |
+|---|---|
+| `make check` | secret scan, formatting, vet, lint and tests |
+| `make browser` | opens every screen in headless Chrome, phone and computer, light and dark |
+| `make hooks` | runs `make check` and the secret scan before each push |
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says what the checks need, and [SECURITY.md](SECURITY.md) how to report a
+vulnerability privately.
+
+```
+cmd/nutrition/      the app
+cmd/dev/            the app on your machine, with the sign-in played
+internal/access/    checks the Cloudflare Access proof
+internal/config/    the settings
+internal/web/       serves the page to whoever is signed in
+app/                the page: css, js, fonts, and made-up data in js/data.js
+deploy/             compose file and settings to copy
+```
+
+The page is plain ES modules with no build step. `app/viewer.html` shows it in phone and laptop frames
+with a picker for every state (`cd app && python3 -m http.server 8000`), and `node scripts/bundle.mjs`
+writes it as one HTML file.
+
+## Licence
+
+GPL-3.0. Inter and Space Grotesk are under the SIL Open Font License; the texts are in `app/fonts`.

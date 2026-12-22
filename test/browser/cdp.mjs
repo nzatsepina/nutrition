@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const WAIT = 10000;
+const WAIT = 15000;
+// A cold machine can take a while to start Chrome for the first time.
+const START_WAIT = 60000;
 
 export function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;
@@ -27,7 +29,7 @@ export function findChrome() {
 function lineMatching(stream, pattern, what) {
   return new Promise((resolve, reject) => {
     const lines = createInterface({ input: stream });
-    const timer = setTimeout(() => reject(new Error(`no ${what} within ${WAIT / 1000} seconds`)), WAIT);
+    const timer = setTimeout(() => reject(new Error(`no ${what} within ${START_WAIT / 1000} seconds`)), START_WAIT);
     lines.on('line', (line) => {
       const m = line.match(pattern);
       if (m) {

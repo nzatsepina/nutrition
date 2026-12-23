@@ -114,6 +114,12 @@ func (p *Planner) Snapshot(ctx context.Context, email string) (Snapshot, error) 
 	return s, nil
 }
 
+// Revision gives the epoch and revision a snapshot would carry, without the cost of one.
+func (p *Planner) Revision(ctx context.Context, email string) (epoch string, revision int64, err error) {
+	revision, err = p.signedIn(ctx, email, func(*transaction) (bool, error) { return false, nil })
+	return p.epoch, revision, err
+}
+
 // Subscribe gives the revision after each change. A reader that falls behind gets the newest
 // only. stop ends the subscription.
 func (p *Planner) Subscribe() (revisions <-chan int64, stop func()) {

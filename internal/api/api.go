@@ -129,7 +129,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	revisions, stop := a.planner.Subscribe()
 	defer stop()
 	ctx, email := signedIn(r)
-	now, err := a.planner.Snapshot(ctx, email)
+	epoch, sent, err := a.planner.Revision(ctx, email)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -153,10 +153,9 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return stream.SetWriteDeadline(time.Time{}) == nil
 	}
-	sent := now.Revision
 	// The epoch is letters and digits, so it needs no escaping.
 	tell := func(revision int64) bool {
-		return write(`data: {"epoch":"` + now.Epoch + `","revision":` + strconv.FormatInt(revision, 10) + "}\n\n")
+		return write(`data: {"epoch":"` + epoch + `","revision":` + strconv.FormatInt(revision, 10) + "}\n\n")
 	}
 	if !tell(sent) {
 		return

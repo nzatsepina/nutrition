@@ -354,6 +354,21 @@ func TestAStreamBeatsAndOutlivesTheServersWriteLimit(t *testing.T) {
 	}
 }
 
+func TestAStreamJoinsThePersonAndReadsNoSnapshot(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	// Every snapshot reads the supplements, so none can be built without them.
+	if _, err := s.db.Exec("DROP TABLE supplement"); err != nil {
+		t.Fatal(err)
+	}
+	told := s.events(t, alex).event(t)
+	var people, revision int64
+	err := s.db.QueryRow("SELECT (SELECT count(*) FROM person), revision FROM household").Scan(&people, &revision)
+	if err != nil || people != 1 || told.Revision != revision || told.Epoch == "" {
+		t.Errorf("told %+v at revision %d with %d people: %v", told, revision, people, err)
+	}
+}
+
 func TestShuttingDownEndsAnOpenStream(t *testing.T) {
 	t.Parallel()
 	var server *http.Server

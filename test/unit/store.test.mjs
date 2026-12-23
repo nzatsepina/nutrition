@@ -865,3 +865,14 @@ test('a page that has asked for a reload sends nothing as the new person', async
   await settle();
   assert.deepEqual([uploads, source.sends.length, notices], [[], 1, []]);
 });
+
+test('a screen that cannot draw the new person does not stop the reload', async () => {
+  const page = await open();
+  let reloads = 0;
+  location.reload = () => { reloads++; };
+  page.store.subscribe(() => { throw new Error('cannot draw'); });
+  comeBack(page);
+  page.source.loads.at(-1).resolve(robins(42));
+  await settle();
+  assert.equal(reloads, 1);
+});

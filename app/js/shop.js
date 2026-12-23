@@ -267,17 +267,24 @@ function openRowSheet(key) {
     ],
   });
 
-  function remove() {
+  async function remove() {
     // The row may have been renamed or bought while its options were open.
     const now = findRow(store.rowNow(key)) ?? row;
     if (!removable(now)) return sheet.close();
-    // A row the plan needs stays where it is without being told a list.
-    const again = { name: now.name, amount: now.addedAmount, list: now.needs.length ? '' : now.list };
-    if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return store.blocked();
+    const again = { name: now.name, amount: now.addedAmount, list: now.list };
+    const sent = store.send('shop.remove', { row: key }, { label: now.name });
+    if (sent.blocked) return store.blocked();
     sheet.close();
     const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) store.blocked(); };
-    // A row the plan needs stays, so it is only the addition that went.
-    toast(now.needs.length ? `Addition removed, ${again.name} stays on the list` : `${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
+    // A row that stays is where it was without being told a list.
+    if (stays) again.list = '';
+    toast(stays ? `Addition removed, ${again.name} stays on the list` : `${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
+    // Whether the row stays is the server's to say: the kitchen may cover what the plan needs.
+    const saved = await sent.saved;
+    const at = store.rowNow(key);
+    // A refusal has its own message.
+    if (!saved && !store.isUnsaved(`row:${at}`)) return;
+    const stays = !!findRow(at);
   }
 }
 

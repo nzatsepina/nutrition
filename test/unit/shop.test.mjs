@@ -222,13 +222,29 @@ test('a dish that needs a food more than once is one line, with each of its days
 });
 
 test('removing an addition from a food the plan needs says that the food stays', async () => {
-  const { page } = await open((s) => { Object.assign(s.shop[0], { added: true, addedAmount: '' }); });
+  const { source, page } = await open((s) => { Object.assign(s.shop[0], { added: true, addedAmount: '' }); });
   options(page, 'r-beef');
   button('Remove').click();
+  source.sends[0].resolve(snapshot(++revision));
+  await settle();
   assert.match(said(), /Beef stays on the list/);
+  $$('.toast').at(-1).remove();
   options(page, 'r-coffee');
   button('Remove').click();
+  source.sends[1].resolve(snapshot(++revision, (s) => { s.shop = s.shop.filter((r) => r.row !== 'r-coffee'); }));
+  await settle();
   assert.match(said(), /Coffee removed/);
+});
+
+test('a food the kitchen covers is said to be removed, and undoing puts it back on its list', async () => {
+  const { source, page } = await open((s) => { Object.assign(s.shop[0], { added: true, addedAmount: '1 kg', list: 'market' }); });
+  options(page, 'r-beef');
+  button('Remove').click();
+  source.sends[0].resolve(snapshot(++revision, (s) => { s.shop = s.shop.filter((r) => r.row !== 'r-beef'); }));
+  await settle();
+  assert.match(said(), /Beef removed/);
+  $$('.toast-action').at(-1).click();
+  assert.deepEqual(commands(source)[1], ['shop.add', { name: 'Beef', amount: '1 kg', list: 'market' }]);
 });
 
 test('an amount may be missing or be only words', async () => {
@@ -286,11 +302,13 @@ test('what was added can be taken off any row, and undoing adds just that again'
   for (const key of ['r-beef', 'r-coffee']) {
     options(page, key);
     button('Remove').click();
-    $$('.toast-action').at(-1).click();
-  }
-  for (let i = 0; i < 4; i++) {
-    source.sends[i].resolve(snapshot(++revision));
+    // Coffee was only added, so it leaves the list; the plan keeps Beef on it.
+    source.sends.at(-1).resolve(snapshot(++revision, (s) => { s.shop = s.shop.filter((r) => r.row !== 'r-coffee'); }));
     await settle();
+    $$('.toast-action').at(-1).click();
+    source.sends.at(-1).resolve(snapshot(++revision));
+    await settle();
+    $$('.toast').at(-1).remove();
   }
   assert.deepEqual(commands(source), [
     ['shop.remove', { row: 'r-beef' }],

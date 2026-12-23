@@ -200,6 +200,32 @@ func TestALevelIsSetOverTheOneATickMadeItShow(t *testing.T) {
 	}
 }
 
+func TestTypingTheSameAmountIsAChangeWhenItClearsWhatWasTicked(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("Bread", 0, "Flour:1 kg")
+	h.meal(1, "Bread")
+	h.steps(
+		step{do: "create Wheat pantry count 200 g", list: "- Flour 1 kg delivery", kitchen: "Wheat pantry 200 g"},
+		step{do: "set Wheat name Flour", list: "- Flour 800 g delivery", kitchen: "Flour pantry 200 g"},
+		step{do: "drop Wheat", list: "- Flour 1 kg delivery"},
+		step{do: "create Flour pantry level little", list: "- Flour 1 kg delivery", kitchen: "Flour pantry little"},
+		step{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry plenty"},
+		step{do: "restore Wheat", list: "x Flour 1 kg delivery", kitchen: "Flour pantry 200 g; Flour pantry plenty"},
+	)
+	before := h.see(t, context.Background(), alex).Revision
+	for _, changed := range []bool{true, false} { // the second time nothing is left to clear
+		r, err := h.do(alex, "kitchen.update", `{"id":"item-Wheat","amount":200,"was":200,"wasUnit":"g"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Changed != changed || (r.Revision > before) != changed {
+			t.Errorf("changed %v, revision %d after %d, want changed %v", r.Changed, r.Revision, before, changed)
+		}
+		before = r.Revision
+	}
+}
+
 func TestKitchenChangeGoesWithWhatWasRead(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

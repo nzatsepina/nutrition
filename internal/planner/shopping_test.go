@@ -440,6 +440,17 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "type Wheat 100 100", list: "- Flour 900 g delivery", kitchen: "Flour pantry 100 g; Flour pantry little"},
 			},
 		},
+		"a typed amount clears what was ticked on an item by level that is removed at the time": {
+			func(h *home) { h.dish("Bread", 0, "Flour:1 kg"); h.meal(1, "Bread") },
+			[]step{
+				{do: "create Wheat pantry level little", list: "- Flour 1 kg delivery", kitchen: "Wheat pantry little"},
+				{do: "set Wheat name Flour", list: "- Flour 1 kg delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry plenty"},
+				{do: "drop Wheat", list: "- Flour 1 kg delivery"},
+				{do: "create Flour pantry count 200 g", list: "- Flour 800 g delivery", kitchen: "Flour pantry 200 g"},
+				{do: "restore Wheat", list: "- Flour 800 g delivery", kitchen: "Flour pantry 200 g; Flour pantry little"},
+			},
+		},
 		"counted food given the name of what was ticked counts as typed": {
 			func(h *home) { h.dish("Bread", 0, "Flour:1 kg"); h.meal(1, "Bread") },
 			[]step{

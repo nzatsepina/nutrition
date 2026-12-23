@@ -253,3 +253,17 @@ func TestAnUnknownCommandIsRefused(t *testing.T) {
 		t.Error("taken")
 	}
 }
+
+// A browser may name a zone as it was once called, which the small image's own zone files leave out.
+func TestAZoneIsTakenByItsOldNameAndItsNew(t *testing.T) {
+	t.Parallel()
+	app := start(t, t.TempDir(), audiences)
+	me := app.state(t).Me.ID
+	for id, zone := range map[string]string{"old": "Europe/Kiev", "new": "Europe/Kyiv"} {
+		status, body := app.ask(t, http.MethodPost, "/api/commands", access.Site,
+			`{"id":"`+id+`","type":"me.profile","for":"`+me+`","args":{"timeZone":"`+zone+`"}}`)
+		if status != http.StatusOK {
+			t.Errorf("%s: %d %s", zone, status, body)
+		}
+	}
+}

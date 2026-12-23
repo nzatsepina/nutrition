@@ -15,6 +15,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// The image's own zone files leave out the old names a browser may still send.
+	_ "time/tzdata"
 
 	"github.com/nzatsepina/nutrition/cmd/internal/server"
 	"github.com/nzatsepina/nutrition/internal/access"

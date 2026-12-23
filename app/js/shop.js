@@ -335,7 +335,12 @@ function buildRow(key) {
     update(row, tag, dayLabel) {
       // An added item is under `shop:` until the server has named its row.
       const unsaved = ['tick', 'row'].some((kind) => store.isUnsaved(`${kind}:${key}`)) || store.getState().unsaved.some(({ key: waiting }) => waiting.startsWith('shop:') && store.nameKey(waiting.slice(5)) === store.nameKey(row.name));
-      const days = row.needs.slice(0, 4).map((n) => [n.dishName, dayLabel(n.date)]);
+      const dishes = new Map();
+      for (const { dishId, dishName, date } of row.needs) {
+        if (!dishes.has(dishId)) dishes.set(dishId, { dishName, days: new Set() });
+        dishes.get(dishId).days.add(dayLabel(date));
+      }
+      const days = [...dishes.values()].slice(0, 4).map((d) => [d.dishName, [...d.days].join(', ')]);
       const next = JSON.stringify([row.name, row.ticked, row.buy, days, tag, unsaved]);
       if (next === seen) return;
       seen = next;
@@ -441,7 +446,7 @@ function render() {
   // A week or more ahead the weekday alone would name two days.
   const dayLabel = (date) => {
     const { short } = store.dayOf(date);
-    return Date.parse(date) - Date.parse(today) >= 7 * 864e5 ? `${short} ${Number(date.slice(8))}` : short;
+    return Date.parse(date) - Date.parse(today) >= 7 * 864e5 ? `${short}\u00a0${Number(date.slice(8))}` : short;
   };
   const byId = Object.fromEntries(lists.map((l) => [l.id, l]));
   const update = (view, row) => view.update(row, ids.length > 1 && (row.list ? `${SHORT[row.list]} · ${byId[row.list].day}` : 'unplaced'), dayLabel);

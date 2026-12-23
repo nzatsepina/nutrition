@@ -206,7 +206,18 @@ test('a change the list does not show draws nothing', async () => {
 
 test('each need names its dish and day, with the date once the weekday alone would mislead', async () => {
   const { page } = await open((s) => { s.shop[1].needs[1].dishName = 'A dish not sent'; });
-  assert.deepEqual($$('li', rowOf(page, 'r-carrots').querySelector('.shop-needs')).map((li) => li.textContent), ['PlovThu', 'A dish not sentWed 20']);
+  assert.deepEqual($$('li', rowOf(page, 'r-carrots').querySelector('.shop-needs')).map((li) => li.textContent), ['PlovThu', 'A dish not sentWed\u00a020']);
+});
+
+test('a dish that needs a food more than once is one line, with each of its days once', async () => {
+  const need = (date, dishId) => ({ date, dishId, dishName: dishId === 'd-porridge' ? 'Porridge with blueberries and toasted almonds' : 'Plov' });
+  const { page } = await open((s) => {
+    s.shop[0].needs = [['2030-03-14', 'd-porridge'], ['2030-03-14', 'd-plov'], ['2030-03-14', 'd-porridge'], ['2030-03-15', 'd-porridge'], ['2030-03-16', 'd-porridge'], ['2030-03-18', 'd-porridge'], ['2030-03-19', 'd-porridge']].map(([date, id]) => need(date, id));
+  });
+  assert.deepEqual($$('li', rowOf(page, 'r-beef').querySelector('.shop-needs')).map((li) => [...li.children].map((c) => c.textContent)), [
+    ['Porridge with blueberries and toasted almonds', 'Thu, Fri, Sat, Mon, Tue'],
+    ['Plov', 'Thu'],
+  ]);
 });
 
 test('an amount may be missing or be only words', async () => {

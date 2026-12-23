@@ -314,6 +314,23 @@ test('an untick that comes too late says so', async () => {
   assert.equal(said(), 'Too late to untick');
 });
 
+test('every refused change to the list says why', async () => {
+  const cases = [
+    ['shop.add', { name: 'Tea', amount: '0', list: '' }, 'invalid', /Tea was not saved: that amount cannot be used/],
+    ['shop.tick', { row: 'r-beef', amount: '1 kg' }, 'invalid', /somebody changed how much is needed/],
+    ['shop.remove', { row: 'r-beef' }, 'not-removable', /nothing added is left to remove/],
+    ['shop.move', { row: 'r-beef', list: 'delivery' }, 'not-found', /it is no longer on the list/],
+    ['shop.move', { row: 'r-beef', list: 'delivery' }, 'given-up', /it could not be sent/],
+  ];
+  const { source } = await open();
+  for (const [type, args, code, words] of cases) {
+    store.send(type, args, { label: args.name ?? 'Beef' });
+    source.sends.at(-1).reject(Object.assign(new Error('refused'), { kind: 'refused', code, snapshot: snapshot(++revision) }));
+    await settle();
+    assert.match(said(), words, `${type} refused as ${code}`);
+  }
+});
+
 test('a tick that did not get through is kept, marked, and called saved only once it is', async () => {
   const { source, page } = await open();
   item(page, 'r-beef').click();

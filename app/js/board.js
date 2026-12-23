@@ -407,9 +407,49 @@ function renderSheet(st, v) {
   place(shell.sheet, parts.filter(Boolean));
 }
 
+/* ---------- a change the server refused ---------- */
+
+// The meal as it is spoken of: "Friday’s dinner".
+function mealName(date, slot) {
+  const word = slot === 'breakfast' ? 'breakfast' : isWeekend(date) === (slot === 'main') ? 'lunch' : 'dinner';
+  const ahead = (Date.parse(date) - Date.parse(store.today())) / 864e5;
+  if (ahead === 0) return `today’s ${word}`;
+  return ahead > 0 && ahead < 7 ? `${store.dayOf(date).weekday}’s ${word}` : `the ${word} on ${dateOf(date)}`;
+}
+
+function refusedBecause(code, type, { date, slot }) {
+  if (code === 'given-up') return 'it could not be sent';
+  if (type === 'plan.fill' && code === 'invalid') return 'those days have passed';
+  const why = {
+    changed: () => `somebody changed ${mealName(date, slot)} first`,
+    'not-found': () => 'that dish is gone',
+    invalid: () => 'that day can no longer be changed',
+  }[code];
+  return why ? why() : 'the server would not take it';
+}
+
 /* ---------- mount ---------- */
 
+// As long as a message stays, with a button or without.
+const SAID_MS = 5000;
 let seenChanges = 0;
+let saying = 0; // runs while a refusal is on screen, which other news must not cover
+let owesUpdated = false;
+
+function sayUpdated() {
+  owesUpdated = !!saying;
+  if (!saying) toast('Plan updated', { action: { label: 'Got it', onclick: () => store.clearChanged() } });
+}
+
+function refused({ code, type, args, message }) {
+  clearTimeout(saying);
+  saying = setTimeout(() => {
+    saying = 0;
+    if (owesUpdated && store.getState().changedMeals.length) sayUpdated();
+  }, SAID_MS);
+  if (code === 'no-dishes') toast('No dishes to plan with', { action: { label: 'Dishes', onclick: () => go('dishes') } });
+  else if (type === 'meal.put' || type === 'plan.fill') toast(`${message}: ${refusedBecause(code, type, args)}`, { duration: SAID_MS });
+}
 
 function render() {
   const st = store.getState();
@@ -423,9 +463,7 @@ function render() {
   if (had && !focused.isConnected) {
     roots.map((r) => r.querySelector(`[data-f="${had}"]`)).find(Boolean)?.focus({ preventScroll: true });
   }
-  if (st.changedMeals.length > seenChanges) {
-    toast('Plan updated', { action: { label: 'Got it', onclick: () => store.clearChanged() } });
-  }
+  if (st.changedMeals.length > seenChanges) sayUpdated();
   seenChanges = st.changedMeals.length;
 }
 
@@ -433,8 +471,6 @@ export function mount() {
   addEventListener('hashchange', onHash);
   store.subscribe(render);
   // The general notice has just said the plan was not saved; this says why, in its place.
-  store.onNotice(({ code }) => {
-    if (code === 'no-dishes') toast('No dishes to plan with', { action: { label: 'Dishes', onclick: () => go('dishes') } });
-  });
+  store.onNotice((notice) => { if (notice.kind === 'refused') refused(notice); });
   onHash();
 }

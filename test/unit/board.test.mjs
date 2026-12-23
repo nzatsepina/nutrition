@@ -152,7 +152,8 @@ const control = (name) => [sub, extra, sheet].flatMap((r) => r.all((el) => el.da
 const labelled = (label) => [sub, extra, sheet].flatMap((r) => r.all((el) => el.getAttribute('aria-label') === label))[0];
 const stripDay = () => find(sheet, 'bd-strip-day')[0].textContent;
 
-beforeEach(() => { byId.layer?.replaceChildren(); });
+// The box the messages go in is made once, so it stays and only what is in it goes.
+beforeEach(() => { byId.layer?.all((el) => el.names.has('toast')).forEach((el) => el.remove()); });
 
 test('the plan button asks for the empty days of the week shown that are not past', async () => {
   await open();
@@ -172,6 +173,47 @@ test('a fill with no dishes to use says why', async () => {
   assert.match(byId.layer.textContent, /No dishes to plan with/);
   byId.layer.all((el) => el.names.has('toast-action')).at(-1).click();
   assert.equal(location.hash, '#dishes');
+});
+
+const toasts = () => byId.layer.all((el) => el.names.has('toast'));
+const said = () => toasts().at(-1)?.textContent ?? '';
+const refusal = (code, snapshot = current) => Object.assign(new Error('refused'), { kind: 'refused', code, snapshot });
+
+test('a refused change to a meal says why, naming the day and the meal', async () => {
+  const cases = [
+    [day(2), 'main', 'changed', /Lentil soup was not saved: somebody changed Friday’s dinner first/],
+    [day(3), 'main', 'changed', /somebody changed Saturday’s lunch first/],
+    [day(2), 'other', 'changed', /somebody changed Friday’s lunch first/],
+    [day(0), 'breakfast', 'changed', /somebody changed today’s breakfast first/],
+    [day(9), 'main', 'changed', /somebody changed the dinner on 1 Jan first/],
+    [day(2), 'main', 'not-found', /that dish is gone/],
+    [day(2), 'main', 'invalid', /that day can no longer be changed/],
+  ];
+  await open();
+  for (const [date, slot, code, words] of cases) {
+    source.answer = () => Promise.reject(refusal(code));
+    store.send('meal.put', { date, slot, dish: 'soup', was: null }, { label: 'Lentil soup' });
+    await settle();
+    assert.match(said(), words, `${code} on ${date} ${slot}`);
+  }
+  source.answer = () => Promise.reject(refusal('invalid'));
+  store.send('plan.fill', { dates: [day(2)] }, { label: 'The plan' });
+  await settle();
+  assert.match(said(), /The plan was not saved: those days have passed/);
+});
+
+test('a refusal of a change resent after the server was out of reach says why, and stays while other news waits', async () => {
+  await open();
+  source.answer = () => Promise.reject(new Error('unreachable'));
+  store.send('meal.put', { date: day(2), slot: 'main', dish: 'rice', was: null }, { label: 'Rice bowl' });
+  await settle();
+  source.answer = () => Promise.reject(refusal('changed'));
+  store.retry();
+  await settle();
+  await arrive((s) => { s.days[17].meals = [{ slot: 'main', dish: 'soup' }]; });
+  assert.match(said(), /somebody changed Friday’s dinner first/);
+  mock.timers.tick(5000);
+  assert.match(said(), /Plan updated/);
 });
 
 test('without targets the figures stand alone, with no number made up', async () => {

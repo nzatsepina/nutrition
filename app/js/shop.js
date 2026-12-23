@@ -273,6 +273,20 @@ function openRowSheet(key) {
   }
 }
 
+// The store says only that a change was not saved.
+const REFUSED = {
+  'shop.add': { invalid: 'that amount cannot be used' },
+  'shop.tick': { invalid: 'somebody changed how much is needed' },
+  'shop.remove': { 'not-removable': 'nothing added is left to remove' },
+  'shop.move': { 'not-found': 'it is no longer on the list' },
+};
+const REFUSED_ANY = { 'given-up': 'it could not be sent', changed: 'somebody changed it first' };
+
+function sayRefused({ code, type, message }) {
+  if (code === 'too-late') toast('Too late to untick');
+  else if (type?.startsWith('shop.')) toast(`${message}: ${REFUSED[type]?.[code] ?? REFUSED_ANY[code] ?? 'the server would not take it'}`);
+}
+
 /* ---------- page ---------- */
 
 const bar = () => {
@@ -501,5 +515,5 @@ export function mount() {
   register('shop-add', () => { openShop(); openAddSheet(); });
   stepOnly('shop-row');
   // Told after the general "was not saved", so this takes its place.
-  store.onNotice(({ code }) => { if (code === 'too-late') toast('Too late to untick'); });
+  store.onNotice(sayRefused);
 }

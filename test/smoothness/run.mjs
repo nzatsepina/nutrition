@@ -169,10 +169,10 @@ function launch(address) {
 
 const mean = (a) => a.reduce((n, x) => n + x, 0) / a.length;
 const task = (ms) => (ms ? `${ms.toFixed(0)}` : '<50');
-const cell = (runs) => {
+const cell = (runs, still) => {
   const fps = mean(runs.map((r) => r.fps));
   const gap = Math.max(...runs.map((r) => r.gap));
-  const bad = fps < MIN_FPS || gap > MAX_GAP;
+  const bad = (!still && fps < MIN_FPS) || gap > MAX_GAP;
   return { bad, text: `${fps.toFixed(0).padStart(3)} fps ${gap.toFixed(0).padStart(4)} ms ${task(Math.max(...runs.map((r) => r.task))).padStart(4)}${bad ? ' !' : '  '}` };
 };
 
@@ -205,7 +205,7 @@ try {
       console.log(`${r.name.padEnd(16)}FAILED: ${r.error}`);
       continue;
     }
-    const cells = [r.open.slice(0, 1), r.open.slice(1), r.close.slice(0, 1), r.close.slice(1)].map(cell);
+    const cells = [r.open.slice(0, 1), r.open.slice(1), r.close.slice(0, 1), r.close.slice(1)].map((runs) => cell(runs, r.still));
     failed ||= cells.some((c) => c.bad);
     console.log(`${r.name.padEnd(16)}${cells.map((c) => c.text.padEnd(26)).join('')}`);
   }

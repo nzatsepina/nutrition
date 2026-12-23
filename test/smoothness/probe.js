@@ -12,7 +12,13 @@
   const sheet = (name, open, before) => ({ name, before, open, shown: '.bsheet.on', close: click('.bsheet.on [aria-label="Close"]') });
   const TARGETS = [
     page('dish', '#dish/oats'),
-    sheet('vitamins', go('#vitamins/2')),
+    sheet('vitamins', go('#vitamins/2026-12-23')),
+    page('dishes', '#dishes'),
+    page('new dish', '#dish-new'),
+    page('edit dish', '#dish-edit/oats'),
+    sheet('dish to week', go('#dish-day/oats')),
+    // A week is redrawn in place with nothing sliding in, so only the gaps between frames count.
+    { name: 'next week', still: true, open: go('#day/2026-12-28'), shown: '.bd-problem', close: go('') },
     page('shopping', '#shop'),
     page('kitchen', '#kitchen'),
     sheet('add item', click('.k-add'), '#kitchen'),
@@ -82,7 +88,7 @@
   };
 
   const target = targets[index];
-  const result = { name: target.name, open: [], close: [] };
+  const result = { name: target.name, still: target.still, open: [], close: [] };
   try {
     for (let i = 0; document.documentElement.dataset.mounted !== 'true'; i++) {
       if (i > 200) throw new Error('the page never finished loading');

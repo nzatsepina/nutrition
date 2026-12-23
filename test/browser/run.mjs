@@ -5,14 +5,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MONDAY, TODAY } from '../../preview/data.js';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
+const inDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString().slice(0, 10);
+
 // Each address, and words that must be on the screen it opens.
 const SCREENS = [
   ['', 'Week so far'], ['#empty', 'Plan the week'], ['#offline', 'Offline'], ['#error', 'Try again'],
-  ['#day/4', 'Friday'], ['#dish/oats', 'Oat porridge'], ['#vitamins/2', 'Vitamins and minerals'],
+  [`#day/${inDays(MONDAY, 4)}`, 'Friday'], [`#day/${inDays(MONDAY, 7)}`, 'Plan the week'],
+  ['#dish/oats', 'Oat porridge'], [`#vitamins/${TODAY}`, 'Vitamins and minerals'],
+  ['#dishes', 'Estimated'], ['#dishes?state=empty', 'No dishes'], ['#dish-new', 'Add a dish'],
+  ['#dish-edit/oats', 'Edit dish'], ['#dish-day/oats', 'Add to the week'], ['#goals?state=nogoals', 'Daily targets'],
   ['#shop', 'Shopping'], ['#kitchen', 'Use soon'], ['#add', 'Add an item'], ['#menu', 'Your profile'],
   ['#profile', 'Email address'], ['#zone', 'Time zone'], ['#goals', 'Daily targets'],
   ['#supplement', 'Add a supplement'], ['#household', 'Household'], ['#settings', 'Appearance'],

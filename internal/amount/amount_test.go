@@ -20,6 +20,24 @@ func TestRead(t *testing.T) {
 		{"200g", Quantity{200_000, Mass, "g"}},
 		{"1.5 KG", Quantity{1_500_000, Mass, "KG"}},
 		{"0,9 kg", Quantity{900_000, Mass, "kg"}},
+		{"1,000 g", Quantity{1_000_000, Mass, "g"}},
+		{"1,500ml", Quantity{1_500_000, Volume, "ml"}},
+		{"1,000", Quantity{1_000_000, Pieces, ""}},
+		{"2,000 cloves", Quantity{2_000_000, Other, "cloves"}},
+		{"1,000-2,000 g", Quantity{2_000_000, Mass, "g"}},
+		{"1,000,000 g", Quantity{1_000_000_000, Mass, "g"}},
+		{"1,000,000 kg", Quantity{1_000_000_000_000, Mass, "kg"}},
+		{"1,250.5 g", Quantity{1_250_500, Mass, "g"}},
+		{"1,250.5 kg", Quantity{1_250_500_000, Mass, "kg"}},
+		{"1,250 kg", Quantity{1_250_000, Mass, "kg"}},
+		{"1,250 l", Quantity{1_250_000, Volume, "l"}},
+		{"1,250 cl", Quantity{12_500, Volume, "cl"}},
+		{"1,250 dl", Quantity{125_000, Volume, "dl"}},
+		{"0,250 g", Quantity{250, Mass, "g"}},
+		{"0,5 l", Quantity{500_000, Volume, "l"}},
+		{"1,5 g", Quantity{1500, Mass, "g"}},
+		{"1,0000 g", Quantity{1000, Mass, "g"}},
+		{"1234,567 g", Quantity{1_234_567, Mass, "g"}},
 		{"90 g dry", Quantity{90_000, Mass, "g"}},
 		{"400 g (1 tin)", Quantity{400_000, Mass, "g"}},
 		{"50 ml", Quantity{50_000, Volume, "ml"}},
@@ -57,6 +75,7 @@ func TestReadGivesNoQuantity(t *testing.T) {
 		// Reading only the first number would leave the need short.
 		"1 kg 500 g", "200 g + 50 g", "1 tbsp + 1 tsp", "200 g - 300 g", "1.000.000 g",
 		"200 g to 250 g", "1 tbsp - 2 tbsp", "0to0to0",
+		"1,00,000 g", "1,5.5 g",
 	} {
 		if q, ok := Read(text); ok {
 			t.Errorf("Read(%q) = %+v; want no quantity", text, q)
@@ -161,7 +180,7 @@ func TestKey(t *testing.T) {
 
 // What is shown is bought against what is needed, so reading it back must give no less.
 func FuzzRead(f *testing.F) {
-	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1 to 2", "3 x 400 g"} {
+	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1,000,000 g", "1,250 kg", "1 to 2", "3 x 400 g"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, text string) {

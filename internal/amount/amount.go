@@ -51,12 +51,13 @@ var fractions = strings.NewReplacer(
 	"⅕", " 1/5", "⅛", " 1/8", "⅜", " 3/8", "⅝", " 5/8", "⅞", " 7/8", "⁄", "/",
 )
 
-const number = `(?:(?:\d+ +)?\d+ */ *\d+|\d+(?:[.,]\d+)?|[.,]\d+)`
+const number = `(?:(?:\d+ +)?\d+ */ *\d+|\d+(?:,\d+)*(?:\.\d+)?|[.,]\d+)`
 
 var (
 	// A number, perhaps the larger end of a range, then whatever follows it.
 	amountPattern = regexp.MustCompile(`^(` + number + `)(?: *(?:-|–|—|to) *(` + number + `))? *(.*)$`)
 	unitPattern   = regexp.MustCompile(`^\pL*`)
+	groupPattern  = regexp.MustCompile(`^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$`)
 	morePattern   = regexp.MustCompile(`^(?:[/\-–—0-9]|to *[.,]?\d)`)
 )
 
@@ -110,13 +111,17 @@ func thousandths(s string, factor uint64) (int64, bool) {
 		}
 		num, den = whole*d+n, d
 	} else {
+		// One group before kg, l, cl or dl is a decimal comma: nobody buys 1,250 kg.
+		if groupPattern.MatchString(s) && (factor == 1 || strings.ContainsRune(s, '.') || strings.Count(s, ",") > 1) {
+			s = strings.ReplaceAll(s, ",", "")
+		}
 		whole, frac, _ := strings.Cut(strings.Replace(s, ",", ".", 1), ".")
 		// Digits past the ninth only say whether to round up.
 		cut := min(len(frac), 9)
 		extra := strings.Trim(frac[cut:], "0") != ""
 		w, okW := digits("0" + whole)
 		f, okF := digits("0" + frac[:cut])
-		if !okW || !okF {
+		if !okW || !okF || strings.Trim(frac, "0123456789") != "" {
 			return 0, false
 		}
 		den = 1

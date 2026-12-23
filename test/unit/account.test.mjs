@@ -775,3 +775,38 @@ test('a household whose first load failed says so and fills in once a retry work
   assert.doesNotMatch(shown(p.page()), /did not load/);
   assert.match(shown(p.page()), /Sam/);
 });
+
+const takers = (p) => all(p.page()).filter((el) => el.classList.contains('ac-taker'))
+  .map((el) => `${el.childNodes[1].textContent} ${el.attrs['aria-checked']}`);
+const takenBy = (p) => shown(p.page()).includes('Taken by');
+
+test('an open new supplement offers who joins and keeps what was typed and chosen', async (t) => {
+  const alone = (s) => { s.people = [s.people[0]]; };
+  const p = await open(t, '#supplement', alone);
+  assert.equal(takenBy(p), false);
+  p.type('Name', 'Zinc');
+  p.type('Serving', '1 tablet');
+  const couple = (s) => { s.people.pop(); };
+  await p.arrive(couple);
+  assert.equal(takenBy(p), true);
+  assert.deepEqual(takers(p), ['Alex true', 'Sam false']);
+  assert.equal(p.named('Name').value, 'Zinc');
+
+  p.find((el) => el.classList.contains('ac-taker') && el.childNodes[1].textContent === 'Sam').fire('click');
+  await p.arrive(undefined, example.revision + 11);
+  assert.deepEqual(takers(p), ['Alex true', 'Sam true', 'Robin false']);
+
+  await p.arrive(alone, example.revision + 12);
+  assert.equal(takenBy(p), false);
+  p.button('Save').fire('click');
+  assert.deepEqual(p.sent()[0].args.takers, [example.me.id]);
+});
+
+test('a taker who leaves the household is not a change an open supplement sends', async (t) => {
+  const both = (s) => { s.supplements[0].takers = [s.people[0].id, s.people[1].id]; };
+  const p = await open(t, '#supplement/s-multi', both);
+  await p.arrive((s) => { s.supplements[0].takers = [s.people[0].id]; s.people = [s.people[0]]; });
+  p.type('Name', 'Daily');
+  p.button('Save').fire('click');
+  assert.deepEqual(Object.keys(p.sent()[0].args).sort(), ['id', 'name', 'was']);
+});

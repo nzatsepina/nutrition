@@ -540,19 +540,51 @@ function supplementPage(seed) {
   paints.push(() => bump(0));
   bump(0);
 
-  const { people } = snapshot();
+  let chosen = false; // whether the person has had a say in who takes it
+  let buttons = new Map(); // person id -> their button and what it was built from
+  const takers = h('div.ac-takers');
+  const takenBy = h('div.field', h('span.label', 'Taken by'), takers);
+  const paintTakers = () => { for (const [person, { el }] of buttons) el.setAttribute('aria-checked', draft.takers.includes(person)); };
+  paints.push(paintTakers);
   const taker = (p) => {
     const name = firstName(p.name);
-    const el = h('button.ac-taker', { type: 'button', role: 'checkbox', onclick: () => {
+    return h('button.ac-taker', { type: 'button', role: 'checkbox', onclick: () => {
+      chosen = true;
       draft.takers = draft.takers.includes(p.id) ? draft.takers.filter((x) => x !== p.id) : [...draft.takers, p.id];
-      paint();
+      paintTakers();
       check();
     } }, avatar({ name, photo: p.picture }, { size: 36 }), name, icon('check'));
-    const paint = () => el.setAttribute('aria-checked', draft.takers.includes(p.id));
-    paints.push(paint);
-    paint();
-    return el;
   };
+
+  // The household may change, or arrive, while the form is open.
+  function drawTakers() {
+    const { people } = snapshot();
+    if (people.length) {
+      const here = (x) => people.some((p) => p.id === x);
+      draft.takers = draft.takers.filter(here);
+      // Who has left is no longer a change to send.
+      if (opened) opened.takers = opened.takers.filter(here);
+    }
+    // With one person there is nothing to choose.
+    if (people.length === 1 && (!seed || !draft.takers.length)) draft.takers = [people[0].id];
+    else if (!seed && !chosen && !draft.takers.length && me().id) draft.takers = [me().id];
+    const had = buttons;
+    buttons = new Map(people.map((p) => {
+      const from = JSON.stringify([p.name, p.picture]);
+      return [p.id, had.get(p.id)?.from === from ? had.get(p.id) : { from, el: taker(p) }];
+    }));
+    const now = [...buttons.values()].map((b) => b.el);
+    const before = [...had.values()].map((b) => b.el);
+    if (now.length !== before.length || now.some((el, i) => el !== before[i])) {
+      const focused = [...had].find(([, b]) => b.el === document.activeElement)?.[0];
+      takers.replaceChildren(...now);
+      buttons.get(focused)?.el.focus({ preventScroll: true });
+    }
+    takenBy.hidden = people.length < 2;
+    paintTakers();
+    check();
+  }
+  drawTakers();
 
   const amount = ({ key, label, unit, need }) => {
     const pct = h('span.ac-pct');
@@ -578,7 +610,7 @@ function supplementPage(seed) {
     text('name', 'Name', 60),
     h('div.ac-pair', text('serving', 'Serving', 24),
       h('div.field', h('span.label', 'A day'), h('div.ac-step', { role: 'group', 'aria-label': 'Servings a day' }, less, count, more))),
-    people.length > 1 && h('div.field', h('span.label', 'Taken by'), h('div.ac-takers', people.map(taker))),
+    takenBy,
     section('In one serving', ...nutrients.map(amount)),
     seed && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove'));
   const mark = unsavedMark((key) => key === `supplement:${id}`);
@@ -587,6 +619,7 @@ function supplementPage(seed) {
     body: content, onClose: () => { left = true; mark.seen(); },
   });
   check();
+  watch(content, () => [snapshot().people], drawTakers);
 
   async function submit() {
     const fields = fieldsOf({ ...draft, name: draft.name.trim(), serving: draft.serving.trim() });

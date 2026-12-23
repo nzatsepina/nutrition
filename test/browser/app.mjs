@@ -397,6 +397,7 @@ async function serverGoneAway(home) {
   const { today } = await home.state();
   await home.send('meal.put', { date: today, slot: 'main', dish: 'soup', was: null });
   await home.send('kitchen.create', { id: 'eggs', name: 'Eggs', place: 'fridge', kind: 'count', amount: 6, unit: '' });
+  await home.send('kitchen.create', { id: 'milk', name: 'Milk', place: 'fridge', kind: 'count', amount: 2, unit: 'l' });
 
   const screens = {};
   for (const [name, hash] of [['home', ''], ['week', `#day/${today}`], ['dish', '#dish/soup'], ['shopping', '#shop'], ['kitchen', '#kitchen']]) {
@@ -419,14 +420,48 @@ async function serverGoneAway(home) {
   const { page, before } = screens.kitchen;
   await press(page, 'button[aria-label="One more Eggs"]');
   await sees(page, 'Not saved', `${the('.k-row', 'Eggs')}`);
+  const others = before.filter(([what]) => !what.includes('Eggs'));
+  assert.ok(others.some(([what]) => what.includes('Milk')), 'nothing lies under the marked row');
   await still(page);
-  assert.deepEqual(await moved(page, before.filter(([what]) => !what.includes('Eggs'))), [], 'moved when a change was marked');
+  assert.deepEqual(await moved(page, others), [], 'moved when a change was marked');
+  // A press holds the rows at their heights for a while, which hides one that has grown.
+  await page.until(`!document.querySelector('.k-row.held')`, 'the rows to be let go');
+  await still(page);
+  assert.deepEqual(await moved(page, others), [], 'moved once the marked row was let go');
 
   await home.start();
   // The waits between tries have grown while the server was away.
   await page.until(`!document.body.innerText.includes('Not saved') && !document.body.innerText.includes('Offline')`,
     'the change to be saved', 45000);
-  await comes(async () => stocked(await home.state(), 'Eggs').map((i) => i.amount), [7]);
+  const eggs = async () => stocked(await home.state(), 'Eggs').map((i) => i.amount);
+  await comes(eggs, [7]);
+  await sentOnce(page, eggs, [7]);
+
+  // The server takes the next step and its answer never arrives.
+  let lost = 0;
+  const lose = (m) => {
+    if (m.sessionId !== page.sessionId || m.method !== 'Fetch.requestPaused') return;
+    const { requestId } = m.params;
+    if (lost++) page.send('Fetch.continueRequest', { requestId });
+    else page.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionReset' });
+  };
+  page.browser.listeners.add(lose);
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/commands', requestStage: 'Response' }] });
+  await press(page, 'button[aria-label="One more Eggs"]');
+  await sees(page, 'Not saved', `${the('.k-row', 'Eggs')}`);
+  await comes(eggs, [8]);
+  await press(page, '.k-unsaved', 'Not saved');
+  await page.until(`!document.body.innerText.includes('Not saved')`, 'the change to be sent again');
+  await sentOnce(page, eggs, [8]);
+  assert.equal(lost, 2, 'not sent twice over the wire');
+  page.browser.listeners.delete(lose);
+}
+
+// A step sent twice would be counted again after the first is seen.
+async function sentOnce(page, read, expected) {
+  await page.settled();
+  await sleep(1000);
+  assert.deepEqual(await read(), expected);
 }
 
 async function manyDishes(home) {

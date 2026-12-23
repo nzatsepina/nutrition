@@ -13,7 +13,7 @@ const counting = moduleOf(`
   export function hold() { globalThis.holds.now++; globalThis.holds.total++; }
   export function release() { globalThis.holds.now--; globalThis.holds.low = Math.min(globalThis.holds.low, globalThis.holds.now); }
 `);
-const source = readFileSync(new URL('../../app/js/kit.js', import.meta.url), 'utf8').replace("'./store.js'", `'${counting}'`);
+const source = readFileSync(new URL('../../app/js/kit.js', import.meta.url), 'utf8').replace("'./store.js'", JSON.stringify(counting));
 
 class Node {}
 class El extends Node {

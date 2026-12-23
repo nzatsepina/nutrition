@@ -264,7 +264,10 @@ test('a target and a weight typed with a decimal comma keep their fraction', asy
   p.enter('Fibre', '30,4');
   assert.deepEqual(p.sent()[0], { type: 'me.targets', args: { kcal: 1800, protein: null, fibre: 30 } });
   await p.answer();
+  p.type('Weight', '6x');
+  assert.equal(p.named('Weight').attrs['aria-invalid'], 'true');
   for (const value of ['6', '65', '65,', '65,5']) p.type('Weight', value);
+  assert.equal(p.named('Weight').attrs['aria-invalid'], 'false');
   p.named('Weight').fire('change');
   assert.equal(p.sent()[1].args.weightKg, 65.5);
 });

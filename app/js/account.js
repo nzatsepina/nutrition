@@ -113,11 +113,13 @@ function numberField({ min, max, unit, label, oninput, onchange }) {
     const v = numberOf(input.value);
     return v != null && v >= min && v <= max ? v : null;
   };
-  input.addEventListener('input', () => oninput?.(read()));
+  const mark = () => input.setAttribute('aria-invalid', Number.isNaN(numberOf(input.value)));
+  input.addEventListener('input', () => { mark(); oninput?.(read()); });
   input.addEventListener('change', () => {
     const v = read();
     if (v == null) input.value = input.dataset.shown;
     else input.dataset.shown = input.value;
+    mark();
     onchange(v);
   });
   return { input, el: h('span.ac-num-wrap', input, h('span.ac-unit', unit)) };

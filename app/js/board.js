@@ -230,18 +230,22 @@ function renderHero(st, v) {
 
 /* ---------- notices ---------- */
 
+// It floats over the edge of the sheet, so that nothing under it moves when it comes or goes.
 function banner(st) {
-  return part('banner', [st.online, st.unsaved.length], () => {
+  const count = st.unsaved.length;
+  if (st.online && !count) return null;
+  const node = part('banner', [], () => {
     const retry = () => {
       if (!store.retry().ok) toast('Still offline');
     };
-    const rows = [
-      !st.online && h('div.bd-banner', icon('offline'), h('b', 'Offline')),
-      st.unsaved.length > 0 && h('div.bd-banner', h('b', `${st.unsaved.length} not saved`),
-        h('button.btn.small.bd-retry', { type: 'button', dataset: { f: 'retry' }, onclick: retry }, 'Retry')),
-    ].filter(Boolean);
-    return rows.length ? h('div.bd-banners', rows) : null;
+    return h('div.bd-banners', h('div.bar-notice', { role: 'status' },
+      h('span'), h('button.btn.small.soft', { type: 'button', dataset: { f: 'retry' }, onclick: retry }, 'Retry')));
   });
+  // Changed in place: a press on Retry is lost if the button is replaced.
+  const [says, again] = node.firstChild.children;
+  says.textContent = [!st.online && 'Offline', count > 0 && `${count} not saved`].filter(Boolean).join(' · ');
+  again.hidden = !count;
+  return node;
 }
 
 // The days of the week shown that the button fills: empty, and neither past nor beyond what is loaded.

@@ -22,6 +22,7 @@ export function mount({ store }) {
     const route = id ? `#dish/${id}` : undefined;
     const body = h('div.dish');
     const taste = h('section.taste');
+    const notice = h('div.k-notice');
     const keys = [`taste:${id}`, `dish:${id}`];
     let drawn = null;
     let drawnTaste = null;
@@ -44,11 +45,12 @@ export function mount({ store }) {
       }, h('span.mark-ico', icon(m.icon)), m.label));
       keepingFocus(() => taste.replaceChildren(
         h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons),
-        ...(offline ? [h('p.mark-note', 'Offline')] : []),
-        ...(unsaved ? [h('div.save-fail', { role: 'alert' },
-          icon('alert'),
-          h('span', 'Not saved yet'),
-          h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))] : [])));
+        ...(offline ? [h('p.mark-note', 'Offline')] : [])));
+      // In the page's bar, where it takes no room from what can be pressed.
+      notice.replaceChildren(...(unsaved ? [h('div.save-fail.bar-notice', { role: 'alert' },
+        icon('alert'),
+        h('span', 'Not saved yet'),
+        h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))] : []));
     }
 
     function retry() {
@@ -111,7 +113,7 @@ export function mount({ store }) {
 
     draw();
     const unsubscribe = store.subscribe(draw);
-    page = push({ title: store.dishOf(id)?.name ?? 'Dish', body, route, onClose: unsubscribe });
+    page = push({ title: store.dishOf(id)?.name ?? 'Dish', body, route, right: notice, onClose: unsubscribe });
     return page;
   }
 

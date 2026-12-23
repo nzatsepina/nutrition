@@ -92,9 +92,9 @@ async function outcome(result, key) {
   return store.isUnsaved(key) ? 'kept' : 'refused';
 }
 
-// The line a page shows while there is no connection or something is still to be sent.
+// What a page's bar says while there is no connection or something is still to be sent.
 function connectionNote() {
-  const el = h('div');
+  const el = h('div.k-notice');
   let shown = '';
   const retry = () => {
     if (store.getState().expired) store.blocked();
@@ -106,7 +106,7 @@ function connectionNote() {
     const text = [!st.online && 'Offline', n > 0 && `${n} not saved`].filter(Boolean).join(' · ');
     if (text === shown) return;
     shown = text;
-    el.replaceChildren(...(!text ? [] : [h('div.k-banner', { role: 'status' },
+    el.replaceChildren(...(!text ? [] : [h('div.k-banner.bar-notice', { role: 'status' },
       icon(st.online ? 'alert' : 'offline'),
       h('span', text),
       h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))]));
@@ -178,7 +178,7 @@ function openDishes() {
 
   const unsubscribe = store.subscribe(draw);
   draw();
-  push({ title: 'Dishes', route: 'dishes', body: [note, bar, list, blank], onClose: unsubscribe });
+  push({ title: 'Dishes', route: 'dishes', right: note, body: [bar, list, blank], onClose: unsubscribe });
 }
 
 /* ---------- add and edit ---------- */

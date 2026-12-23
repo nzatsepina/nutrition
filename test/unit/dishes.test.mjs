@@ -294,3 +294,17 @@ test('a taste mark is sent, and after the sign-in ran out asks for a reload', as
   button('Fine', last('.page')).click();
   assert.deepEqual(said(), ['Reload the page to sign in again']);
 });
+
+test('word of what is not saved goes in the page bar, above nothing that can be pressed', async () => {
+  const source = await open();
+  for (const route of [`dish/${porridge.id}`, 'dishes']) {
+    kit.open(route);
+    if (route !== 'dishes') last('.mark').click();
+    if (route !== 'dishes') source.sends[0].reject(failure('unreachable'));
+    await settle();
+    const page = last('.page');
+    const said = page.querySelector('.page-bar').textContent;
+    assert.match(said, /[Nn]ot saved/, route);
+    assert.doesNotMatch(page.querySelector('.page-body').textContent, /[Nn]ot saved/, route);
+  }
+});

@@ -100,12 +100,12 @@ h1, h2, h3, p { margin: 0; }
 .back { display: inline-flex; align-items: center; gap: 2px; margin-left: -6px; min-height: 44px; padding: 8px 12px 8px 2px; color: var(--accent); font-weight: 500; font-size: var(--fs-md); flex: none; }
 .back .icon { width: 1.4em; height: 1.4em; }
 /* A notice in the bar takes no room from what scrolls under it, so no row moves when it comes. */
-.page-bar .bar-notice {
+.page-bar .bar-notice, .bd-banners .bar-notice {
   display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 44px; margin: 0; padding: 0 4px 0 var(--s4);
   border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: var(--fs-sm); line-height: 1.2;
 }
-.page-bar .bar-notice .btn { position: relative; flex: none; height: 36px; padding: 0 var(--s3); }
-.page-bar .bar-notice .btn::after { content: ""; position: absolute; inset: -4px 0; }
+.bar-notice .btn { position: relative; flex: none; height: 36px; padding: 0 var(--s3); }
+.bar-notice .btn::after { content: ""; position: absolute; inset: -4px 0; }
 /* A row in a list that is being pressed keeps its height, and its place when the list drops it. */
 .held { overflow: hidden; }
 .gone { opacity: .4; }

@@ -3,12 +3,6 @@ import { h, icon, avatar, segmented, push, popover, toast, register, setTheme, s
 import * as store from './store.js';
 import { goalOptions, nutrients } from './data.js';
 
-const ZONES = [
-  'Asia/Almaty', 'Asia/Aqtobe', 'Asia/Aqtau', 'Asia/Atyrau', 'Asia/Oral', 'Asia/Qostanay', 'Asia/Qyzylorda',
-  'Asia/Bishkek', 'Asia/Tashkent', 'Asia/Dushanbe', 'Asia/Ashgabat', 'Asia/Baku', 'Asia/Tbilisi', 'Asia/Yerevan',
-  'Asia/Dubai', 'Asia/Novosibirsk', 'Asia/Omsk', 'Asia/Yekaterinburg',
-  'Europe/Moscow', 'Europe/Istanbul', 'Europe/Kyiv', 'Europe/Berlin', 'Europe/Paris', 'Europe/London', 'UTC',
-];
 const ACTIVITY_FACTOR = [1.0, 1.15, 1.3, 1.45, 1.6];
 const PACE_KCAL = { 0.25: 275, 0.5: 550 };
 const BODY = ['sex', 'age', 'heightCm', 'weightKg', 'activity', 'aim'];
@@ -237,10 +231,14 @@ function profilePage() {
 function zonePage(fromProfile) {
   const list = h('div.rows');
   const query = h('input.input', { type: 'search', placeholder: 'Search cities', 'aria-label': 'Search time zones', autocomplete: 'off' });
+  // "new york" finds America/New_York.
+  const plain = (text) => text.trim().toLowerCase().replaceAll('_', ' ');
+  const known = [...Intl.supportedValuesOf('timeZone'), 'UTC'];
   const draw = () => {
-    const q = query.value.trim().toLowerCase();
+    const q = plain(query.value);
     const now = me().timeZone;
-    list.replaceChildren(...ZONES.filter((z) => z.toLowerCase().includes(q)).map((z) =>
+    const zones = [...new Set([...known, now])].filter(Boolean).sort();
+    list.replaceChildren(...zones.filter((z) => plain(z).includes(q)).map((z) =>
       h('button.row.flush.is-link', { type: 'button', onclick: () => { if (saveProfile({ timeZone: z })) page.close(); } },
         h('span.row-title', z), h('span.ac-radio', { class: z === now ? 'on' : '' }, z === now ? icon('check') : null))));
   };

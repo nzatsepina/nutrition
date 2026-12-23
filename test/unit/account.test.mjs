@@ -666,3 +666,13 @@ test('leaving for another person\'s page asks about nothing typed by the one bef
   }
   assert.deepEqual([reloads, asked], [1, false]);
 });
+
+test('every time zone the browser knows can be chosen, with UTC and the one now set', async (t) => {
+  const p = await open(t, '#zone', (s) => { s.me.timeZone = 'Etc/GMT-5'; });
+  const offered = () => all(p.page()).filter((el) => el.classList.contains('row-title')).map(shown);
+  for (const zone of [...Intl.supportedValuesOf('timeZone'), 'UTC', 'Etc/GMT-5']) assert.ok(offered().includes(zone), zone);
+  assert.equal(new Set(offered()).size, offered().length);
+  p.type('Search time zones', 'new york');
+  p.named('Search time zones').fire('input');
+  assert.deepEqual(offered(), ['America/New_York']);
+});

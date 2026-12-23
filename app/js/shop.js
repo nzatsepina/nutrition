@@ -232,6 +232,9 @@ function openAddSheet() {
   }
 }
 
+// Something added is still to buy. What the plan needs stays, and what was bought stays until its tick is taken back.
+const removable = (row) => row.addedAmount != null && !row.ticked;
+
 function openRowSheet(key) {
   const row = findRow(key);
   if (!row) return;
@@ -246,23 +249,22 @@ function openRowSheet(key) {
     },
   });
   if (!row.list) lists.classList.add('shop-unset');
-  // What the plan needs stays, and a bought row stays until the tick is taken back.
-  const removable = row.added && !row.needs.length && !row.ticked;
   const sheet = openSheet({
     title: row.name,
     route: 'shop-row',
     body: [
       amountText(row) !== row.buy && h('div.field', h('span.label', 'Needed'), h('span.num', { style: { paddingLeft: 'var(--s5)' } }, amountText(row))),
       h('div.field', h('span.label', 'List'), lists),
-      removable ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
+      removable(row) ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
     ],
   });
 
   function remove() {
     // The row may have been renamed or bought while its options were open.
     const now = findRow(store.rowNow(key)) ?? row;
-    if (now.ticked) return sheet.close();
-    const again = { name: now.name, amount: amountText(now), list: now.list };
+    if (!removable(now)) return sheet.close();
+    // A row the plan needs stays where it is without being told a list.
+    const again = { name: now.name, amount: now.addedAmount, list: now.needs.length ? '' : now.list };
     if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return store.blocked();
     sheet.close();
     const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) store.blocked(); };

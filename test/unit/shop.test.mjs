@@ -257,18 +257,22 @@ test('an item added with no list chosen is on screen before the server places it
   assert.ok(button('Remove'));
 });
 
-test('only an added item the plan does not need can be removed, and undoing adds it again', async () => {
-  const { source, page } = await open((s) => { s.shop[0].added = true; });
-  for (const key of ['r-beef', 'r-lentils']) {
+test('what was added can be taken off any row, and undoing adds just that again', async () => {
+  const { source, page } = await open((s) => { Object.assign(s.shop[0], { amount: '6.5', buy: '6.5 kg', added: true, addedAmount: '5 kg' }); });
+  options(page, 'r-lentils');
+  assert.ok(!button('Remove'));
+  for (const key of ['r-beef', 'r-coffee']) {
     options(page, key);
-    assert.ok(!button('Remove'), key);
+    button('Remove').click();
+    $$('.toast-action').at(-1).click();
   }
-  options(page, 'r-coffee');
-  button('Remove').click();
-  $('.toast-action').click();
-  source.sends[0].resolve(snapshot(43));
-  await settle();
+  for (let i = 0; i < 4; i++) {
+    source.sends[i].resolve(snapshot(++revision));
+    await settle();
+  }
   assert.deepEqual(commands(source), [
+    ['shop.remove', { row: 'r-beef' }],
+    ['shop.add', { name: 'Beef', amount: '5 kg', list: '' }],
     ['shop.remove', { row: 'r-coffee' }],
     ['shop.add', { name: 'Coffee', amount: '1 pack', list: 'delivery' }],
   ]);
@@ -679,7 +683,7 @@ test('a row just added and ticked stays ticked in place when the server names it
   tap(list, item(page, made));
   source.sends[0].resolve(snapshot(++revision, (s) => {
     unticked(s);
-    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: false, added: true, needs: [] });
+    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: false, added: true, addedAmount: '1 l', needs: [] });
   }));
   await settle();
   assert.equal(checked(page, made), 'true');
@@ -721,7 +725,7 @@ test('Remove finds a row the server has named since its options opened', async (
   options(page, 'new:Oat milk');
   const form = sheet();
   source.sends[0].resolve(snapshot(++revision, (s) => {
-    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: true, added: true, needs: [] });
+    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: true, added: true, addedAmount: null, needs: [] });
   }));
   await settle();
   button('Remove', form).click();

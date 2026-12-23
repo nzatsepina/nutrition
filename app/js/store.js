@@ -427,13 +427,13 @@ export function applyCommand(s, { type, args, as }) {
     case 'shop.remove':
       // A bought row stays until its tick is taken back.
       s.shop = s.shop?.filter((r) => r.row !== a.row || r.needs.length || r.ticked);
-      if (row()) row().added = false;
+      if (row()) Object.assign(row(), { added: false, addedAmount: null });
       break;
     case 'shop.add': {
       const listed = s.shop?.find((r) => nameKey(r.name) === nameKey(a.name));
       // A row the server has not named yet holds only what was typed, so the last add is what it shows.
-      if (listed?.row.startsWith('new:')) Object.assign(listed, { amount: a.amount, buy: a.amount, list: a.list || listed.list });
-      else if (!listed) s.shop?.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', buy: a.amount, list: a.list, ticked: false, added: true, needs: [] });
+      if (listed?.row.startsWith('new:')) Object.assign(listed, { amount: a.amount, addedAmount: a.amount, buy: a.amount, list: a.list || listed.list });
+      else if (!listed) s.shop?.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', buy: a.amount, list: a.list, ticked: false, added: true, addedAmount: a.amount, needs: [] });
       break;
     }
     case 'dish.create':

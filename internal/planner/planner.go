@@ -73,6 +73,12 @@ func (p *Planner) Do(ctx context.Context, email string, c Command) (Result, erro
 	}
 	var done change
 	revision, err := p.signedIn(ctx, email, func(t *transaction) (bool, error) {
+		// Before the id is looked up: a done command answers its own person only.
+		if c.For != "" {
+			if err := t.actsFor(c.For); err != nil {
+				return false, err
+			}
+		}
 		var seen bool
 		err := t.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM command WHERE id = ?)", c.ID).Scan(&seen)
 		if err != nil || seen {
@@ -92,6 +98,20 @@ func (p *Planner) Do(ctx context.Context, email string, c Command) (Result, erro
 		return Result{}, err
 	}
 	return Result{Before: done.before, After: done.after, Revision: revision}, nil
+}
+
+// CheckPerson refuses, as OtherPerson, what was made for somebody else than the person signed in.
+// For a change that is no Command: an email stays one person's, so the answer holds afterwards.
+func (p *Planner) CheckPerson(ctx context.Context, email, person string) error {
+	_, err := p.signedIn(ctx, email, func(t *transaction) (bool, error) { return false, t.actsFor(person) })
+	return err
+}
+
+func (t *transaction) actsFor(person string) error {
+	if person != t.actor.id {
+		return refuse(OtherPerson)
+	}
+	return nil
 }
 
 // Snapshot gives the household as this person may see it.

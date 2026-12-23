@@ -269,6 +269,26 @@ func TestCommandRefusedLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+func TestCommandForAnotherPersonIsRefusedBeforeItsIDIsLookedUp(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	owner := f.see(t, ctx, alex).Me.ID
+	c := Command{ID: "c1", Type: "test.set", For: owner, Args: json.RawMessage(`{"zone":"Asia/Tokyo"}`)}
+	if _, err := f.Do(ctx, "sam@example.com", c); code(err) != OtherPerson {
+		t.Fatalf("before it was done: %v", err)
+	}
+	if got := f.text(t, "SELECT time_zone || '/' || (SELECT count(*) FROM command) FROM household"); got != "/0" {
+		t.Errorf("left %q", got)
+	}
+	if _, err := f.Do(ctx, alex, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Do(ctx, "sam@example.com", c); code(err) != OtherPerson {
+		t.Errorf("once done: %v", err)
+	}
+}
+
 func TestCommandThatCannotBeReadIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

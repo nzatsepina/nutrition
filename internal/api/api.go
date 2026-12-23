@@ -20,6 +20,7 @@ import (
 
 const (
 	timeZoneHeader = "Nutrition-Time-Zone"
+	personHeader   = "For-Person"
 	heartbeat      = 25 * time.Second
 	// writeWait stays under the time the program gives its connections to close.
 	writeWait = 5 * time.Second
@@ -94,7 +95,8 @@ func (a *API) command(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c planner.Command
-	if err := json.Unmarshal(body, &c); err != nil || c.ID == "" || !pageCommands[c.Type] {
+	// A page says who it made a change for, as whoever is signed in may since have changed.
+	if err := json.Unmarshal(body, &c); err != nil || c.ID == "" || c.For == "" || !pageCommands[c.Type] {
 		a.refuse(w, r, http.StatusBadRequest, planner.Invalid)
 		return
 	}
@@ -190,8 +192,17 @@ func (a *API) setPicture(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	person := r.Header.Get(personHeader)
+	if person == "" {
+		a.refuse(w, r, http.StatusBadRequest, planner.Invalid)
+		return
+	}
 	ctx, email := signedIn(r)
-	a.changed(w, r, a.planner.SavePicture(ctx, email, data))
+	err := a.planner.CheckPerson(ctx, email, person)
+	if err == nil {
+		err = a.planner.SavePicture(ctx, email, data)
+	}
+	a.changed(w, r, err)
 }
 
 func (a *API) picture(w http.ResponseWriter, r *http.Request) {

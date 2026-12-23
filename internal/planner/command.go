@@ -12,8 +12,11 @@ import (
 // Command is one change somebody asks for. An ID seen before changes nothing, so the sender of a
 // command it got no answer to sends it again with the same ID.
 type Command struct {
-	ID   string          `json:"id"`
-	Type string          `json:"type"`
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	// For is the id of the person the command was made for. It is empty when the caller makes it
+	// for whoever is signed in as it goes.
+	For  string          `json:"for"`
 	Args json.RawMessage `json:"args"`
 }
 
@@ -38,6 +41,7 @@ const (
 	TooLate      Code = "too-late"
 	Invalid      Code = "invalid"
 	Exists       Code = "exists"
+	OtherPerson  Code = "other_person"
 )
 
 // Refusal is the error of a command the rules refuse. Nothing of the command is kept.

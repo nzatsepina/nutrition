@@ -135,15 +135,40 @@ func (s *site) state(t *testing.T, email string) (snapshot planner.Snapshot) {
 	return snapshot
 }
 
+// command sends a change made for the person who is signed in as it goes.
 func (s *site) command(t *testing.T, email, id, typ, args string) (int, answer) {
 	t.Helper()
+	return s.commandFor(t, s.state(t, email).Me.ID, email, id, typ, args)
+}
+
+func (s *site) commandFor(t *testing.T, person, email, id, typ, args string) (int, answer) {
+	t.Helper()
 	status, _, body := s.ask(t, email, "POST", "/api/commands", "application/json",
-		`{"id":"`+id+`","type":"`+typ+`","args":`+args+`}`)
+		`{"id":"`+id+`","type":"`+typ+`","for":"`+person+`","args":`+args+`}`)
 	var got answer
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("%s: %d %q", typ, status, body)
 	}
 	return status, got
+}
+
+// upload sends a picture made for this person, or for nobody in particular.
+func (s *site) upload(t *testing.T, person, email, picture string) (int, []byte) {
+	t.Helper()
+	r := s.request(t, email, "POST", "/api/picture", "image/png", picture)
+	if person != "" {
+		r.Header.Set("For-Person", person)
+	}
+	res, err := s.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, body
 }
 
 type stream struct {
@@ -257,17 +282,58 @@ func TestARefusedCommandCarriesTheCodeAndTheSnapshot(t *testing.T) {
 	}
 }
 
+func TestACommandMadeForAnotherPersonChangesNothingAndStaysSendable(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	owner, other := s.state(t, alex).Me.ID, s.state(t, sam).Me.ID
+	const dark = `{"appearance":"dark","weekStart":"monday"}`
+	status, got := s.commandFor(t, owner, sam, "one", "me.settings", dark)
+	if status != http.StatusConflict || got.Code != planner.OtherPerson || got.Snapshot.Me.ID != other ||
+		got.Snapshot.Me.Settings.Appearance == "dark" {
+		t.Errorf("%d %q for %q, %+v", status, got.Code, got.Snapshot.Me.ID, got.Snapshot.Me.Settings)
+	}
+	status, got = s.commandFor(t, owner, alex, "one", "me.settings", dark)
+	if status != http.StatusOK || got.Snapshot.Me.Settings.Appearance != "dark" {
+		t.Errorf("its owner afterwards: %d %+v", status, got.Snapshot.Me.Settings)
+	}
+	// A command already done is no more the other person's to ask about.
+	if status, got = s.commandFor(t, owner, sam, "one", "me.settings", dark); got.Code != planner.OtherPerson {
+		t.Errorf("sent again by another: %d %q", status, got.Code)
+	}
+}
+
+func TestAPictureMustSayWhoseItIs(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	owner := s.state(t, alex).Me.ID
+	s.state(t, sam)
+	const picture = "\x89PNG\r\n\x1a\n made up"
+	if status, body := s.upload(t, "", sam, picture); status != http.StatusBadRequest {
+		t.Errorf("for nobody: %d %s", status, body)
+	}
+	status, body := s.upload(t, owner, sam, picture)
+	if status != http.StatusConflict || !bytes.Contains(body, []byte(`"code":"other_person"`)) {
+		t.Errorf("for another: %d %s", status, body)
+	}
+	for _, p := range s.state(t, sam).People {
+		if p.Picture != nil {
+			t.Errorf("%s has a picture", p.Name)
+		}
+	}
+}
+
 func TestACommandThePageMayNotSendIsMalformed(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	for name, c := range map[string]struct{ contentType, body string }{
-		"a form's type":        {"text/plain", `{"id":"1","type":"shop.add","args":{}}`},
+		"a form's type":        {"text/plain", `{"id":"1","type":"shop.add","for":"p","args":{}}`},
 		"not JSON":             {"application/json", `{`},
-		"two of them":          {"application/json", `{"id":"1","type":"shop.add"}{}`},
-		"no id":                {"application/json", `{"type":"shop.add","args":{}}`},
-		"unknown type":         {"application/json", `{"id":"1","type":"dish.estimated","args":{}}`},
-		"Claude's new dish":    {"application/json", `{"id":"2","type":"claude.dish.create","args":{"name":"Stew"}}`},
-		"Claude's dish change": {"application/json", `{"id":"3","type":"claude.dish.update","args":{"id":"x"}}`},
+		"two of them":          {"application/json", `{"id":"1","type":"shop.add","for":"p"}{}`},
+		"no id":                {"application/json", `{"type":"shop.add","for":"p","args":{}}`},
+		"no person":            {"application/json", `{"id":"1","type":"shop.add","args":{}}`},
+		"unknown type":         {"application/json", `{"id":"1","type":"dish.estimated","for":"p","args":{}}`},
+		"Claude's new dish":    {"application/json", `{"id":"2","type":"claude.dish.create","for":"p","args":{"name":"Stew"}}`},
+		"Claude's dish change": {"application/json", `{"id":"3","type":"claude.dish.update","for":"p","args":{"id":"x"}}`},
 	} {
 		status, _, body := s.ask(t, alex, "POST", "/api/commands", c.contentType, c.body)
 		if status != http.StatusBadRequest || string(body) != `{"code":"invalid"}` {
@@ -291,7 +357,7 @@ func TestAPictureIsKeptAndServedOnlyToBeCachedPrivately(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	const picture = "\x89PNG\r\n\x1a\n made up"
-	if status, _, body := s.ask(t, alex, "POST", "/api/picture", "image/png", picture); status != http.StatusOK {
+	if status, body := s.upload(t, s.state(t, alex).Me.ID, alex, picture); status != http.StatusOK {
 		t.Fatalf("%d %s", status, body)
 	}
 	address := s.state(t, sam).People[0].Picture
@@ -303,7 +369,7 @@ func TestAPictureIsKeptAndServedOnlyToBeCachedPrivately(t *testing.T) {
 		!strings.HasPrefix(header.Get("Cache-Control"), "private") {
 		t.Errorf("%d %q %v", status, body, header)
 	}
-	status, _, body = s.ask(t, alex, "POST", "/api/picture", "image/png", "<svg/>")
+	status, body = s.upload(t, s.state(t, alex).Me.ID, alex, "<svg/>")
 	if status != http.StatusConflict || !bytes.Contains(body, []byte(`"code":"invalid"`)) {
 		t.Errorf("a refused picture: %d %s", status, body)
 	}
@@ -321,7 +387,7 @@ func TestAFailureSaysNothingAndLogsNobody(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range [][2]string{{"GET", "/api/state"}, {"GET", "/api/events"}, {"POST", "/api/commands"}} {
-		status, _, body := s.ask(t, alex, c[0], c[1], "application/json", `{"id":"secret-id","type":"shop.add","args":{"name":"leeks"}}`)
+		status, _, body := s.ask(t, alex, c[0], c[1], "application/json", `{"id":"secret-id","type":"shop.add","for":"p","args":{"name":"leeks"}}`)
 		if status != http.StatusInternalServerError || len(body) != 0 {
 			t.Errorf("%s: %d %q", c[1], status, body)
 		}

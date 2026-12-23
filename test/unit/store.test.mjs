@@ -75,6 +75,12 @@ test('a change is shown at once and stays shown over a newer snapshot that does 
   assert.deepEqual([row(st, 'r-beef').amount, row(st, 'r-beef').ticked], ['2', true]);
 });
 
+test('a tick says how much was seen, with its unit', async () => {
+  const { store, source } = await open();
+  store.toggleTick('r-beef');
+  assert.deepEqual(source.sends[0].command.args, { row: 'r-beef', amount: '1.5 kg' });
+});
+
 test('commands go one at a time, in order', async () => {
   const { store, source } = await open();
   store.toggleTick('r-beef');

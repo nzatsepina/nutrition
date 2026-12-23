@@ -279,7 +279,7 @@ export function applyCommand(s, { type, args: a }) {
       }
       break;
     case 'dish.create':
-      put(s.dishes, { oneLine: '', serves: null, cookMin: null, kcal: null, protein: null, fibre: null, fat: null, carb: null, estimated: false, vitamins: {}, ingredients: [], steps: [], suits: [], removed: false, ...a });
+      put(s.dishes, { oneLine: '', serves: null, cookMin: null, kcal: null, protein: null, fibre: null, fat: null, carb: null, estimated: false, vitamins: {}, ingredients: [], steps: [], suits: [], removed: false, newToYou: true, ...a });
       break;
     case 'dish.update':
       Object.assign(find(s.dishes, a.id) ?? {}, a);
@@ -458,7 +458,7 @@ export function toggleTick(rowKey) {
   if (!row) return { ok: false, missing: true };
   return row.ticked
     ? send('shop.untick', { row: rowKey }, { label: row.name })
-    : send('shop.tick', { row: rowKey, amount: row.amount }, { label: row.name });
+    : send('shop.tick', { row: rowKey, amount: [row.amount, row.unit].filter(Boolean).join(' ') }, { label: row.name });
 }
 
 const kitchenItem = (id) => state.snapshot.kitchen.find((i) => i.id === id);

@@ -216,7 +216,9 @@ function openRowSheet(key) {
   });
 
   function remove() {
-    const now = findRow(key) ?? row;
+    // The row may have been renamed or bought while its options were open.
+    const now = findRow(store.rowNow(key)) ?? row;
+    if (now.ticked) return sheet.close();
     const again = { name: now.name, amount: amountText(now), list: now.list };
     if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return store.blocked();
     sheet.close();

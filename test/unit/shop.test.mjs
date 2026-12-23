@@ -599,3 +599,37 @@ test('the page that holds the list does not anchor its scroll to a row', async (
   const css = readFileSync(new URL('../../app/css/shop.css', import.meta.url), 'utf8');
   assert.match(css, /\.page-scroll:has\(\.shop-list\)\s*\{[^}]*overflow-anchor:\s*none/);
 });
+
+test('a bought row offers no Remove', async () => {
+  const { page } = await open((s) => { s.shop.find((r) => r.row === 'r-coffee').ticked = true; });
+  $('.shop-all', page).click();
+  options(page, 'r-coffee');
+  assert.ok(sheet().textContent.includes('Coffee'));
+  assert.ok(!button('Remove'));
+});
+
+test('Remove on a row bought since its options opened only closes them', async () => {
+  const { source, page } = await open();
+  $('.shop-all', page).click();
+  options(page, 'r-coffee');
+  const [form, toasts] = [sheet(), $$('.toast').length];
+  await arrive(source, (s) => { s.shop.find((r) => r.row === 'r-coffee').ticked = true; });
+  button('Remove', form).click();
+  assert.equal(source.sends.length, 0);
+  assert.equal($$('.toast').length, toasts);
+  assert.equal(form.classList.contains('on'), false);
+});
+
+test('Remove finds a row the server has named since its options opened', async () => {
+  const { source, page } = await open();
+  $('.shop-all', page).click();
+  store.send('shop.add', { name: 'Oat milk', amount: '1 l', list: 'market' });
+  options(page, 'new:Oat milk');
+  const form = sheet();
+  source.sends[0].resolve(snapshot(++revision, (s) => {
+    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: true, added: true, needs: [] });
+  }));
+  await settle();
+  button('Remove', form).click();
+  assert.deepEqual(commands(source).filter(([type]) => type === 'shop.remove'), []);
+});

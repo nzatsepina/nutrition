@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 974" width="830" height="974" role="img" aria-labelledby="ti de"><title id="ti">One set of saved data, for the page and for Claude</title><desc id="de">A page and Claude each go through Cloudflare Access, with a proof of their own, to their own address in the app. Both addresses use one set of rules over one database, which is copied every day. Live news tells every open page that something new is saved. Three stories play: a tick that Sam sees too, a dinner that Claude swaps once you agree, and a change that is sent again after the connection drops and counts once.</desc><style>
+svg{--bg:#ffffff;--box:#ffffff;--hold:#f6f8fa;--line:#d1d9e0;--t:#1f2328;--q:#59636e;--a:#6e7781;--b:#0969da;--tint:#ddf4ff;--bad:#cf222e}
+@media (prefers-color-scheme:dark){svg{--bg:#0d1117;--box:#0d1117;--hold:#151b23;--line:#3d444d;--t:#f0f6fc;--q:#9198a1;--a:#7d8590;--b:#4493f8;--tint:#121d2f;--bad:#f85149}}
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif}
+.t{fill:var(--t)}.q{fill:var(--q)}.b{fill:var(--b)}.r{fill:var(--bad)}
+.page{fill:var(--bg)}.grey{fill:var(--box);stroke:var(--line)}.hold{fill:var(--hold);stroke:var(--line)}.soft{fill:var(--hold)}
+.new{fill:var(--tint);stroke:var(--b);stroke-width:1.5}.chg{fill:var(--box);stroke:var(--b);stroke-width:1.5}.edge{fill:none;stroke:var(--b);stroke-width:1.5}
+.lnew{fill:var(--tint);stroke:var(--b)}.lchg{fill:var(--bg);stroke:var(--b)}
+.a1{opacity:0;animation:a1 20s linear infinite}@keyframes a1{0%{opacity:0}0%{opacity:0}0.6%,27%{opacity:1}28%{opacity:0}100%{opacity:0}}.a2{opacity:0;animation:a2 20s linear infinite}@keyframes a2{0%{opacity:0}28%{opacity:0}28.6%,64.5%{opacity:1}65.5%{opacity:0}100%{opacity:0}}.a3{opacity:0;animation:a3 20s linear infinite}@keyframes a3{0%{opacity:0}65.5%{opacity:0}66.1%,99%{opacity:1}100%{opacity:0}100%{opacity:0}}.a4{opacity:0;animation:a4 20s linear infinite}@keyframes a4{0%{opacity:0}28.5%{opacity:0}29.1%,39%{opacity:1}40%{opacity:0}57.5%{opacity:0}58.1%,64%{opacity:1}65%{opacity:0}100%{opacity:0}}.a5{opacity:0;animation:a5 20s linear infinite}@keyframes a5{0%{opacity:0}1%{opacity:0}1.6%,3.5%{opacity:1}4.5%{opacity:0}21.5%{opacity:0}22.1%,26.5%{opacity:1}27.5%{opacity:0}59.5%{opacity:0}60.1%,64%{opacity:1}65%{opacity:0}66%{opacity:0}66.6%,68%{opacity:1}69%{opacity:0}82.5%{opacity:0}83.1%,87.5%{opacity:1}88.5%{opacity:0}96.75%{opacity:0}97.35%,98.75%{opacity:1}99.75%{opacity:0}100%{opacity:0}}.a6{opacity:0;animation:a6 20s linear infinite}@keyframes a6{0%{opacity:0}22.5%{opacity:0}23.1%,26.5%{opacity:1}27.5%{opacity:0}58.5%{opacity:0}59.1%,64%{opacity:1}65%{opacity:0}100%{opacity:0}}.a7{opacity:0;animation:a7 20s linear infinite}@keyframes a7{0%{opacity:0}29%{opacity:0}29.6%,39%{opacity:1}40%{opacity:0}100%{opacity:0}}.a8{opacity:0;animation:a8 20s linear infinite}@keyframes a8{0%{opacity:0}34.5%{opacity:0}35.1%,39%{opacity:1}40%{opacity:0}100%{opacity:0}}.a9{opacity:0;animation:a9 20s linear infinite}@keyframes a9{0%{opacity:0}82.5%{opacity:0}83.1%,96%{opacity:1}97%{opacity:0}100%{opacity:0}}.a10{opacity:0;animation:a10 20s linear infinite}@keyframes a10{0%{opacity:0}22%{opacity:0}22.6%,26.5%{opacity:1}27.5%{opacity:0}96.75%{opacity:0}97.35%,98.75%{opacity:1}99.75%{opacity:0}100%{opacity:0}}.a11{opacity:0;animation:a11 20s linear infinite}@keyframes a11{0%{opacity:0}22.5%{opacity:0}23.1%,26.5%{opacity:1}27.5%{opacity:0}100%{opacity:0}}.a12{opacity:0;animation:a12 20s linear infinite}@keyframes a12{0%{opacity:0}58.5%{opacity:0}59.1%,64%{opacity:1}65%{opacity:0}100%{opacity:0}}.a13{opacity:0;animation:a13 20s linear infinite}@keyframes a13{0%{opacity:0}5%{opacity:0}5.6%,6.25%{opacity:1}7.25%{opacity:0}18.5%{opacity:0}19.1%,19.75%{opacity:1}20.75%{opacity:0}41%{opacity:0}41.6%,42.25%{opacity:1}43.25%{opacity:0}54.5%{opacity:0}55.1%,55.75%{opacity:1}56.75%{opacity:0}69%{opacity:0}69.6%,70.25%{opacity:1}71.25%{opacity:0}79.5%{opacity:0}80.1%,80.5%{opacity:1}81.5%{opacity:0}88%{opacity:0}88.6%,89%{opacity:1}90%{opacity:0}95%{opacity:0}95.6%,95.75%{opacity:1}96.75%{opacity:0}100%{opacity:0}}.a14{opacity:0;animation:a14 20s linear infinite}@keyframes a14{0%{opacity:0}44%{opacity:0}44.6%,45.25%{opacity:1}46.25%{opacity:0}52%{opacity:0}52.6%,53.25%{opacity:1}54.25%{opacity:0}100%{opacity:0}}.a15{opacity:0;animation:a15 20s linear infinite}@keyframes a15{0%{opacity:0}8%{opacity:0}8.6%,9.25%{opacity:1}10.25%{opacity:0}16%{opacity:0}16.6%,17.25%{opacity:1}18.25%{opacity:0}71.5%{opacity:0}72.1%,72.75%{opacity:1}73.75%{opacity:0}77.5%{opacity:0}78.1%,78.75%{opacity:1}79.75%{opacity:0}89.75%{opacity:0}90.35%,90.75%{opacity:1}91.75%{opacity:0}93.5%{opacity:0}94.1%,94.5%{opacity:1}95.5%{opacity:0}100%{opacity:0}}.a16{opacity:0;animation:a16 20s linear infinite}@keyframes a16{0%{opacity:0}10.5%{opacity:0}11.1%,15%{opacity:1}16%{opacity:0}46.5%{opacity:0}47.1%,51%{opacity:1}52%{opacity:0}73.5%{opacity:0}74.1%,76.75%{opacity:1}77.75%{opacity:0}91.25%{opacity:0}91.85%,92.75%{opacity:1}93.75%{opacity:0}100%{opacity:0}}.a17{opacity:0;animation:a17 20s linear infinite}@keyframes a17{0%{opacity:0}16%{opacity:0}16.6%,17.5%{opacity:1}18.5%{opacity:0}52%{opacity:0}52.6%,53.5%{opacity:1}54.5%{opacity:0}100%{opacity:0}}.a18{opacity:0;animation:a18 20s linear infinite}@keyframes a18{0%{opacity:0}13%{opacity:0}13.6%,14.75%{opacity:1}15.75%{opacity:0}49%{opacity:0}49.6%,50.75%{opacity:1}51.75%{opacity:0}75.5%{opacity:0}76.1%,76.75%{opacity:1}77.75%{opacity:0}100%{opacity:0}}.d19{opacity:0;animation:d19 20s linear infinite}@keyframes d19{0%,2.25%{opacity:0;transform:translate(313px,318px)}2.5%{opacity:1;transform:translate(313px,318px)}5%{opacity:1;transform:translate(313px,384px)}5.4%,100%{opacity:0;transform:translate(313px,384px)}}.d20{opacity:0;animation:d20 20s linear infinite}@keyframes d20{0%,5.75%{opacity:0;transform:translate(313px,468px)}6%{opacity:1;transform:translate(313px,468px)}8%{opacity:1;transform:translate(313px,540px)}8.4%,100%{opacity:0;transform:translate(313px,540px)}}.d21{opacity:0;animation:d21 20s linear infinite}@keyframes d21{0%,8.75%{opacity:0;transform:translate(313px,642px)}9%{opacity:1;transform:translate(313px,642px)}10.5%{opacity:1;transform:translate(313px,696px)}10.9%,100%{opacity:0;transform:translate(313px,696px)}}.d22{opacity:0;animation:d22 20s linear infinite}@keyframes d22{0%,11.25%{opacity:0;transform:translate(60px,798px)}11.5%{opacity:1;transform:translate(60px,798px)}13%{opacity:1;transform:translate(60px,866px)}13.4%,100%{opacity:0;transform:translate(60px,866px)}}.d23{opacity:0;animation:d23 20s linear infinite}@keyframes d23{0%,14.25%{opacity:0;transform:translate(419px,696px)}14.5%{opacity:1;transform:translate(419px,696px)}16%{opacity:1;transform:translate(419px,642px)}16.4%,100%{opacity:0;transform:translate(419px,642px)}}.d24{opacity:0;animation:d24 20s linear infinite}@keyframes d24{0%,16.75%{opacity:0;transform:translate(419px,540px)}17%{opacity:1;transform:translate(419px,540px)}18.5%{opacity:1;transform:translate(419px,468px)}18.9%,100%{opacity:0;transform:translate(419px,468px)}}.d25{opacity:0;animation:d25 20s linear infinite}@keyframes d25{0%,19.25%{opacity:0;transform:translate(419px,384px)}19.5%{opacity:1;transform:translate(419px,384px)}21.5%{opacity:1;transform:translate(419px,318px)}21.9%,100%{opacity:0;transform:translate(419px,318px)}}.d26{opacity:0;animation:d26 20s linear infinite}@keyframes d26{0%,14.25%{opacity:0;transform:translate(490px,747px)}14.5%{opacity:1;transform:translate(490px,747px)}16%{opacity:1;transform:translate(562px,747px)}16.4%,100%{opacity:0;transform:translate(562px,747px)}}.d27{opacity:0;animation:d27 20s linear infinite}@keyframes d27{0%,16.75%{opacity:0;transform:translate(772px,696px)}17%{opacity:1;transform:translate(772px,696px)}22.5%{opacity:1;transform:translate(772px,318px)}22.9%,100%{opacity:0;transform:translate(772px,318px)}}.d28{opacity:0;animation:d28 20s linear infinite}@keyframes d28{0%,38.25%{opacity:0;transform:translate(60px,318px)}38.5%{opacity:1;transform:translate(60px,318px)}41%{opacity:1;transform:translate(60px,384px)}41.4%,100%{opacity:0;transform:translate(60px,384px)}}.d29{opacity:0;animation:d29 20s linear infinite}@keyframes d29{0%,41.75%{opacity:0;transform:translate(60px,468px)}42%{opacity:1;transform:translate(60px,468px)}44%{opacity:1;transform:translate(60px,540px)}44.4%,100%{opacity:0;transform:translate(60px,540px)}}.d30{opacity:0;animation:d30 20s linear infinite}@keyframes d30{0%,44.75%{opacity:0;transform:translate(60px,642px)}45%{opacity:1;transform:translate(60px,642px)}46.5%{opacity:1;transform:translate(60px,696px)}46.9%,100%{opacity:0;transform:translate(60px,696px)}}.d31{opacity:0;animation:d31 20s linear infinite}@keyframes d31{0%,47.25%{opacity:0;transform:translate(60px,798px)}47.5%{opacity:1;transform:translate(60px,798px)}49%{opacity:1;transform:translate(60px,866px)}49.4%,100%{opacity:0;transform:translate(60px,866px)}}.d32{opacity:0;animation:d32 20s linear infinite}@keyframes d32{0%,50.25%{opacity:0;transform:translate(166px,696px)}50.5%{opacity:1;transform:translate(166px,696px)}52%{opacity:1;transform:translate(166px,642px)}52.4%,100%{opacity:0;transform:translate(166px,642px)}}.d33{opacity:0;animation:d33 20s linear infinite}@keyframes d33{0%,52.75%{opacity:0;transform:translate(166px,540px)}53%{opacity:1;transform:translate(166px,540px)}54.5%{opacity:1;transform:translate(166px,468px)}54.9%,100%{opacity:0;transform:translate(166px,468px)}}.d34{opacity:0;animation:d34 20s linear infinite}@keyframes d34{0%,55.25%{opacity:0;transform:translate(166px,384px)}55.5%{opacity:1;transform:translate(166px,384px)}57.5%{opacity:1;transform:translate(166px,318px)}57.9%,100%{opacity:0;transform:translate(166px,318px)}}.d35{opacity:0;animation:d35 20s linear infinite}@keyframes d35{0%,50.25%{opacity:0;transform:translate(490px,747px)}50.5%{opacity:1;transform:translate(490px,747px)}52%{opacity:1;transform:translate(562px,747px)}52.4%,100%{opacity:0;transform:translate(562px,747px)}}.d36{opacity:0;animation:d36 20s linear infinite}@keyframes d36{0%,52.75%{opacity:0;transform:translate(772px,696px)}53%{opacity:1;transform:translate(772px,696px)}58.5%{opacity:1;transform:translate(772px,318px)}58.9%,100%{opacity:0;transform:translate(772px,318px)}}.d37{opacity:0;animation:d37 20s linear infinite}@keyframes d37{0%,52.75%{opacity:0;transform:translate(772px,696px)}53%{opacity:1;transform:translate(772px,696px)}56.54%{opacity:1;transform:translate(772px,351px)}59.16%{opacity:1;transform:translate(517px,351px)}59.5%{opacity:1;transform:translate(517px,318px)}59.9%,100%{opacity:0;transform:translate(517px,318px)}}.d38{opacity:0;animation:d38 20s linear infinite}@keyframes d38{0%,66.75%{opacity:0;transform:translate(313px,318px)}67%{opacity:1;transform:translate(313px,318px)}69%{opacity:1;transform:translate(313px,384px)}69.4%,100%{opacity:0;transform:translate(313px,384px)}}.d39{opacity:0;animation:d39 20s linear infinite}@keyframes d39{0%,69.75%{opacity:0;transform:translate(313px,468px)}70%{opacity:1;transform:translate(313px,468px)}71.5%{opacity:1;transform:translate(313px,540px)}71.9%,100%{opacity:0;transform:translate(313px,540px)}}.d40{opacity:0;animation:d40 20s linear infinite}@keyframes d40{0%,72.25%{opacity:0;transform:translate(313px,642px)}72.5%{opacity:1;transform:translate(313px,642px)}73.5%{opacity:1;transform:translate(313px,696px)}73.9%,100%{opacity:0;transform:translate(313px,696px)}}.d41{opacity:0;animation:d41 20s linear infinite}@keyframes d41{0%,74.25%{opacity:0;transform:translate(60px,798px)}74.5%{opacity:1;transform:translate(60px,798px)}75.5%{opacity:1;transform:translate(60px,866px)}75.9%,100%{opacity:0;transform:translate(60px,866px)}}.d42{opacity:0;animation:d42 20s linear infinite}@keyframes d42{0%,76.25%{opacity:0;transform:translate(419px,696px)}76.5%{opacity:1;transform:translate(419px,696px)}77.5%{opacity:1;transform:translate(419px,642px)}77.9%,100%{opacity:0;transform:translate(419px,642px)}}.d43{opacity:0;animation:d43 20s linear infinite}@keyframes d43{0%,78.25%{opacity:0;transform:translate(419px,540px)}78.5%{opacity:1;transform:translate(419px,540px)}79.5%{opacity:1;transform:translate(419px,468px)}79.9%,100%{opacity:0;transform:translate(419px,468px)}}.d44{opacity:0;animation:d44 20s linear infinite}@keyframes d44{0%,80.25%{opacity:0;transform:translate(419px,384px)}80.5%{opacity:1;transform:translate(419px,384px)}81.75%{opacity:1;transform:translate(419px,351px)}82.15%,100%{opacity:0;transform:translate(419px,351px)}}.a45{opacity:0;animation:a45 20s linear infinite}@keyframes a45{0%{opacity:0}81.75%{opacity:0}82.35%,87.5%{opacity:1}88.5%{opacity:0}100%{opacity:0}}.d46{opacity:0;animation:d46 20s linear infinite}@keyframes d46{0%,86.25%{opacity:0;transform:translate(313px,318px)}86.5%{opacity:1;transform:translate(313px,318px)}88%{opacity:1;transform:translate(313px,384px)}88.4%,100%{opacity:0;transform:translate(313px,384px)}}.d47{opacity:0;animation:d47 20s linear infinite}@keyframes d47{0%,88.5%{opacity:0;transform:translate(313px,468px)}88.75%{opacity:1;transform:translate(313px,468px)}89.75%{opacity:1;transform:translate(313px,540px)}90.15%,100%{opacity:0;transform:translate(313px,540px)}}.d48{opacity:0;animation:d48 20s linear infinite}@keyframes d48{0%,90.25%{opacity:0;transform:translate(313px,642px)}90.5%{opacity:1;transform:translate(313px,642px)}91.25%{opacity:1;transform:translate(313px,696px)}91.65%,100%{opacity:0;transform:translate(313px,696px)}}.d49{opacity:0;animation:d49 20s linear infinite}@keyframes d49{0%,92.25%{opacity:0;transform:translate(419px,696px)}92.5%{opacity:1;transform:translate(419px,696px)}93.5%{opacity:1;transform:translate(419px,642px)}93.9%,100%{opacity:0;transform:translate(419px,642px)}}.d50{opacity:0;animation:d50 20s linear infinite}@keyframes d50{0%,94%{opacity:0;transform:translate(419px,540px)}94.25%{opacity:1;transform:translate(419px,540px)}95%{opacity:1;transform:translate(419px,468px)}95.4%,100%{opacity:0;transform:translate(419px,468px)}}.d51{opacity:0;animation:d51 20s linear infinite}@keyframes d51{0%,95.5%{opacity:0;transform:translate(419px,384px)}95.75%{opacity:1;transform:translate(419px,384px)}96.75%{opacity:1;transform:translate(419px,318px)}97.15%,100%{opacity:0;transform:translate(419px,318px)}}.ar{fill:none;stroke:var(--a);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}.lit{fill:none;stroke:var(--b);stroke-width:3.5}.litbad{fill:none;stroke:var(--bad);stroke-width:2.5}.story{fill:none;stroke:var(--t);stroke-width:1.5}.dot{fill:var(--t);stroke:var(--bg);stroke-width:2}.cut{fill:none;stroke:var(--bad);stroke-width:2;stroke-linecap:round}.cutb{fill:var(--bg);stroke:var(--bad);stroke-width:1.5}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><defs></defs><rect class="page" width="830" height="974"/><text x="24" y="38" class="t" font-size="22" font-weight="600" textLength="525.7">One set of saved data, for the page and for Claude</text>
+<text x="24" y="62" class="q" font-size="14" textLength="515.2">Before, the page kept nothing and Claude had no way in. Three stories play in turn:</text>
+<rect x="24" y="80" width="244" height="66" rx="10" class="soft"/>
+<text x="38" y="101" class="t" font-size="13" font-weight="600" textLength="93.7">1. You tick milk</text>
+<text x="38" y="119" class="q" font-size="12" textLength="147.2">It is saved, and Sam’s open</text>
+<text x="38" y="135" class="q" font-size="12" textLength="96.7">page shows it too.</text>
+<rect x="293" y="80" width="244" height="66" rx="10" class="soft"/>
+<text x="307" y="101" class="t" font-size="13" font-weight="600" textLength="155.3">2. Claude swaps a dinner</text>
+<text x="307" y="119" class="q" font-size="12" textLength="193.9">It asks about Thursday, you say yes,</text>
+<text x="307" y="135" class="q" font-size="12" textLength="182.1">and it says what was there before.</text>
+<rect x="562" y="80" width="244" height="66" rx="10" class="soft"/>
+<text x="576" y="101" class="t" font-size="13" font-weight="600" textLength="150.2">3. The connection drops</text>
+<text x="576" y="119" class="q" font-size="12" textLength="159.4">The page says Not saved and</text>
+<text x="576" y="135" class="q" font-size="12" textLength="158.8">sends it again. It counts once.</text>
+<rect x="24" y="172" width="244" height="146" rx="10" class="new"/>
+<text x="38" y="198" class="t" font-size="15" font-weight="600" textLength="50.0">Claude</text>
+<text x="38" y="218" class="t" font-size="13" textLength="169.1">Reads and changes the plan,</text>
+<text x="38" y="236" class="t" font-size="13" textLength="190.1">dishes, list and kitchen when you</text>
+<text x="38" y="254" class="t" font-size="13" textLength="185.7">ask. It is told to ask you before it</text>
+<text x="38" y="272" class="t" font-size="13" textLength="113.5">replaces or deletes.</text>
+<rect x="293" y="172" width="244" height="146" rx="10" class="chg"/>
+<text x="307" y="198" class="t" font-size="15" font-weight="600" textLength="72.2">Your page</text>
+<text x="307" y="218" class="t" font-size="13" textLength="167.7">Shows a change at once and</text>
+<text x="307" y="236" class="t" font-size="13" textLength="179.2">sends it. What was not saved it</text>
+<text x="307" y="254" class="t" font-size="13" textLength="183.5">keeps, marks, and sends again.</text>
+<rect x="562" y="172" width="244" height="146" rx="10" class="chg"/>
+<text x="576" y="198" class="t" font-size="15" font-weight="600" textLength="122.8">Sam’s open page</text>
+<text x="576" y="218" class="t" font-size="13" textLength="164.0">Hears that something new is</text>
+<text x="576" y="236" class="t" font-size="13" textLength="185.7">saved, reads it again and shows</text>
+<text x="576" y="254" class="t" font-size="13" textLength="98.3">it, with no reload.</text>
+<rect x="38" y="284" width="129" height="22" rx="11" class="hold"/>
+<text x="102.5" y="299.2" class="t" font-size="12" text-anchor="middle" textLength="100.1">Replace Lasagne?</text>
+<rect x="174" y="284" width="38" height="22" rx="11" class="hold"/>
+<text x="193" y="299.2" class="t" font-size="12" text-anchor="middle" textLength="19.6">Yes</text>
+<rect x="307" y="284" width="77" height="22" rx="11" class="hold"/>
+<text x="345.5" y="299.2" class="t" font-size="12" text-anchor="middle" textLength="54.0">Not saved</text>
+<rect x="391" y="284" width="55" height="22" rx="11" class="hold"/>
+<text x="418.5" y="299.2" class="t" font-size="12" text-anchor="middle" textLength="34.0">Saved</text>
+<rect x="576" y="284" width="79" height="22" rx="11" class="hold"/>
+<text x="615.5" y="299.2" class="t" font-size="12" text-anchor="middle" textLength="56.0">Milk ticked</text>
+<rect x="662" y="284" width="87" height="22" rx="11" class="hold"/>
+<text x="705.5" y="299.2" class="t" font-size="12" text-anchor="middle" textLength="62.7">Spinach dal</text>
+<rect x="24" y="384" width="513" height="84" rx="10" class="chg"/>
+<text x="38" y="410" class="t" font-size="15" font-weight="600" textLength="130.9">Cloudflare Access</text>
+<text x="38" y="430" class="t" font-size="13" textLength="370.0">Signs each person in. Claude and the page come in by separate</text>
+<text x="38" y="448" class="t" font-size="13" textLength="225.5">entrances, each with a proof of its own.</text>
+<rect x="24" y="484" width="782" height="332" rx="12" class="hold"/>
+<text x="562" y="512" class="t" font-size="15" font-weight="600" textLength="57.5">The app</text>
+<text x="562" y="531" class="q" font-size="13" textLength="110.6">on your own server</text>
+<rect x="40" y="540" width="228" height="102" rx="10" class="new"/>
+<text x="54" y="566" class="t" font-size="15" font-weight="600" textLength="167.0">Claude’s address, /mcp</text>
+<text x="54" y="586" class="t" font-size="13" textLength="178.2">Takes only Claude’s proof. The</text>
+<text x="54" y="604" class="t" font-size="13" textLength="164.5">page’s proof is refused here,</text>
+<text x="54" y="622" class="t" font-size="13" textLength="128.6">with an empty answer.</text>
+<rect x="293" y="540" width="244" height="102" rx="10" class="new"/>
+<text x="307" y="566" class="t" font-size="15" font-weight="600" textLength="173.7">The page’s address, /api</text>
+<text x="307" y="586" class="t" font-size="13" textLength="161.6">Takes only the page’s proof.</text>
+<text x="307" y="604" class="t" font-size="13" textLength="176.8">Claude’s proof is refused here,</text>
+<text x="307" y="622" class="t" font-size="13" textLength="80.9">just the same.</text>
+<rect x="40" y="696" width="450" height="102" rx="10" class="new"/>
+<text x="54" y="722" class="t" font-size="15" font-weight="600" textLength="220.1">One set of rules, whoever asks</text>
+<text x="54" y="742" class="t" font-size="13" textLength="335.8">Who may change what, what the meals need, what to buy,</text>
+<text x="54" y="760" class="t" font-size="13" textLength="335.3">what is in the kitchen. Every change has an id, so one that</text>
+<text x="54" y="778" class="t" font-size="13" textLength="148.1">is sent twice counts once.</text>
+<rect x="562" y="696" width="228" height="102" rx="10" class="new"/>
+<text x="576" y="722" class="t" font-size="15" font-weight="600" textLength="71.7">Live news</text>
+<text x="576" y="742" class="t" font-size="13" textLength="151.8">Tells every open page that</text>
+<text x="576" y="760" class="t" font-size="13" textLength="142.4">something new is saved.</text>
+<rect x="40" y="866" width="450" height="84" rx="10" class="new"/>
+<text x="54" y="892" class="t" font-size="15" font-weight="600" textLength="95.9">The database</text>
+<text x="54" y="912" class="t" font-size="13" textLength="319.4">One file on the server’s disk. A copy is made every day,</text>
+<text x="54" y="930" class="t" font-size="13" textLength="139.5">and the last 14 are kept.</text>
+<path class="ar" d="M60 318V384"/>
+<path class="ar" d="M55.5 378.5L60 384L64.5 378.5"/>
+<text x="69" y="347.5" class="q" font-size="12" textLength="48.0">what you</text>
+<text x="69" y="362.5" class="q" font-size="12" textLength="49.4">asked for</text>
+<path class="ar" d="M166 318V384"/>
+<path class="ar" d="M161.5 323.5L166 318L170.5 323.5"/>
+<text x="175" y="347.5" class="q" font-size="12" textLength="62.7">what it was,</text>
+<text x="175" y="362.5" class="q" font-size="12" textLength="72.0">what it is now</text>
+<path class="ar" d="M313 318V384"/>
+<path class="ar" d="M308.5 378.5L313 384L317.5 378.5"/>
+<text x="322" y="347.5" class="q" font-size="12" textLength="62.7">the change,</text>
+<text x="322" y="362.5" class="q" font-size="12" textLength="49.3">with its id</text>
+<path class="ar" d="M419 318V384"/>
+<path class="ar" d="M414.5 323.5L419 318L423.5 323.5"/>
+<text x="428" y="355" class="q" font-size="12" textLength="32.0">saved</text>
+<path class="ar" d="M60 468V540"/>
+<path class="ar" d="M55.5 534.5L60 540L64.5 534.5"/>
+<text x="69" y="507.5" class="q" font-size="12" textLength="76.0">the same, and</text>
+<text x="69" y="522.5" class="q" font-size="12" textLength="77.2">Claude’s proof</text>
+<path class="ar" d="M166 468V540"/>
+<path class="ar" d="M161.5 473.5L166 468L170.5 473.5"/>
+<text x="175" y="515" class="q" font-size="12" textLength="58.7">the answer</text>
+<path class="ar" d="M313 468V540"/>
+<path class="ar" d="M308.5 534.5L313 540L317.5 534.5"/>
+<text x="322" y="507.5" class="q" font-size="12" textLength="76.0">the same, and</text>
+<text x="322" y="522.5" class="q" font-size="12" textLength="85.8">the page’s proof</text>
+<path class="ar" d="M419 468V540"/>
+<path class="ar" d="M414.5 473.5L419 468L423.5 473.5"/>
+<text x="428" y="515" class="q" font-size="12" textLength="58.7">the answer</text>
+<path class="ar" d="M60 642V696"/>
+<path class="ar" d="M55.5 690.5L60 696L64.5 690.5"/>
+<text x="69" y="673" class="q" font-size="12" textLength="60.0">the request</text>
+<path class="ar" d="M166 642V696"/>
+<path class="ar" d="M161.5 647.5L166 642L170.5 647.5"/>
+<text x="175" y="673" class="q" font-size="12" textLength="84.7">before and after</text>
+<path class="ar" d="M313 642V696"/>
+<path class="ar" d="M308.5 690.5L313 696L317.5 690.5"/>
+<text x="322" y="673" class="q" font-size="12" textLength="59.4">the change</text>
+<path class="ar" d="M419 642V696"/>
+<path class="ar" d="M414.5 647.5L419 642L423.5 647.5"/>
+<text x="428" y="673" class="q" font-size="12" textLength="32.0">saved</text>
+<path class="ar" d="M60 798V866"/>
+<path class="ar" d="M55.5 860.5L60 866L64.5 860.5"/>
+<text x="69" y="836" class="q" font-size="12" textLength="74.7">what changed</text>
+<path class="ar" d="M313 798V866"/>
+<path class="ar" d="M308.5 803.5L313 798L317.5 803.5"/>
+<text x="322" y="836" class="q" font-size="12" textLength="98.1">what is saved now</text>
+<path class="ar" d="M490 747H562"/>
+<path class="ar" d="M556.5 742.5L562 747L556.5 751.5"/>
+<text x="524" y="739" class="q" font-size="12" text-anchor="middle" textLength="18.0">it is</text>
+<text x="524" y="764" class="q" font-size="12" text-anchor="middle" textLength="32.0">saved</text>
+<path class="ar" d="M772 696V318"/><path class="ar" d="M772 359Q772 351 764 351H525Q517 351 517 343V318"/>
+<path class="ar" d="M767.5 323.5L772 318L776.5 323.5"/>
+<path class="ar" d="M512.5 323.5L517 318L521.5 323.5"/>
+<text x="763" y="423" class="q" font-size="12" text-anchor="end" textLength="126.1">there is something new,</text>
+<text x="763" y="438" class="q" font-size="12" text-anchor="end" textLength="102.7">to every open page</text>
+<rect x="24" y="80" width="244" height="66" rx="10" class="story a1"/>
+<rect x="293" y="80" width="244" height="66" rx="10" class="story a2"/>
+<rect x="562" y="80" width="244" height="66" rx="10" class="story a3"/>
+<rect x="24" y="172" width="244" height="146" rx="10" class="lit a4"/>
+<rect x="293" y="172" width="244" height="146" rx="10" class="lit a5"/>
+<rect x="562" y="172" width="244" height="146" rx="10" class="lit a6"/>
+<rect x="38" y="284" width="129" height="22" rx="11" class="lit a7"/>
+<rect x="174" y="284" width="38" height="22" rx="11" class="lit a8"/>
+<rect x="307" y="284" width="77" height="22" rx="11" class="litbad a9"/>
+<rect x="391" y="284" width="55" height="22" rx="11" class="lit a10"/>
+<rect x="576" y="284" width="79" height="22" rx="11" class="lit a11"/>
+<rect x="662" y="284" width="87" height="22" rx="11" class="lit a12"/>
+<rect x="24" y="384" width="513" height="84" rx="10" class="lit a13"/>
+<rect x="40" y="540" width="228" height="102" rx="10" class="lit a14"/>
+<rect x="293" y="540" width="244" height="102" rx="10" class="lit a15"/>
+<rect x="40" y="696" width="450" height="102" rx="10" class="lit a16"/>
+<rect x="562" y="696" width="228" height="102" rx="10" class="lit a17"/>
+<rect x="40" y="866" width="450" height="84" rx="10" class="lit a18"/>
+<circle r="5.5" class="dot d19"/>
+<circle r="5.5" class="dot d20"/>
+<circle r="5.5" class="dot d21"/>
+<circle r="5.5" class="dot d22"/>
+<circle r="5.5" class="dot d23"/>
+<circle r="5.5" class="dot d24"/>
+<circle r="5.5" class="dot d25"/>
+<circle r="5.5" class="dot d26"/>
+<circle r="5.5" class="dot d27"/>
+<circle r="5.5" class="dot d28"/>
+<circle r="5.5" class="dot d29"/>
+<circle r="5.5" class="dot d30"/>
+<circle r="5.5" class="dot d31"/>
+<circle r="5.5" class="dot d32"/>
+<circle r="5.5" class="dot d33"/>
+<circle r="5.5" class="dot d34"/>
+<circle r="5.5" class="dot d35"/>
+<circle r="5.5" class="dot d36"/>
+<circle r="5.5" class="dot d37"/>
+<circle r="5.5" class="dot d38"/>
+<circle r="5.5" class="dot d39"/>
+<circle r="5.5" class="dot d40"/>
+<circle r="5.5" class="dot d41"/>
+<circle r="5.5" class="dot d42"/>
+<circle r="5.5" class="dot d43"/>
+<circle r="5.5" class="dot d44"/>
+<g class="a45"><circle cx="419" cy="351" r="7.5" class="cutb"/><path class="cut" d="M416 348l6 6m0 -6l-6 6"/></g>
+<circle r="5.5" class="dot d46"/>
+<circle r="5.5" class="dot d47"/>
+<circle r="5.5" class="dot d48"/>
+<circle r="5.5" class="dot d49"/>
+<circle r="5.5" class="dot d50"/>
+<circle r="5.5" class="dot d51"/>
+<rect x="210" y="162" width="44" height="20" rx="10" class="lnew"/>
+<text x="232" y="176.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="23.3">new</text>
+<rect x="453" y="162" width="70" height="20" rx="10" class="lchg"/>
+<text x="488" y="176.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="49.3">changed</text>
+<rect x="722" y="162" width="70" height="20" rx="10" class="lchg"/>
+<text x="757" y="176.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="49.3">changed</text>
+<rect x="453" y="374" width="70" height="20" rx="10" class="lchg"/>
+<text x="488" y="388.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="49.3">changed</text>
+<rect x="210" y="530" width="44" height="20" rx="10" class="lnew"/>
+<text x="232" y="544.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="23.3">new</text>
+<rect x="479" y="530" width="44" height="20" rx="10" class="lnew"/>
+<text x="501" y="544.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="23.3">new</text>
+<rect x="432" y="686" width="44" height="20" rx="10" class="lnew"/>
+<text x="454" y="700.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="23.3">new</text>
+<rect x="710" y="686" width="44" height="20" rx="10" class="lnew"/>
+<text x="732" y="700.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="23.3">new</text>
+<rect x="432" y="856" width="44" height="20" rx="10" class="lnew"/>
+<text x="454" y="870.2" class="b" font-size="12" font-weight="600" text-anchor="middle" textLength="23.3">new</text></svg>

@@ -201,11 +201,11 @@ const said = () => document.body.querySelectorAll('.toast').map((t) => t.textCon
 const last = (selector) => document.body.querySelectorAll(selector).at(-1);
 
 // A source the test answers by hand: every send waits until it is told what came back.
-async function open() {
+async function open(change) {
   const source = {
     sends: [],
     keeps: false,
-    load: async () => snapshot(),
+    load: async () => snapshot(42, change),
     send: (command) => new Promise((resolve, reject) => source.sends.push({ command, resolve, reject })),
     listen: () => () => {},
   };
@@ -237,6 +237,18 @@ test('an edit sends only the fields that changed, each with what it held when th
   assert.deepEqual(sent(source), [['dish.update', {
     id: porridge.id, name: 'Pear porridge', ingredients, was: { name: porridge.name, ingredients: porridge.ingredients },
   }]]);
+});
+
+test('new figures typed over an estimate keep the mark while the dish has vitamins, which are still one', async () => {
+  for (const vitamins of [{ iron: 2 }, {}]) {
+    const source = await open((s) => { Object.assign(s.dishes[0], { estimated: true, vitamins }); });
+    kit.open(`dish-edit/${porridge.id}`);
+    const form = last('.page');
+    inputs('Calories, kcal', form)[0].type('411');
+    button('Save', form).click();
+    assert.equal(sent(source)[0][1].kcal, 411);
+    assert.equal(store.getState().snapshot.dishes[0].estimated, 'iron' in vitamins);
+  }
 });
 
 test('a refused edit keeps what was typed, shows what the dish holds now and replaces that next', async () => {

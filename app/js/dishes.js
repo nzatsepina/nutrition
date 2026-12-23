@@ -288,9 +288,10 @@ function openForm(dish, name = '') {
     present.classList.remove('field');
     let code = '';
     const stop = store.onNotice((n) => { code = n.code; });
+    // Only Claude gives vitamins, so while there are any the rest stays an estimate.
     const result = store.send(original ? 'dish.update' : 'dish.create', { id, ...changes, ...(original && { was }) }, {
       label: draft.name.trim(),
-      patch: figuresChanged ? (s) => { const d = s.dishes.find((x) => x.id === id); if (d) d.estimated = false; } : undefined,
+      patch: figuresChanged ? (s) => { const d = s.dishes.find((x) => x.id === id); if (d) d.estimated &&= Object.keys(d.vitamins).length > 0; } : undefined,
     });
     if (result.blocked) {
       stop();

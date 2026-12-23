@@ -29,7 +29,7 @@ through.
 
 ## In Claude, each person
 
-On a Free, Pro or Max plan: open [Connectors](https://claude.ai/customize/connectors), choose Add, then Add custom
+On a Free, Pro, Max or Ultra plan: open [Connectors](https://claude.ai/customize/connectors), choose Add, then Add custom
 connector, enter `https://meals.example.com/mcp`, keep the detected sign-in, add it, and Connect. A Free plan takes
 one custom connector. On Team and Enterprise an owner adds it for the organisation first. The current screens are
 in [Claude's guide](https://claude.com/docs/connectors/custom/add-unlisted).
@@ -50,4 +50,4 @@ it reads goes to your Claude account.
 ## Take access away
 
 Remove the person from both Access policies. A token Claude already holds works until it expires, 15 minutes by
-default; revoke the person's session in Zero Trust to end it sooner. They stay a member of the household.
+default. They stay a member of the household.

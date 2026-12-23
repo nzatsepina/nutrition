@@ -5,9 +5,8 @@ shopping list that works itself out, and what is in the kitchen. Use it on a pho
 Claude.
 
 ```
-phone, computer ──> Cloudflare Access (the site) ──┐
-                                                   ├──> cloudflared ──> nginx ──> nutrition
-Claude ───────────> Cloudflare Access (/mcp) ──────┘
+browser -> Cloudflare Access -> cloudflared tunnel -> nginx -> 127.0.0.1:8090 -> nutrition
+Claude  -> Cloudflare Access (/mcp) -> the same tunnel, on to nutrition
 ```
 
 The app stores no password, token or key, and answers only requests that carry a valid Cloudflare Access proof.
@@ -78,7 +77,8 @@ The app copies its data once a day and keeps 14 copies, on the same disk as the 
 - Cups and spoons of common foods (flour, sugar, rice, milk and the like) become grams or millilitres, erring
   towards enough. The amount to buy is rounded up to a usual pack.
 - A food still takes two lines when its amounts cannot honestly be added: 3 onions beside 500 g of onions, grams
-  beside millilitres, a handful, a cup of an unusual food.
+  beside millilitres, a handful, a cup of an unusual food. Buying in one of those units does not cover the
+  other until you tick its line too or set the kitchen item.
 - A tick counts the whole pack the line named. If you bought less of loose food, correct the kitchen.
 - An amount you type in the kitchen is what there is.
 - When a planned day has passed, what its meals needed leaves the kitchen's counted items, eaten or not. Food kept

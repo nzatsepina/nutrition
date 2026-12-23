@@ -59,9 +59,8 @@ export function mount({ store }) {
 
     function retry() {
       if (state().expired) return store.blocked();
-      store.retry();
-      if (keys.some((key) => store.isUnsaved(key))) toast('Still not saved');
-      drawTaste();
+      // A change stays unsaved while it is being sent again, so only the answer says how it went.
+      store.retry().done.then(() => { if (keys.some((key) => store.isUnsaved(key))) toast('Still not saved'); });
     }
 
     // A redraw replaces the controls, so focus goes back to the one that had it.

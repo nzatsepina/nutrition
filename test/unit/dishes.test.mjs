@@ -540,3 +540,21 @@ test('the page of a dish whose edit was given up on is marked, and the mark open
   await settle();
   assert.equal(mark(), null);
 });
+
+test('Retry on a dish page says "Still not saved" only where the answer leaves it unsaved', async () => {
+  const source = await open();
+  kit.open(`dish/${porridge.id}`);
+  button('Love', last('.page')).click();
+  const press = async (answer) => {
+    for (const el of document.body.querySelectorAll('.toast')) el.remove();
+    button('Retry', last('.page')).click();
+    answer(source.sends.at(-1));
+    await settle();
+    await settle();
+    return said();
+  };
+  source.sends[0].reject(new Error('unreachable'));
+  await settle();
+  assert.deepEqual(await press((send) => send.reject(new Error('unreachable'))), ['Still not saved']);
+  assert.deepEqual(await press((send) => send.resolve(snapshot(43, (s) => { s.taste = [{ dish: porridge.id, mark: 'love' }]; }))), []);
+});

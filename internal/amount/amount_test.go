@@ -156,7 +156,7 @@ func TestKeyIsOneForASingularAndItsPlural(t *testing.T) {
 		{"Watercress", "Watercresses", true},
 		{"Asparagus", "Asparagu", false},
 		{"Cassis", "Cassi", false},
-		{"Vitamin S", "Vitamin", false},
+		{"S", "", false},
 	} {
 		if got := Key(c.a) == Key(c.b); got != c.want {
 			t.Errorf("%q and %q are one food: %v; want %v", c.a, c.b, got, c.want)

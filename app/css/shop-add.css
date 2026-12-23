@@ -1,0 +1,12 @@
+/* Shopping: the add button, each row's options button, and the list choice in the add sheet. */
+
+.shop-figure .k-add.shop-add { position: static; flex: none; align-self: center; margin-left: auto; }
+
+.shop-banner[hidden], .shop-list[hidden], .shop-empty[hidden], .shop-tags[hidden], .shop-more[hidden], .shop-banner .btn[hidden] { display: none; }
+
+.shop-row { display: flex; align-items: flex-start; }
+.shop-item { flex: 1; min-width: 0; }
+.shop-qty { max-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; }
+.shop-more { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: var(--s3) -10px 0 0; border-radius: 50%; color: var(--ink-3); }
+
+.seg.shop-unset .seg-thumb { opacity: 0; }

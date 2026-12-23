@@ -52,7 +52,14 @@ class El extends Node {
   click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
   type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
   focus() { if (this.isConnected) document.activeElement = this; }
-  getBoundingClientRect() { return { top: (this.parent?.childNodes.indexOf(this) ?? 0) * 72, right: 0, bottom: 0, left: 0 }; }
+  // Rows stand one under another across the groups, and a row's buttons side by side.
+  getBoundingClientRect() {
+    const row = this.closest('.k-row');
+    if (!row?.isConnected) return { top: 0, right: 0, bottom: 0, left: 0 };
+    const top = row.closest('.k-list').querySelectorAll('.k-row').indexOf(row) * 72;
+    const left = this === row ? 0 : row.querySelectorAll('button').indexOf(this) * 100;
+    return { top, bottom: top + 72, left, right: left + 100 };
+  }
   matches(selector) {
     if (selector.includes(', ')) return selector.split(', ').some((one) => this.matches(one));
     return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
@@ -428,28 +435,27 @@ test('the notice sits outside the list, where it cannot move a row', async () =>
   assert.equal($$('.k-banner', page).length, 0);
 });
 
-test('a press on a row that another change has just moved does nothing', async (t) => {
+test('a press just after another change moved the rows goes to the button that stood there', async (t) => {
   let now = 1000;
   t.mock.method(performance, 'now', () => now);
-  const { source, page } = await open();
+  const { source, page } = await open((s) => { s.kitchen[2].amount = 1; });
   const list = $('.k-list', page);
-  const reaches = (id) => {
-    let stopped = false;
-    for (const fn of list.listeners.pointerdown) fn({ target: ctl(page, id, 'name') });
-    for (const fn of list.listeners.click) fn({ detail: 1, target: ctl(page, id, 'name'), stopPropagation: () => { stopped = true; } });
-    return !stopped;
-  };
-  const moved = () => row(page, 'k-rice').parent.childNodes.indexOf(row(page, 'k-rice'));
-  const at = moved();
+  const box = ctl(page, 'k-peas', 'more').getBoundingClientRect();
+  const at = { clientX: box.left + 1, clientY: box.top + 1 };
   now += 1000;
   await arrive(source, (s) => {
-    const rice = s.kitchen.find((i) => i.id === 'k-rice');
-    s.kitchen.unshift({ ...rice, id: 'k-new', name: 'Barley' });
+    s.kitchen[2].amount = 1;
+    s.kitchen.unshift({ ...s.kitchen.find((i) => i.id === 'k-rice'), id: 'k-new', name: 'Barley', useSoon: true });
   });
-  assert.equal(moved(), at + 1, 'the new row went in above it');
-  assert.equal(reaches('k-rice'), false);
-  now += 500;
-  assert.equal(reaches('k-rice'), true);
+  now += 100;
+  const under = $$('button', list).find((b) => {
+    const { left, top, right, bottom } = b.getBoundingClientRect();
+    return at.clientX >= left && at.clientX < right && at.clientY >= top && at.clientY < bottom;
+  });
+  assert.ok(under !== ctl(page, 'k-peas', 'more'), 'the new row pushed it down');
+  for (const fn of list.listeners.pointerdown) fn({ target: under, ...at });
+  for (const fn of list.listeners.click) fn({ detail: 1, target: under, stopPropagation() {} });
+  assert.deepEqual(commands(source).map(([type, args]) => [type, args.id]), [['kitchen.step', 'k-peas']]);
 });
 
 // A finger's press as the browser delivers it: through the list on the way down, then to the button.

@@ -52,7 +52,14 @@ class El extends Node {
   click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
   type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
   focus() { if (this.isConnected) document.activeElement = this; }
-  getBoundingClientRect() { return { top: (this.parent?.childNodes.indexOf(this) ?? 0) * 72, right: 0, bottom: 0, left: 0 }; }
+  // Rows stand one under another, and a row's buttons side by side.
+  getBoundingClientRect() {
+    const row = this.closest('.shop-row');
+    if (!row?.parent) return { top: 0, right: 0, bottom: 0, left: 0 };
+    const top = row.parent.children.indexOf(row) * 72;
+    const left = this === row ? 0 : row.querySelectorAll('button').indexOf(this) * 300;
+    return { top, bottom: top + 72, left, right: left + 300 };
+  }
   matches(selector) {
     return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
       if (part[0] === '.') return this.names.has(part.slice(1));
@@ -392,35 +399,132 @@ test('the notice sits outside the list, where it cannot move a row', async () =>
   assert.equal(page.contains(shown), false);
 });
 
-test('a press on a row that has just moved does nothing, until the row has stood still', async (t) => {
-  let now = 1000;
-  t.mock.method(performance, 'now', () => now);
-  const { source, page } = await open((s) => { s.shop.forEach((r) => { r.ticked = false; }); });
-  const list = $('.shop-list', page);
-  const [first, second] = keys(page);
-  const reaches = (key, detail = 1) => {
-    let stopped = false;
-    for (const fn of list.listeners.pointerdown) fn({ target: item(page, key) });
-    for (const fn of list.listeners.click) fn({ detail, target: item(page, key), stopPropagation: () => { stopped = true; } });
-    return !stopped;
-  };
-  now += 1000;
-  await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = r.row === first; }); });
-  now += 100;
-  assert.deepEqual([reaches(second), reaches(second, 0)], [false, true], 'a key has no aim to miss');
-  now += 500;
-  assert.equal(reaches(second), true);
-});
-
+const centre = (el) => {
+  const box = el.getBoundingClientRect();
+  return { clientX: (box.left + box.right) / 2, clientY: (box.top + box.bottom) / 2 };
+};
+const down = (list, el, at = centre(el)) => { for (const fn of list.listeners.pointerdown) fn({ target: el, ...at }); };
+// The click that ends a press, on what is under the finger by then; `detail` is 0 for a key's.
+function up(list, el, detail = 1) {
+  let stopped = false;
+  for (const fn of list.listeners.click) fn({ detail, target: el, stopPropagation: () => { stopped = true; } });
+  if (!stopped) el.click();
+}
 // A finger's press as the browser delivers it: through the list on the way down, then to the button.
 function tap(list, el) {
-  let stopped = false;
-  for (const fn of list.listeners.pointerdown) fn({ target: el });
-  for (const fn of list.listeners.click) fn({ detail: 1, target: el, stopPropagation: () => { stopped = true; } });
-  if (!stopped) el.click();
+  down(list, el);
+  up(list, el);
 }
 const unticked = (s) => { s.shop.forEach((r) => { r.ticked = false; }); };
 const checked = (page, key) => item(page, key).getAttribute('aria-checked');
+const tickedOnly = (key) => (s) => { s.shop.forEach((r) => { r.ticked = r.row === key; }); };
+
+// A list of unticked rows, with the clock in hand.
+async function still(t) {
+  const clock = { now: 1000 };
+  t.mock.method(performance, 'now', () => clock.now);
+  const { source, page } = await open(unticked);
+  clock.now += 1000;
+  const list = $('.shop-list', page);
+  const order = keys(page);
+  const places = order.map((key) => centre(item(page, key)));
+  const dots = order.map((key) => centre($(`[data-more="${key}"]`, page)));
+  // Presses whatever is at that place now.
+  const pressAt = (place, detail) => {
+    const under = $$('button', list).find((b) => {
+      const { left, right, top, bottom } = b.getBoundingClientRect();
+      return place.clientX >= left && place.clientX < right && place.clientY >= top && place.clientY < bottom;
+    });
+    down(list, under ?? list, place);
+    up(list, under ?? list, detail);
+  };
+  return { clock, source, page, list, order, places, dots, pressAt };
+}
+
+test('a press just after rows moved goes to the row that stood there, and a later one to what is under the finger', async (t) => {
+  const { clock, source, page, order, places, pressAt } = await still(t);
+  await arrive(source, tickedOnly(order[0]));
+  clock.now += 100;
+  pressAt(places[0]);
+  clock.now += 200;
+  pressAt(places[0]);
+  assert.deepEqual(commands(source).map(([type, args]) => [type, args.row]), [['shop.untick', order[0]]]);
+  assert.equal(checked(page, order[0]), 'false');
+  assert.equal(checked(page, order[1]), 'true');
+});
+
+test('a key press just after rows moved goes to the control that has focus', async (t) => {
+  const { clock, source, page, order, pressAt, places } = await still(t);
+  await arrive(source, tickedOnly(order[0]));
+  clock.now += 100;
+  pressAt(places[0], 0);
+  assert.equal(checked(page, order[1]), 'true');
+});
+
+test('the three dots pressed just after rows moved open the options of the row that stood there', async (t) => {
+  const { clock, source, order, dots, pressAt } = await still(t);
+  const { name } = store.getState().snapshot.shop.find((r) => r.row === order[0]);
+  await arrive(source, tickedOnly(order[0]));
+  clock.now += 100;
+  pressAt(dots[0]);
+  assert.match(sheet().textContent, new RegExp(name));
+});
+
+test('a press does nothing where the row that stood there has gone, or none stood', async (t) => {
+  const { clock, source, page, order, places, pressAt } = await still(t);
+  await arrive(source, (s) => { unticked(s); s.shop.shift(); });
+  clock.now += 100;
+  pressAt(places[0]);
+  t.mock.timers.tick(1500);
+  clock.now += 1000;
+  await arrive(source, (s) => {
+    unticked(s);
+    s.shop.shift();
+    for (const name of ['Apricots', 'Barley']) s.shop.unshift({ ...s.shop[0], row: `r-${name}`, name });
+  });
+  clock.now += 100;
+  pressAt({ ...places[0], clientY: keys(page).length * 72 - 36 });
+  assert.equal(source.sends.length, 0);
+});
+
+test('a press after two moves in quick succession goes to the row that stood there before both', async (t) => {
+  const { clock, source, page, order, places, pressAt } = await still(t);
+  await arrive(source, tickedOnly(order[0]));
+  clock.now += 100;
+  await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = r.row === order[0] || r.row === order[1]; }); });
+  clock.now += 200;
+  pressAt(places[0]);
+  assert.equal(checked(page, order[0]), 'false');
+});
+
+test('rows that move while the finger is down leave the press with the row it went down on', async (t) => {
+  const { source, list, order, dots, page } = await still(t);
+  const { name } = store.getState().snapshot.shop.find((r) => r.row === order[0]);
+  down(list, $(`[data-more="${order[0]}"]`, page), dots[0]);
+  await arrive(source, tickedOnly(order[0]));
+  // The browser gives a click whose two ends are on different rows to what holds both.
+  up(list, list);
+  assert.match(sheet().textContent, new RegExp(name));
+});
+
+test('a press just after the rows have sorted themselves goes to the row that stood there', async (t) => {
+  const { clock, page, order, places, pressAt } = await still(t);
+  pressAt(places[0]);
+  t.mock.timers.tick(1500);
+  assert.equal(keys(page).at(-1), order[0]);
+  clock.now += 100;
+  pressAt(places[0]);
+  assert.equal(checked(page, order[0]), 'false');
+  assert.equal(checked(page, order[1]), 'false');
+});
+
+test('a finger going down holds the rows before the click comes', async () => {
+  const { source, page } = await open(unticked);
+  const before = keys(page);
+  down($('.shop-list', page), item(page, before[0]));
+  await arrive(source, tickedOnly(before[0]));
+  assert.deepEqual(keys(page), before);
+});
 
 test('rows stay where they are under a run of ticks, and sink once the presses stop', async (t) => {
   const { source, page } = await open(unticked);

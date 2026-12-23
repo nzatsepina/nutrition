@@ -21,17 +21,19 @@ export function arrange(parent, nodes) {
   if (at !== document.activeElement && at?.isConnected) at.focus({ preventScroll: true });
 }
 
-const SETTLE_MS = 400;
+// Nobody can have aimed at where the rows now are until this long after they moved.
+const SETTLE_MS = 250;
 // How long after the last press on a row's controls the rows stay where they are.
 const REST_MS = 1500;
 
 // Keeps rows from moving under presses. From a press on one of `controls` until the presses stop for
 // a moment, `holding()` is true: the caller then changes rows in place only, and their heights are
-// fixed; `rest` then draws the list as it has become. A row that has just moved all the same may not
-// be the one the finger was aimed at, so a pointer's press on it does nothing. Draw the list through `draw`.
+// fixed; `rest` then draws the list as it has become. A pointer's press just after rows moved goes to
+// the button that stood at that point before. Draw the list through `draw`.
 export function steadyList(list, selector, controls, rest) {
-  const moved = new WeakMap();
-  let pressed = 0;
+  let pointer = null; // where and when it last went down
+  let moved = null; // the buttons as they last stood long enough to be aimed at, and when they moved
+  let drawing = false;
   let resting = 0;
   const rows = () => [...list.querySelectorAll(selector)];
   const thaw = () => {
@@ -41,6 +43,24 @@ export function steadyList(list, selector, controls, rest) {
       row.classList.remove('held');
       row.style.height = '';
     }
+  };
+  const draw = (change) => {
+    if (drawing) return change();
+    const before = rows().map((row) => ({
+      row,
+      top: row.getBoundingClientRect().top,
+      buttons: [...row.querySelectorAll('button')].map((el) => ({ el, box: el.getBoundingClientRect() })),
+    }));
+    drawing = true;
+    try {
+      change();
+    } finally {
+      drawing = false;
+    }
+    if (before.every(({ row, top }) => row.isConnected && row.getBoundingClientRect().top === top)) return;
+    const at = performance.now();
+    const buttons = moved && at - moved.at < SETTLE_MS ? moved.buttons : before.flatMap((b) => b.buttons);
+    moved = { at, buttons };
   };
   const keep = (target) => {
     if (!target.closest(controls)) return;
@@ -52,29 +72,29 @@ export function steadyList(list, selector, controls, rest) {
       }
     }
     clearTimeout(resting);
-    resting = setTimeout(() => { thaw(); rest(); }, REST_MS);
+    resting = setTimeout(() => draw(() => { thaw(); rest(); }), REST_MS);
   };
   list.addEventListener('pointerdown', (e) => {
-    pressed = performance.now();
+    pointer = { at: performance.now(), x: e.clientX, y: e.clientY };
     keep(e.target);
   }, true);
   list.addEventListener('click', (e) => {
-    // A click from a key has no detail.
-    if (e.detail && pressed - moved.get(e.target.closest(selector)) < SETTLE_MS) return e.stopPropagation();
+    // A click from a key has no detail. The rows may also have moved while the pointer was down.
+    if (e.detail && pointer.at - moved?.at < SETTLE_MS) {
+      const { x, y } = pointer;
+      const meant = moved.buttons.find(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.el;
+      if (!meant || meant !== e.target.closest('button')) {
+        e.stopPropagation();
+        if (meant?.isConnected) {
+          meant.focus({ preventScroll: true });
+          meant.click();
+        }
+        return;
+      }
+    }
     keep(e.target);
   }, true);
-  const tops = () => new Map(rows().map((row) => [row, row.getBoundingClientRect().top]));
-  return {
-    holding: () => !!resting,
-    thaw,
-    draw(change) {
-      const before = tops();
-      change();
-      if (!before.size) return;
-      const now = performance.now();
-      for (const [row, top] of tops()) if (before.get(row) !== top) moved.set(row, now);
-    },
-  };
+  return { holding: () => !!resting, thaw, draw };
 }
 
 const snap = () => store.getState().snapshot;

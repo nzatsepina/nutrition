@@ -26,6 +26,7 @@
 .mark.never[aria-pressed="true"] .mark-ico { background: var(--warn-soft); color: var(--warn); }
 .save-fail { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); font-weight: 600; }
 .save-fail span { flex: 1; text-align: left; }
+.page-bar .save-fail:not(:has(.btn)) { padding-right: var(--s4); }
 
 .ingredients { list-style: none; margin: 0; padding: 0; }
 .ingredients li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); padding: var(--s3) 0; border-bottom: 1px solid var(--line); font-size: var(--fs-md); }

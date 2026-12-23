@@ -89,3 +89,24 @@ test('a picture is sent with the person it is for', async (t) => {
   await apiSource().upload({ type: 'image/png' }, 'p-alex');
   assert.equal(headers['For-Person'], 'p-alex');
 });
+
+test('a sign-in that ran out is told apart from no connection', async (t) => {
+  const was = globalThis.fetch;
+  t.after(() => { globalThis.fetch = was; });
+  const page = () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
+  for (const [answered, answer] of [
+    // A browser that follows the move to the sign-in's own host is stopped there, as if unreached.
+    ['a redirect', (init) => {
+      if (init.redirect !== 'manual') throw new TypeError('blocked');
+      return { type: 'opaqueredirect', status: 0, ok: false };
+    }],
+    ['a 401', () => new Response(null, { status: 401 })],
+    ['a 403', () => new Response(null, { status: 403 })],
+    ['a page where JSON belongs', page],
+  ]) {
+    globalThis.fetch = async (path, init) => answer(init);
+    await assert.rejects(apiSource().load(), { kind: 'expired' }, answered);
+  }
+  globalThis.fetch = async () => { throw new TypeError('network'); };
+  await assert.rejects(apiSource().load(), { kind: 'unreachable' });
+});

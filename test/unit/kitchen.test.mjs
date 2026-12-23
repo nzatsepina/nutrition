@@ -328,3 +328,24 @@ test('Enter in the add form adds the item and goes no further', async () => {
   assert.equal(enter(field('Unit')), true);
   assert.equal(commands(source).length, 1);
 });
+
+test('a send that fails during a press leaves the button under it, and both presses count', async () => {
+  const { source, page } = await open((s) => { s.kitchen[2].amount = 1; });
+  const rowEl = row(page, 'k-peas');
+  const more = ctl(page, 'k-peas', 'more');
+  const full = ctl(page, 'k-rice', 'seg2');
+  more.click();
+  full.click();
+  const retryAll = () => button('Retry', page);
+  source.sends[0].reject(new Error('not reached'));
+  await settle();
+  assert.ok(ctl(page, 'k-peas', 'more') === more);
+  assert.ok(ctl(page, 'k-rice', 'seg2') === full);
+  assert.equal(more.detached + rowEl.detached + full.detached, 0);
+  assert.match(rowEl.textContent, /Not saved/);
+  const banner = retryAll();
+  more.click();
+  assert.match(rowEl.textContent, /3kg/);
+  assert.ok(retryAll() === banner);
+  assert.equal(banner.detached, 0);
+});

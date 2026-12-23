@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 )
 
 var fillCommands = map[string]command{"plan.fill": fillPlan}
@@ -55,13 +54,16 @@ func fillPlan(ctx context.Context, t *transaction, args json.RawMessage) (change
 	}
 
 	for _, date := range empty {
+		onDate := map[string]bool{}
 		for _, slot := range slots {
 			var best *Dish
-			// The one whose latest day is furthest back, unused first: that also keeps a dish from
-			// coming again within weeks while another can be had. Ties keep the name order.
+			// One not yet on the day, then the one whose latest day is furthest back, unused first: that
+			// also keeps a dish from coming again within weeks while another can be had. Ties keep the
+			// name order.
 			for i, d := range dishes {
 				suits := len(d.Suits) == 0 || slices.Contains(d.Suits, slot)
-				if suits && (best == nil || strings.Compare(used[d.ID], used[best.ID]) < 0) {
+				if suits && (best == nil || onDate[best.ID] && !onDate[d.ID] ||
+					onDate[best.ID] == onDate[d.ID] && used[d.ID] < used[best.ID]) {
 					best = &dishes[i]
 				}
 			}
@@ -71,6 +73,7 @@ func fillPlan(ctx context.Context, t *transaction, args json.RawMessage) (change
 			if err := writeMeal(ctx, t, date, slot, best.ID); err != nil {
 				return change{}, err
 			}
+			onDate[best.ID] = true
 			used[best.ID] = max(used[best.ID], date)
 			best.NewToYou = best.NewToYou && date >= t.today
 			placed = append(placed, Placed{Date: date, Slot: slot, Dish: best})

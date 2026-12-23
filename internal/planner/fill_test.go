@@ -83,6 +83,30 @@ func TestFillPrefersTheDishUsedLongestAgoThenTheName(t *testing.T) {
 	}
 }
 
+func TestFillPutsADishTwiceOnADayOnlyWhenNothingElseSuits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "apple", "")
+	f.addDish(t, "banana", "")
+	f.addDish(t, "cherry", "")
+	// Both are planned for later days, which makes them the more recently used all day.
+	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-20","slot":"main","dish":"banana"}`)
+	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-21","slot":"main","dish":"cherry"}`)
+	if _, err := f.db.Exec("UPDATE dish SET suits = '[]'"); err != nil {
+		t.Fatal(err)
+	}
+	f.mustDo(t, alex, "plan.fill", `{"dates":["2030-03-13"]}`)
+	if got, want := f.planned(t, "2030-03-13"), []string{"breakfast=apple", "main=banana", "other=cherry"}; !slices.Equal(got, want) {
+		t.Errorf("filled %v", got)
+	}
+
+	f.mustDo(t, alex, "dish.remove", `{"id":"cherry"}`)
+	f.mustDo(t, alex, "plan.fill", `{"dates":["2030-03-14"]}`)
+	if got, want := f.planned(t, "2030-03-14"), []string{"breakfast=apple", "main=banana", "other=apple"}; !slices.Equal(got, want) {
+		t.Errorf("with two dishes, filled %v", got)
+	}
+}
+
 func TestFillWithNoDishItCanUseSaysSo(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

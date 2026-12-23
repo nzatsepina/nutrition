@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, test } from 'node:test';
+
+// A small stand-in for the document: the tree, classes, attributes, events and simple selectors.
+class Node {
+  constructor() { this.childNodes = []; this.parent = null; this.detached = 0; }
+  get children() { return this.childNodes.filter((k) => k instanceof El); }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get isConnected() { return this === document.body || !!this.parent?.isConnected; }
+  get textContent() { return this.childNodes.map((k) => k.textContent).join(''); }
+  set textContent(text) { this.replaceChildren(new Text(text)); }
+  contains(other) { return other === this || this.childNodes.some((k) => k.contains(other)); }
+  remove() {
+    if (!this.parent) return;
+    writes++;
+    this.detached++;
+    if (this.contains(document.activeElement)) document.activeElement = document.body;
+    this.parent.childNodes.splice(this.parent.childNodes.indexOf(this), 1);
+    this.parent = null;
+  }
+  insertBefore(node, ref) {
+    node.remove();
+    writes++;
+    node.parent = this;
+    this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, node);
+  }
+  append(...kids) { for (const k of kids) this.insertBefore(k instanceof Node ? k : new Text(k), null); }
+  replaceChildren(...kids) { for (const k of [...this.childNodes]) k.remove(); this.append(...kids); }
+}
+class Text extends Node {
+  constructor(text) { super(); this.text = String(text); }
+  get textContent() { return this.text; }
+}
+class El extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, { tag, attrs: {}, dataset: {}, listeners: {}, names: new Set(), value: '', hidden: false, disabled: false });
+    this.style = { setProperty() {} };
+    this.classList = {
+      add: (...n) => n.forEach((x) => this.names.add(x)),
+      remove: (...n) => n.forEach((x) => this.names.delete(x)),
+      contains: (n) => this.names.has(n),
+      toggle: (n, on = !this.names.has(n)) => (on ? this.names.add(n) : this.names.delete(n)),
+    };
+  }
+  set innerHTML(_) {}
+  setAttribute(k, v) { writes++; this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
+  type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
+  focus() { if (this.isConnected) document.activeElement = this; }
+  getBoundingClientRect() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+  matches(selector) {
+    return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
+      if (part[0] === '.') return this.names.has(part.slice(1));
+      if (part[0] !== '[') return this.tag === part;
+      const [, key, value] = /^\[([\w-]+)(?:="(.*)")?\]$/.exec(part);
+      const held = key.startsWith('data-') ? this.dataset[key.slice(5)] : this.attrs[key];
+      return value === undefined ? held !== undefined : held === value;
+    });
+  }
+  closest(selector) { return this.matches(selector) ? this : this.parent?.closest?.(selector) ?? null; }
+  querySelectorAll(selector) {
+    const parts = selector.match(/(\[[^\]]*\]|[^\s[])+/g);
+    const found = [];
+    const walk = (node) => {
+      for (const k of node.children) {
+        let at = k;
+        let i = parts.length - 1;
+        if (k.matches(parts[i])) {
+          for (i--; i >= 0 && (at = at.parent); ) if (at.matches?.(parts[i])) i--;
+          if (i < 0) found.push(k);
+        }
+        walk(k);
+      }
+    };
+    walk(this);
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+}
+
+let writes = 0; // how often the tree or an attribute was written
+const byId = {};
+const body = new El('body');
+globalThis.Node = Node;
+globalThis.document = {
+  body,
+  activeElement: body,
+  documentElement: new El('html'),
+  createElement: (tag) => new El(tag),
+  createTextNode: (text) => new Text(text),
+  getElementById: (id) => {
+    if (!byId[id]) body.append((byId[id] = new El('div')));
+    return byId[id];
+  },
+};
+body.addEventListener = () => {};
+globalThis.document.addEventListener = () => {};
+globalThis.window = new EventTarget();
+globalThis.location = { pathname: '/', search: '', hash: '' };
+const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
+globalThis.history = { pushState: write, replaceState: write };
+globalThis.requestAnimationFrame = () => 0;
+
+const example = JSON.parse(readFileSync(new URL('../../internal/planner/testdata/snapshot.json', import.meta.url), 'utf8'));
+const snapshot = (revision = example.revision, change) => {
+  const s = { ...structuredClone(example), revision };
+  change?.(s);
+  return s;
+};
+
+const store = await import('../../app/js/store.js');
+const kit = await import('../../app/js/kit.js');
+
+const settle = () => new Promise((r) => setImmediate(r));
+const $ = (selector, root = document.body) => root.querySelector(selector);
+const $$ = (selector, root = document.body) => root.querySelectorAll(selector);
+const sheet = () => $$('.bsheet').at(-1);
+const button = (text, root = sheet()) => $$('button', root).find((b) => b.textContent === text);
+const field = (label, root = sheet()) => $(`input[aria-label="${label}"]`, root);
+const said = () => $$('.toast').at(-1)?.textContent ?? '';
+
+// A source the test answers by hand: every send waits until it is told what came back.
+function fakeSource() {
+  const source = {
+    sends: [],
+    keeps: false,
+    next: snapshot(),
+    load: async () => source.next,
+    send: (command, patch) => new Promise((resolve, reject) => source.sends.push({ command, patch, resolve, reject })),
+    listen(revision, online) {
+      source.revision = revision;
+      source.online = online;
+      return () => {};
+    },
+  };
+  return source;
+}
+const commands = (source) => source.sends.map(({ command: { type, args } }) => [type, args]);
+
+// A newer snapshot announced and fetched.
+let revision = 42;
+async function arrive(source, change) {
+  source.next = snapshot(++revision, change);
+  source.revision(revision);
+  await settle();
+}
+const shop = await import('../../app/js/shop.js');
+shop.mount();
+
+beforeEach((t) => t.mock.timers.enable({ apis: ['setTimeout'] }));
+afterEach(() => { kit.back(); $$('.bsheet').forEach((el) => el.remove()); });
+
+async function open(change) {
+  const source = fakeSource();
+  source.next = snapshot(42, change);
+  await store.start(source);
+  return { source, page: shop.openShop().body };
+}
+
+const item = (page, key) => $(`[data-id="${key}"]`, page);
+const rowOf = (page, key) => item(page, key).parent;
+const keys = (page) => $$('.shop-item', page).map((b) => b.dataset.id);
+const options = (page, key) => $(`[data-more="${key}"]`, page).click();
+
+test('a ticked row sinks without being taken out, and keeps its box and focus', async () => {
+  const { source, page } = await open((s) => { s.shop[1].ticked = false; });
+  const button = item(page, 'r-beef');
+  const [row, box] = [rowOf(page, 'r-beef'), $('.shop-box', button)];
+  const before = row.detached;
+  button.focus();
+  button.click();
+  assert.equal(keys(page).at(-1), 'r-beef');
+  assert.equal(box.classList.contains('shop-box-pop'), true);
+  source.sends[0].resolve(snapshot(43, (s) => { s.shop[1].ticked = false; s.shop[0].ticked = true; }));
+  await settle();
+  assert.ok(rowOf(page, 'r-beef') === row);
+  assert.ok($('.shop-box', button) === box);
+  assert.equal(row.detached, before);
+  assert.ok(document.activeElement === button);
+  assert.equal(button.getAttribute('aria-checked'), 'true');
+});
+
+test('a change the list does not show draws nothing', async () => {
+  const { source } = await open();
+  const before = writes;
+  await arrive(source, (s) => { s.kitchen[0].amount = 9; });
+  assert.equal(writes, before);
+});
+
+test('each need names its dish and day, with the date once the weekday alone would mislead', async () => {
+  const { page } = await open((s) => { s.shop[1].needs[1].dishName = 'A dish not sent'; });
+  assert.deepEqual($$('li', rowOf(page, 'r-carrots').querySelector('.shop-needs')).map((li) => li.textContent), ['PlovThu', 'A dish not sentWed 20']);
+});
+
+test('an amount may be missing or be only words', async () => {
+  const { page } = await open((s) => { s.shop[0].amount = ''; s.shop[0].unit = ''; s.shop[2].amount = 'a pinch'; s.shop[2].unit = ''; });
+  assert.equal($('.shop-qty', item(page, 'r-beef')).textContent, '');
+  assert.equal($('.shop-qty', item(page, 'r-coffee')).textContent, 'a pinch');
+});
+
+test('an added item goes where the server puts it unless a list is chosen', async () => {
+  const { source, page } = await open();
+  for (const list of [null, 'Top-up']) {
+    $('[aria-label="Add item"]', page).click();
+    field('Name').type(' Tea ');
+    field('Amount').value = '2 boxes';
+    if (list) button(list).click();
+    button('Add').click();
+    source.sends.at(-1).resolve(snapshot(43 + source.sends.length));
+    await settle();
+  }
+  assert.deepEqual(commands(source), [
+    ['shop.add', { name: 'Tea', amount: '2 boxes', list: '' }],
+    ['shop.add', { name: 'Tea', amount: '2 boxes', list: 'topup' }],
+  ]);
+});
+
+test('only an added item the plan does not need can be removed, and undoing adds it again', async () => {
+  const { source, page } = await open((s) => { s.shop[0].added = true; });
+  for (const key of ['r-beef', 'r-lentils']) {
+    options(page, key);
+    assert.ok(!button('Remove'), key);
+  }
+  options(page, 'r-coffee');
+  button('Remove').click();
+  $('.toast-action').click();
+  source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.deepEqual(commands(source), [
+    ['shop.remove', { row: 'r-coffee' }],
+    ['shop.add', { name: 'Coffee', amount: '1 pack', list: 'delivery' }],
+  ]);
+});
+
+test('any item can be moved to another list', async () => {
+  const { source, page } = await open();
+  options(page, 'r-beef');
+  button('Delivery').click();
+  assert.deepEqual(commands(source), [['shop.move', { row: 'r-beef', list: 'delivery' }]]);
+});
+
+test('an untick that comes too late says so', async () => {
+  const { source, page } = await open();
+  store.onNotice(({ message }) => kit.toast(message));
+  shop.mount();
+  item(page, 'r-carrots').click();
+  source.sends[0].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'too-late', snapshot: snapshot(43) }));
+  await settle();
+  assert.equal(said(), 'Too late to untick');
+});
+
+test('a tick that did not get through is kept, marked, and called saved only once it is', async () => {
+  const { source, page } = await open();
+  item(page, 'r-beef').click();
+  source.sends[0].reject(new Error('not reached'));
+  await settle();
+  assert.match(rowOf(page, 'r-beef').textContent, /Not saved/);
+  button('Retry', page).click();
+  assert.doesNotMatch(said(), /saved$/);
+  source.sends[1].resolve(snapshot(43, (s) => { s.shop[0].ticked = true; }));
+  await settle();
+  assert.equal(said(), '1 saved');
+  assert.doesNotMatch(rowOf(page, 'r-beef').textContent, /Not saved/);
+});

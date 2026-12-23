@@ -1,20 +1,35 @@
-// Shopping page: three lists, viewed one, several or all together, with ticking.
-import { h, icon, push, register, toast } from './kit.js';
+// Shopping page: three lists, viewed one, several or all together, with ticking, adding and moving.
+import { h, icon, push, openSheet, register, segmented, toast } from './kit.js';
 import * as store from './store.js';
 
 const picked = new Set(); // list ids in view; empty means "not chosen yet", which shows all
 let page = null;
 let stopListening = null;
-let justTicked = null;
+let ui = null;
+let drawn = []; // what the page on screen was drawn from
 const SHORT = { market: 'Market', delivery: 'Delivery', topup: 'Top-up' };
 
+// Puts these nodes in the parent, in order, moving as few as it can: a node that is moved loses
+// focus and starts its animation again.
+export function arrange(parent, nodes) {
+  const at = document.activeElement;
+  const wanted = new Set(nodes);
+  for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
+  nodes.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null); });
+  if (at !== document.activeElement && at?.isConnected) at.focus({ preventScroll: true });
+}
+
+const snap = () => store.getState().snapshot;
+const findRow = (key) => snap().shop.find((r) => r.row === key);
+const amountText = (row) => [row.amount, row.unit].filter(Boolean).join(' ');
+
 const selection = () => {
-  const ids = store.getState().lists.map((l) => l.id);
+  const ids = snap().lists.map((l) => l.id);
   return picked.size ? ids.filter((id) => picked.has(id)) : ids;
 };
 
 function choose(id) {
-  const ids = store.getState().lists.map((l) => l.id);
+  const ids = snap().lists.map((l) => l.id);
   const now = selection();
   picked.clear();
   if (now.length === ids.length) picked.add(id); // from "all", a tap narrows to that list
@@ -22,74 +37,168 @@ function choose(id) {
     const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
     (next.length ? next : now).forEach((x) => picked.add(x));
   }
-  render();
+  redraw();
 }
 
 function chooseAll() {
   picked.clear();
-  render();
+  redraw();
 }
 
-function tick(item) {
-  justTicked = item.id; // read by the render the toggle triggers, which then clears it
-  const result = store.toggleTick(item.id);
-  if (result.blocked) justTicked = null;
+function tick(key, box) {
+  box.classList.remove('shop-box-pop');
+  if (store.toggleTick(key).blocked) return;
+  void box.offsetWidth; // so that a pop still running starts again
+  box.classList.add('shop-box-pop');
 }
 
 function retry() {
   const result = store.retry();
-  toast(result.ok ? `${result.saved} saved` : 'Still offline');
+  if (!result.ok) return toast('Still offline');
+  result.done.then(({ ok, saved }) => { if (ok && saved) toast(`${saved} saved`); });
 }
 
-const figureOf = (done, total) => h('div.shop-figure',
-  h('span.shop-fig', { 'aria-hidden': 'true' }, String(done)),
-  h('span.shop-of', { 'aria-hidden': 'true' }, `of ${total}`),
-  h('span.sr', `${done} of ${total} ticked`));
+/* ---------- adding, moving and removing ---------- */
 
-const bar = (done, total) => h('div.track', h('i', { style: { width: total ? `${(done / total) * 100}%` : '0%' } }));
+const listOptions = () => snap().lists.map((l) => ({ value: l.id, label: SHORT[l.id] }));
 
-function listChip(list, on) {
-  const { done, total } = store.shopProgress([list.id]);
-  return h('button.shop-chip', {
-    type: 'button', 'aria-pressed': String(on), class: on ? 'on' : '',
-    dataset: { list: list.id }, onclick: () => choose(list.id),
-  },
-  h('span.shop-chip-day', list.day, on && icon('check', 14)),
-  h('span.shop-chip-name', SHORT[list.id]),
-  h('span.shop-chip-n.num', `${done} of ${total}`),
-  bar(done, total));
+function openAddSheet() {
+  const ids = selection();
+  let list = ids.length === 1 ? ids[0] : ''; // empty lets the server put it where it was last
+  const name = h('input.input', { type: 'text', 'aria-label': 'Name', autocomplete: 'off', maxlength: 100, oninput: () => check() });
+  const amount = h('input.input', { type: 'text', 'aria-label': 'Amount', autocomplete: 'off', maxlength: 50 });
+  const lists = segmented({ options: listOptions(), value: list || 'none', onchange: (v) => { list = v; lists.classList.remove('shop-unset'); } });
+  if (!list) lists.classList.add('shop-unset');
+  const add = h('button.btn.primary.block', { type: 'button', onclick: submit }, 'Add');
+  const check = () => { add.disabled = !name.value.trim(); };
+  for (const field of [name, amount]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+  const sheet = openSheet({
+    title: 'Add an item',
+    route: 'shop-add',
+    body: [
+      h('label.field', h('span.label', 'Name'), name),
+      h('label.field', h('span.label', 'Amount'), amount),
+      h('div.field', h('span.label', 'List'), lists),
+      add,
+    ],
+  });
+  check();
+  setTimeout(() => name.focus({ preventScroll: true }), 480);
+
+  function submit() {
+    const label = name.value.trim();
+    if (!label) return;
+    const result = store.send('shop.add', { name: label, amount: amount.value.trim(), list }, { label });
+    if (result.blocked) return toast('Needs a connection');
+    sheet.close();
+  }
 }
 
-function itemRow(item, lists, tagged) {
-  const state = store.getState();
-  const list = lists.find((l) => l.id === item.list);
-  const unsaved = store.isUnsaved(`tick:${item.id}`);
-  const needs = item.needs.slice(0, 4).map((n) =>
-    h('li', h('span.shop-need-dish', store.dishOf(n.dish).name), h('b', state.days[n.day].short)));
-  return h('li.shop-row', { class: item.done ? 'done' : '' },
-    h('button.shop-item', {
-      type: 'button', role: 'checkbox', 'aria-checked': String(item.done), dataset: { id: item.id },
-      onclick: () => tick(item),
+function openRowSheet(key) {
+  const row = findRow(key);
+  if (!row) return;
+  const lists = segmented({
+    options: listOptions(), value: row.list,
+    onchange: (list) => {
+      if (store.send('shop.move', { row: key, list }, { label: row.name }).blocked) {
+        lists.value = row.list;
+        return toast('Needs a connection');
+      }
+      sheet.close();
     },
-    h('span.shop-box', { class: justTicked === item.id ? 'shop-box-pop' : '' }, item.done && icon('check', 18)),
-    h('span.shop-main',
-      h('span.shop-name', item.name),
-      h('ul.shop-needs', needs),
-      (tagged || unsaved) && h('span.shop-tags',
-        tagged && h('span.shop-tag', `${SHORT[list.id]} · ${list.day}`),
-        unsaved && h('span.shop-unsaved', icon('alert', 14), 'Not saved'))),
-    h('span.shop-qty.num', `${item.qty.toLocaleString('en')} ${item.unit}`)));
+  });
+  // What the plan needs stays, and a bought row stays until the tick is taken back.
+  const removable = row.added && !row.needs.length && !row.ticked;
+  const sheet = openSheet({
+    title: row.name,
+    route: 'shop-row',
+    body: [
+      h('div.field', h('span.label', 'List'), lists),
+      removable ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
+    ],
+  });
+
+  function remove() {
+    const now = findRow(key) ?? row;
+    const again = { name: now.name, amount: amountText(now), list: now.list };
+    if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return toast('Needs a connection');
+    sheet.close();
+    const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) toast('Needs a connection'); };
+    toast(`${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
+  }
 }
 
-function banner() {
-  const state = store.getState();
-  const count = state.unsaved.length;
-  if (state.online && !count) return null;
-  return h('div.shop-banner',
-    h('span.shop-banner-text',
-      !state.online && h('span.shop-banner-flag', icon('offline', 18), 'Offline'),
-      count > 0 && h('span', `${count} not saved`)),
-    count > 0 && h('button.btn.soft.small', { type: 'button', onclick: retry }, icon('refresh', 16), 'Retry'));
+/* ---------- page ---------- */
+
+const bar = () => {
+  const fill = h('i');
+  const el = h('div.track', fill);
+  return { el, set: (done, total) => { fill.style.width = total ? `${(done / total) * 100}%` : '0%'; } };
+};
+
+function buildChip(list) {
+  const day = h('span.shop-chip-day-name', list.day);
+  const mark = h('span');
+  const count = h('span.shop-chip-n.num');
+  const progress = bar();
+  const el = h('button.shop-chip', { type: 'button', dataset: { list: list.id }, onclick: () => choose(list.id) },
+    h('span.shop-chip-day', day, mark), h('span.shop-chip-name', SHORT[list.id]), count, progress.el);
+  let on = null;
+  return {
+    el,
+    update(isOn) {
+      const { done, total } = store.shopProgress([list.id]);
+      if (on !== isOn) {
+        on = isOn;
+        el.classList.toggle('on', on);
+        el.setAttribute('aria-pressed', on);
+        mark.replaceChildren(...(on ? [icon('check', 14)] : []));
+      }
+      count.textContent = `${done} of ${total}`;
+      progress.set(done, total);
+    },
+  };
+}
+
+function buildRow(key) {
+  const box = h('span.shop-box', { onanimationend: () => box.classList.remove('shop-box-pop') });
+  const name = h('span.shop-name');
+  const needs = h('ul.shop-needs');
+  const tags = h('span.shop-tags');
+  const qty = h('span.shop-qty.num');
+  const item = h('button.shop-item', { type: 'button', role: 'checkbox', dataset: { id: key }, onclick: () => tick(key, box) },
+    box, h('span.shop-main', name, needs, tags), qty);
+  const more = h('button.shop-more', { type: 'button', dataset: { more: key }, onclick: () => openRowSheet(key) }, icon('dots', 20));
+  const el = h('li.shop-row', item, more);
+  let seen = '';
+  let ticked = null;
+  return {
+    el,
+    // tag names the row's list where more than one is in view.
+    update(row, tag, dayLabel) {
+      // An added item is under `shop:` until the server has named its row.
+      const unsaved = ['tick', 'row'].some((kind) => store.isUnsaved(`${kind}:${key}`)) || store.isUnsaved(`shop:${row.name}`);
+      const days = row.needs.slice(0, 4).map((n) => [n.dishName, dayLabel(n.date)]);
+      const next = JSON.stringify([row.name, row.ticked, amountText(row), days, tag, unsaved]);
+      if (next === seen) return;
+      seen = next;
+      if (ticked !== row.ticked) {
+        ticked = row.ticked;
+        el.classList.toggle('done', ticked);
+        item.setAttribute('aria-checked', ticked);
+        box.replaceChildren(...(ticked ? [icon('check', 18)] : []));
+      }
+      name.textContent = row.name;
+      needs.replaceChildren(...days.map(([dish, day]) => h('li', h('span.shop-need-dish', dish), h('b', day))));
+      tags.hidden = !tag && !unsaved;
+      tags.replaceChildren(...[
+        tag && h('span.shop-tag', tag),
+        unsaved && h('span.shop-unsaved', icon('alert', 14), 'Not saved'),
+      ].filter(Boolean));
+      qty.textContent = amountText(row);
+      more.setAttribute('aria-label', `Options for ${row.name}`);
+    },
+  };
 }
 
 function skeleton() {
@@ -99,55 +208,118 @@ function skeleton() {
     [0, 1, 2, 3, 4].map(() => h('div.sk-row', h('i.bone.sk-box'), h('div', h('i.bone.sk-l1'), h('i.bone.sk-l2')))));
 }
 
-function empty(label) {
-  return h('div.shop-empty',
-    h('span.shop-empty-mark', icon('cart', 36)),
-    h('p.shop-empty-label', label));
+function buildFrame() {
+  const banner = h('div.shop-banner',
+    h('span.shop-banner-text'),
+    h('button.btn.soft.small', { type: 'button', onclick: retry }, icon('refresh', 16), 'Retry'));
+  const done = h('span.shop-fig', { 'aria-hidden': 'true' });
+  const of = h('span.shop-of', { 'aria-hidden': 'true' });
+  const said = h('span.sr');
+  const add = h('button.k-add.shop-add', { type: 'button', 'aria-label': 'Add item', onclick: openAddSheet }, icon('plus', 24));
+  const progress = bar();
+  const allMark = h('span');
+  const all = h('button.shop-all', { type: 'button', onclick: chooseAll }, allMark, 'All');
+  const chips = h('div.shop-chips');
+  const list = h('ul.shop-list');
+  const emptyLabel = h('p.shop-empty-label');
+  const empty = h('div.shop-empty', h('span.shop-empty-mark', icon('cart', 36)), emptyLabel);
+  const nodes = [
+    banner,
+    h('div.shop-summary', h('div.shop-figure', done, of, said, add), progress.el),
+    h('div.shop-pick', h('div.shop-pick-head', h('span.label', 'Lists'), all), chips),
+    list,
+    empty,
+  ];
+  return { nodes, banner, done, of, said, progress, all, allMark, chips, list, empty, emptyLabel, chipsById: new Map(), rows: new Map() };
+}
+
+function drawBanner(state) {
+  const count = state.unsaved.length;
+  ui.banner.hidden = state.online && !count;
+  ui.banner.firstChild.replaceChildren(...[
+    !state.online && h('span.shop-banner-flag', icon('offline', 18), 'Offline'),
+    count > 0 && h('span', `${count} not saved`),
+  ].filter(Boolean));
+  ui.banner.lastChild.hidden = !count;
 }
 
 function render() {
   if (!page) return;
-  const focus = document.activeElement?.dataset?.id;
   const state = store.getState();
-  const body = page.body;
+  const { shop, lists, today } = state.snapshot;
+  const from = [state.ready.shop, shop, lists, today, state.online, state.unsaved];
+  if (from.every((v, i) => v === drawn[i])) return;
+  drawn = from;
   if (!state.ready.shop) {
-    body.replaceChildren(skeleton());
+    ui = null;
+    page.body.replaceChildren(skeleton());
     return;
   }
+  if (!ui) {
+    ui = buildFrame();
+    page.body.replaceChildren(...ui.nodes);
+  }
+  drawBanner(state);
+
   const ids = selection();
-  const all = ids.length === state.lists.length;
-  const items = state.shop.filter((s) => ids.includes(s.list)).sort((a, b) => a.done - b.done); // stable: ticked sink below pending
+  const all = ids.length === lists.length;
   const { done, total } = store.shopProgress(ids);
-  const lists = state.lists;
+  ui.done.textContent = done;
+  ui.of.textContent = `of ${total}`;
+  ui.said.textContent = `${done} of ${total} ticked`;
+  ui.progress.set(done, total);
+  ui.all.setAttribute('aria-pressed', all);
+  ui.allMark.replaceChildren(...(all ? [icon('check', 14)] : []));
 
-  body.replaceChildren(...[
-    banner(),
-    h('div.shop-summary', figureOf(done, total), bar(done, total)),
-    h('div.shop-pick',
-      h('div.shop-pick-head',
-        h('span.label', 'Lists'),
-        h('button.shop-all', { type: 'button', 'aria-pressed': String(all), onclick: chooseAll }, all && icon('check', 14), 'All')),
-      h('div.shop-chips', lists.map((l) => listChip(l, ids.includes(l.id))))),
-    items.length
-      ? h('ul.shop-list', items.map((item) => itemRow(item, lists, ids.length > 1)))
-      : empty(state.shop.length ? 'Nothing on this list' : 'Nothing to buy'),
-  ].filter(Boolean));
+  for (const list of lists) if (!ui.chipsById.has(list.id)) ui.chipsById.set(list.id, buildChip(list));
+  arrange(ui.chips, lists.map((l) => {
+    const chip = ui.chipsById.get(l.id);
+    chip.update(ids.includes(l.id));
+    return chip.el;
+  }));
 
-  justTicked = null;
-  if (focus) body.querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true });
+  // A week or more ahead the weekday alone would name two days.
+  const dayLabel = (date) => {
+    const { short } = store.dayOf(date);
+    return Date.parse(date) - Date.parse(today) >= 7 * 864e5 ? `${short} ${Number(date.slice(8))}` : short;
+  };
+  const shown = shop.filter((r) => ids.includes(r.list)).sort((a, b) => a.ticked - b.ticked); // stable: ticked sink below pending
+  const byId = Object.fromEntries(lists.map((l) => [l.id, l]));
+  const nodes = shown.map((row) => {
+    if (!ui.rows.has(row.row)) ui.rows.set(row.row, buildRow(row.row));
+    const view = ui.rows.get(row.row);
+    view.update(row, ids.length > 1 && `${SHORT[row.list]} · ${byId[row.list].day}`, dayLabel);
+    return view.el;
+  });
+  arrange(ui.list, nodes);
+  ui.list.hidden = !shown.length;
+  ui.empty.hidden = !!shown.length;
+  ui.emptyLabel.textContent = shop.length ? 'Nothing on this list' : 'Nothing to buy';
+  const kept = new Set(shop.map((r) => r.row));
+  for (const key of ui.rows.keys()) if (!kept.has(key)) ui.rows.delete(key);
+}
+
+// For what the person changed about the view itself.
+function redraw() {
+  drawn = [];
+  render();
 }
 
 export function openShop() {
   if (page) return page;
+  ui = null;
   page = push({
     title: 'Shopping', route: 'shop',
-    onClose: () => { stopListening?.(); stopListening = null; page = null; },
+    onClose: () => { stopListening?.(); stopListening = null; page = null; ui = null; },
   });
   stopListening = store.subscribe(render);
-  render();
+  redraw();
   return page;
 }
 
 export function mount() {
   register('shop', openShop);
+  register('shop-add', () => { openShop(); openAddSheet(); });
+  // Told after the general "was not saved", so this takes its place.
+  store.onNotice(({ code }) => { if (code === 'too-late') toast('Too late to untick'); });
 }

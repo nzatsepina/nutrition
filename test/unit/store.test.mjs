@@ -964,3 +964,17 @@ test('a retry counts what it gave up and what was refused apart from what it sav
   assert.deepEqual(await done, { ok: false, saved: 1, refused: 2, pending: 0 });
   assert.deepEqual(notices.map((n) => n.code), ['given-up', 'invalid']);
 });
+
+test('news of a send that failed or a lost connection waits for a press to end', async () => {
+  const { store, source, emitted } = await open();
+  store.toggleTick('r-beef');
+  emitted.count = 0;
+  press('pointerdown');
+  source.sends[0].reject(unreachable());
+  source.online(false);
+  await settle();
+  assert.equal(emitted.count, 0, 'a line that appears now would move what is under the finger');
+  assert.equal(store.isUnsaved('tick:r-beef'), true);
+  press('pointercancel');
+  assert.equal(emitted.count, 1);
+});

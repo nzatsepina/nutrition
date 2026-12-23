@@ -85,6 +85,7 @@ const renamed = new Map(); // the made-up key of an added row → the key the se
 const pastEpochs = new Set();
 let holds = 0;
 let holdTimer = 0;
+let owed = false; // a redraw waiting for the hold to end
 let listening = false;
 let leaving = false; // another person signed in and a reload is on its way: this page acts for nobody
 
@@ -154,6 +155,7 @@ export function start(from) {
   holds = 0;
   clearTimeout(holdTimer);
   holdTimer = 0;
+  owed = false;
   leaving = false;
   const { route, flag } = parseHash(globalThis.location?.hash);
   Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [], undo: null });
@@ -175,7 +177,7 @@ function connection(online) {
   // A server that is down says so at every attempt to reopen the stream.
   if (state.online === online) return;
   state.online = online;
-  emit();
+  emitWhenStill();
   if (online) {
     refresh();
     sendAgain.reset();
@@ -253,7 +255,17 @@ function receive(snapshot, byOthers) {
     incomingByOthers = byOthers;
   }
   if (!holds || other) flush();
-  else if (!holdTimer) holdTimer = setTimeout(() => { holds = 0; flush(); }, HOLD_MS);
+  else flushLater();
+}
+
+const flushLater = () => { holdTimer ||= setTimeout(() => { holds = 0; flush(); }, HOLD_MS); };
+
+// For news that draws or takes away a line above the lists: drawn during a press, it would move the
+// button from under the finger, and the press would be lost.
+function emitWhenStill() {
+  if (!holds) return emit();
+  owed = true;
+  flushLater();
 }
 
 // A confirmed command leaves the queue only together with a snapshot that holds its change.
@@ -278,7 +290,10 @@ function flush() {
   // The screens hold drafts and notices of their own, which only a fresh page is sure to lose. It
   // is asked for without drawing first: a screen that threw would stop it for good.
   if (leaving) return globalThis.location.reload();
-  if (changed || changedPerson) emit();
+  if (changed || changedPerson || owed) {
+    owed = false;
+    emit();
+  }
   if (adopted && !state.expired) pump();
 }
 
@@ -682,7 +697,7 @@ function pump() {
           if (mine !== turn) return;
         } else if (err.kind === 'refused') {
           giveUp(command, err.code);
-          if (recompute()) emit();
+          if (recompute()) emitWhenStill();
           if (err.snapshot) receive(err.snapshot, false); else refresh();
           continue;
         }
@@ -694,7 +709,7 @@ function pump() {
             gaveUpOnErrors = true;
             giveUp(command, GIVEN_UP);
             sendAgain.reset();
-            if (recompute()) emit();
+            if (recompute()) emitWhenStill();
             continue;
           }
         }
@@ -705,7 +720,7 @@ function pump() {
           c.failed = true;
           c.tell(false);
         }
-        if (recompute()) emit();
+        if (recompute()) emitWhenStill();
         break;
       }
     }
@@ -721,7 +736,7 @@ export function retry() {
   const waiting = queue.filter((c) => c.failed && !c.done);
   const reachable = state.online && !!owner;
   if (reachable) for (const c of waiting) c.failed = false;
-  if (recompute()) emit();
+  if (recompute()) emitWhenStill();
   const done = pump().then(() => {
     const saved = waiting.filter((c) => c.done).length;
     const refused = waiting.filter((c) => c.refused).length;

@@ -40,8 +40,9 @@
 .k-banner .btn { background: var(--sheet); color: var(--ink); }
 
 .k-group + .k-group { margin-top: var(--s6); }
-.k-group-name { display: inline-flex; align-items: center; gap: var(--s2); }
-.k-group-name .icon { color: var(--accent); }
+/* The words give the line its baseline, so the count beside them sits level. */
+.k-group-name { display: inline-flex; align-items: baseline; gap: var(--s2); }
+.k-group-name .icon { align-self: center; color: var(--accent); }
 
 .k-row {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); row-gap: var(--s2);

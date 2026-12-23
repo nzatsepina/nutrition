@@ -40,6 +40,7 @@
 .ac-link .icon { position: absolute; right: 0; top: 50%; translate: 0 -50%; color: var(--ink-3); }
 .ac-search { position: relative; margin-bottom: var(--s2); }
 .ac-search .input { padding-right: 52px; border-color: var(--line); background: transparent; }
+.ac-search .input::-webkit-search-cancel-button { filter: grayscale(1); }
 .ac-search .icon { position: absolute; right: var(--s5); top: 50%; translate: 0 -50%; color: var(--ink-2); pointer-events: none; }
 .ac-radio { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); color: var(--on-accent); }
 .ac-radio.on { background: var(--accent); border-color: var(--accent); }

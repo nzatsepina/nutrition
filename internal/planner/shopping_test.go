@@ -688,7 +688,7 @@ func TestShoppingSequences(t *testing.T) {
 				h.meal(1, "Stew")
 				h.meal(2, "Cake")
 			},
-			[]step{{do: "look", list: "- Curd 3 pack delivery; - Curd 2 tubs delivery"}},
+			[]step{{do: "look", list: "- Curd 3 packs delivery; - Curd 2 tubs delivery"}},
 		},
 		"the same ingredient across meals adds up, next week included": {
 			func(h *home) {
@@ -781,7 +781,7 @@ func TestShoppingSequences(t *testing.T) {
 					h.meal(day, "Soup")
 				}
 			},
-			[]step{{do: "look", list: "- Clove 3 clove delivery; - Onion 8 delivery"}},
+			[]step{{do: "look", list: "- Clove 3 cloves delivery; - Onion 8 delivery"}},
 		},
 		"what is eaten day by day takes no more than the list asked for": {
 			func(h *home) {

@@ -294,7 +294,11 @@ func holds(k planner.KitchenItem) string {
 	if k.Level != nil {
 		return "kept by level, at " + *k.Level
 	}
-	return "counted, " + strconv.FormatFloat(*k.Amount, 'f', -1, 64) + " " + cmp.Or(k.Unit, "pieces")
+	unit := cmp.Or(k.Unit, "pieces")
+	if *k.Amount > 1 {
+		unit = amount.Plural(unit)
+	}
+	return "counted, " + strconv.FormatFloat(*k.Amount, 'f', -1, 64) + " " + unit
 }
 
 // besides says which other items the kitchen has of a new one's name, and nothing where it has none.

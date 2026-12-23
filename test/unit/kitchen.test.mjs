@@ -553,3 +553,10 @@ test('a kitchen whose first load failed says so and fills in once a retry works'
   assert.doesNotMatch(page.textContent, /did not load/);
   assert.equal($$('.k-row', page).length, source.next.kitchen.length);
 });
+
+test('a counted item says its unit in the plural above one', async () => {
+  const { source, page } = await open((s) => { Object.assign(s.kitchen[1], { amount: 2, unit: 'bunch' }); });
+  assert.match(row(page, 'k-beet').textContent, /2bunches/);
+  await arrive(source, (s) => { Object.assign(s.kitchen[1], { amount: 1, unit: 'bunches' }); });
+  assert.match(row(page, 'k-beet').textContent, /1bunch(?!es)/);
+});

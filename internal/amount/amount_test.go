@@ -122,6 +122,8 @@ func TestComparable(t *testing.T) {
 		{"1 clove", "2 Cloves", true},
 		{"1 bunch", "2 bunches", true},
 		{"1 loaf", "2 loaves", true},
+		{"1 dash", "2 dashes", true},
+		{"1 loaf", "2 loaves", true},
 		{"1 glass", "2 glasses", true},
 		{"1 clove, crushed", "2 cloves, crushed", true},
 		{"1 g", "1 ml", false},
@@ -157,6 +159,14 @@ func TestString(t *testing.T) {
 		{"1 glass", "1 glass"},
 		{"0.5 cans", "0.5 cans"},
 		{"2 large", "2"},
+		{"2 bunch", "2 bunches"},
+		{"2 cup", "2 cups"},
+		{"1.5 cup", "1.5 cups"},
+		{"2 Loaf", "2 Loaves"},
+		{"3 small clove, crushed", "3 small cloves, crushed"},
+		{"2 cups chopped", "2 cups chopped"},
+		{"0.5 cup", "0.5 cup"},
+		{"2 tsp", "2 tsp"},
 	} {
 		if got := read(t, c.text).String(); got != c.want {
 			t.Errorf("%q shows as %q; want %q", c.text, got, c.want)

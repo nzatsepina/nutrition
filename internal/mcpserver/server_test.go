@@ -1235,3 +1235,11 @@ func TestClaudeIsToldHowTheListAddsUp(t *testing.T) {
 		t.Error("the instructions do not say how the list adds up")
 	}
 }
+
+func TestWhatTheKitchenHoldsSaysItsUnitInThePluralAboveOne(t *testing.T) {
+	t.Parallel()
+	two := 2.0
+	if got := holds(planner.KitchenItem{Amount: &two, Unit: "bunch"}); got != "counted, 2 bunches" {
+		t.Errorf("holds %q", got)
+	}
+}

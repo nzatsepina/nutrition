@@ -244,10 +244,50 @@ func (q Quantity) String() string {
 		return decimal(q.Milli, 1000)
 	}
 	number := decimal(q.Milli, 1000)
-	if number == "1" {
+	switch {
+	case number == "1":
 		return number + " " + one(q.Unit)
+	case q.Milli > 1000:
+		return number + " " + Plural(q.Unit)
 	}
 	return number + " " + q.Unit
+}
+
+// counted holds the words of a unit that take a plural, unlike "tsp" or whatever else was typed.
+var counted = map[string]bool{
+	"bag": true, "ball": true, "bar": true, "block": true, "bottle": true, "box": true, "bunch": true, "can": true,
+	"carton": true, "clove": true, "cup": true, "dash": true, "fillet": true, "glass": true, "handful": true, "head": true,
+	"jar": true, "knob": true, "leaf": true, "loaf": true, "pack": true, "packet": true, "piece": true, "pinch": true,
+	"portion": true, "punnet": true, "rasher": true, "rib": true, "sachet": true, "scoop": true, "serving": true,
+	"sheet": true, "slice": true, "sprig": true, "stalk": true, "stick": true, "strip": true, "tin": true, "tub": true,
+	"wedge": true,
+}
+
+// Plural writes a unit for more than one of it: its first word that is counted takes the plural.
+func Plural(unit string) string {
+	head := unit
+	if end := strings.IndexAny(unit, ",("); end >= 0 {
+		head = unit[:end]
+	}
+	for _, at := range wordPattern.FindAllStringIndex(head, -1) {
+		word := strings.ToLower(unit[at[0]:at[1]])
+		if !counted[word] {
+			// One that is plural already leaves nothing to do.
+			if counted[Singular(word)] {
+				break
+			}
+			continue
+		}
+		end, ending := at[1], "s"
+		switch {
+		case word == "leaf" || word == "loaf":
+			end, ending = end-1, "ves"
+		case strings.HasSuffix(word, "ch") || strings.HasSuffix(word, "sh") || strings.HasSuffix(word, "ss") || strings.HasSuffix(word, "x"):
+			ending = "es"
+		}
+		return unit[:end] + ending + unit[at[1]:]
+	}
+	return unit
 }
 
 // one writes a unit for a single one of it: the first word that is a plural loses its ending.

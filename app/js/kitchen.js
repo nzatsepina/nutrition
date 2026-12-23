@@ -20,9 +20,28 @@ const standingLabel = (id) => ({ enough: 'Enough', 'buy-more': 'Buy more', 'migh
 function singular(unit) {
   if (unit === 'loaves') return 'loaf';
   if (/(x|ch|sh|ss)es$/.test(unit)) return unit.slice(0, -2);
+  if (unit === 'leaves') return 'leaf';
   return unit.replace(/s$/, '');
 }
-const unitFor = (amount, unit) => (amount === 1 ? singular(unit) : unit);
+// The words of a unit that take a plural, the same as the server's.
+const COUNTED = new Set(('bag ball bar block bottle box bunch can carton clove cup dash fillet glass handful head jar knob leaf loaf '
+  + 'pack packet piece pinch portion punnet rasher rib sachet scoop serving sheet slice sprig stalk stick strip tin tub wedge').split(' '));
+function plural(unit) {
+  const head = unit.split(/[,(]/)[0];
+  for (const { 0: word, index } of head.matchAll(/[\p{L}\p{M}]+/gu)) {
+    const one = word.toLowerCase();
+    if (!COUNTED.has(one)) {
+      // One that is plural already leaves nothing to do.
+      if (COUNTED.has(singular(one))) break;
+      continue;
+    }
+    const rest = unit.slice(index + word.length);
+    if (one === 'leaf' || one === 'loaf') return `${unit.slice(0, index)}${word.slice(0, -1)}ves${rest}`;
+    return `${unit.slice(0, index)}${word}${/(ch|sh|ss|x)$/.test(one) ? 'es' : 's'}${rest}`;
+  }
+  return unit;
+}
+const unitFor = (amount, unit) => (amount === 1 ? singular(unit) : amount > 1 ? plural(unit) : unit);
 // Without the rounding, a step from 2.3 would arrive at 1.2999999999999998.
 const stepped = (amount, by) => Math.max(0, Math.round((amount + by) * 1e6) / 1e6);
 const find = (id) => store.getState().snapshot.kitchen.find((it) => it.id === id);

@@ -150,6 +150,7 @@ func TestTheEstimatedMarkFollowsWhatIsLeftFromClaude(t *testing.T) {
 		// Taking a figure out gives none.
 		{"claude.dish.update", "typed", `"fat":null`, false},
 		{"dish.update", "typed", `"vitamins":{"iron":1}`, false},
+		{"dish.update", "typed", `"kcal":310`, false},
 	} {
 		f.mustDo(t, alex, step.typ, `{"id":"`+step.id+`",`+step.args+`}`)
 		if got := f.dishSeen(t, step.id).Estimated; got != step.estimated {

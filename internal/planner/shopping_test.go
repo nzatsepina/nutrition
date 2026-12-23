@@ -414,6 +414,47 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "meal 4 Bread", list: "- Flour 600 g delivery", kitchen: "Flour fridge 0 g; Flour pantry plenty"},
 			},
 		},
+		"a day eats its needs once from two items by level of one name": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Wheat pantry level little", list: "- Flour 500 g delivery", kitchen: "Wheat pantry little"},
+				{do: "set Wheat name Flour", list: "- Flour 500 g delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "drop Flour", list: "- Flour 500 g delivery"},
+				{do: "create Flour pantry level little", list: "- Flour 500 g delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry plenty"},
+				{do: "restore Wheat", list: "x Flour 1 kg delivery", kitchen: "Flour pantry plenty; Flour pantry plenty"},
+				{do: "wait 2", kitchen: "Flour pantry plenty; Flour pantry plenty"},
+				{do: "meal 4 Stew", kitchen: "Flour pantry plenty; Flour pantry plenty"},
+				{do: "meal 5 Stew", list: "- Flour 500 g delivery", kitchen: "Flour pantry plenty; Flour pantry plenty"},
+			},
+		},
+		"undoing a tick on an item by level after some was eaten asks for no more than is needed": {
+			func(h *home) {
+				h.dish("Soup", 0, "Flour:100 g")
+				h.dish("Stew", 0, "Flour:300 g")
+				h.meal(0, "Soup")
+			},
+			[]step{
+				{do: "create Flour pantry level little", list: "- Flour 100 g delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 100 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "wait 1", kitchen: "Flour pantry plenty"},
+				{do: "meal 2 Stew", list: "- Flour 300 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "meal 4 Stew", list: "- Flour 600 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "tick Flour", list: "x Flour 600 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "wait 2", list: "x Flour 600 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "untick Flour", list: "- Flour 300 g delivery", kitchen: "Flour pantry plenty"},
+			},
+		},
+		"what was bought of an addition alone is off the list the next day, whatever else the row is for": {
+			func(h *home) { h.dish("Stew", 0, "Flour:200 g"); h.meal(3, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 500 g", kitchen: "Flour pantry 500 g"},
+				{do: "add Flour delivery 100 g", list: "-+ Flour 100 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "tick Flour", list: "x+ Flour 100 g delivery", kitchen: "Flour pantry 600 g"},
+				{do: "wait 1", kitchen: "Flour pantry 600 g"},
+			},
+		},
 		"a second phone buys nothing more, and a stale amount buys only what was seen": {
 			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
 			[]step{
@@ -1100,6 +1141,29 @@ func TestShoppingSequences(t *testing.T) {
 			sc.setup(h)
 			h.steps(sc.steps...)
 		})
+	}
+}
+
+func TestAnAdditionIsReplacedUnseenOnlyWhenNoneOfItIsLeftToBuy(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		amount string
+		bought bool
+		want   Code
+	}{
+		"to buy, with a number":    {"100 g", false, Changed},
+		"to buy, without a number": {"two jars", false, Changed},
+		"bought":                   {"100 g", true, ""},
+	} {
+		h := newHome(t)
+		h.steps(step{do: "add Tea delivery " + c.amount, list: "-+ Tea " + c.amount + " delivery"})
+		if c.bought {
+			h.steps(step{do: "tick Tea", list: "x+ Tea 100 g delivery", kitchen: "Tea pantry 100 g"})
+		}
+		next := map[string]string{"100 g": "300 g", "two jars": "a bunch"}[c.amount]
+		if err := h.command("shop.add", map[string]any{"name": "Tea", "amount": next, "was": ""}); code(err) != c.want || err != nil && c.want == "" {
+			t.Errorf("%s: %v, want refusal %q", name, err, c.want)
+		}
 	}
 }
 

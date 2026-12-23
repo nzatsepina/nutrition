@@ -168,6 +168,7 @@ func TestKitchenTypedAmountGoesWithTheUnitItWasShownIn(t *testing.T) {
 	for args, want := range map[string]Code{
 		`{"id":"item-Oats","amount":3,"was":2}`:                                                 Invalid,
 		`{"id":"item-Oats","amount":3,"was":2,"wasUnit":"kg"}`:                                  Changed,
+		`{"id":"item-Oats","amount":3,"was":2,"wasUnit":""}`:                                    Changed,
 		`{"id":"item-Oats","kind":"count","amount":3,"unit":"kg"}`:                              Changed, // seen by level
 		`{"id":"item-Oats","kind":"count","amount":3,"unit":"packs","was":1,"wasUnit":"packs"}`: Changed,
 	} {

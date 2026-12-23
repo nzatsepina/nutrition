@@ -113,32 +113,6 @@ func TestComparable(t *testing.T) {
 	}
 }
 
-func TestAddAndSub(t *testing.T) {
-	left := read(t, "0.9 kg")
-	for range 3 {
-		left, _ = Sub(left, read(t, "0.3 kg"))
-	}
-	if left.Milli != 0 {
-		t.Errorf("0.9 less 0.3 three times = %d; want 0", left.Milli)
-	}
-	if got, ok := Add(read(t, "1 kg"), read(t, "200 g")); !ok || got != (Quantity{1_200_000, Mass, "kg"}) {
-		t.Errorf("1 kg + 200 g = %+v, %v", got, ok)
-	}
-	if got, ok := Sub(read(t, "1 g"), read(t, "2 g")); !ok || got.Milli != 0 {
-		t.Errorf("1 g less 2 g = %+v, %v; want nothing left", got, ok)
-	}
-	if _, ok := Add(read(t, "1 g"), read(t, "1 ml")); ok {
-		t.Error("added grams to millilitres")
-	}
-	if _, ok := Sub(read(t, "1 g"), read(t, "1 ml")); ok {
-		t.Error("took millilitres from grams")
-	}
-	most := read(t, "1000000 kg")
-	if got, _ := Add(most, most); got.Milli != most.Milli {
-		t.Errorf("adding past the limit = %d; want %d", got.Milli, most.Milli)
-	}
-}
-
 func TestString(t *testing.T) {
 	for _, c := range []struct{ text, want string }{
 		{"1500 g", "1.5 kg"},

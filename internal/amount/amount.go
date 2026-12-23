@@ -1,4 +1,4 @@
-// Package amount reads, compares, adds, scales and shows ingredient amounts typed as free text.
+// Package amount reads, compares and shows ingredient amounts typed as free text.
 package amount
 
 import (
@@ -186,7 +186,7 @@ func mulDivUp(a, b, c uint64) int64 {
 	return int64(quo)
 }
 
-// Comparable reports whether two quantities can be added and subtracted.
+// Comparable reports whether two quantities can be added together.
 func Comparable(a, b Quantity) bool {
 	return a.Family == b.Family && (a.Family != Other || Singular(a.Unit) == Singular(b.Unit))
 }
@@ -205,24 +205,6 @@ func Singular(unit string) string {
 		}
 	}
 	return u
-}
-
-// Add returns a+b in a's unit, held at the largest amount there is, and false if they do not compare.
-func Add(a, b Quantity) (Quantity, bool) {
-	if !Comparable(a, b) {
-		return a, false
-	}
-	a.Milli = min(a.Milli+b.Milli, most)
-	return a, true
-}
-
-// Sub returns a-b in a's unit, never below zero, and false if they do not compare.
-func Sub(a, b Quantity) (Quantity, bool) {
-	if !Comparable(a, b) {
-		return a, false
-	}
-	a.Milli = max(a.Milli-b.Milli, 0)
-	return a, true
 }
 
 // String shows the quantity to a person, rounded up to two decimals.

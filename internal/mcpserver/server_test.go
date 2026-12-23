@@ -406,7 +406,7 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 	if item.Note == "" {
 		t.Errorf("a change to what is already so does not say so: %+v", item)
 	}
-	c.refused("change_kitchen_item", args{"id": flour, "level": "little"}, "changed")
+	c.refused("change_kitchen_item", args{"id": flour, "level": "little"}, "invalid")
 	c.ok("remove_kitchen_item", args{"id": flour}, &item)
 	if item.Before == nil || item.After != nil {
 		t.Errorf("remove_kitchen_item: %+v", item)
@@ -426,10 +426,15 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 func TestEditingADishKeepsWhatIsLeftOutAndClearsWhatIsNull(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.dish("stew", `"name":"Stew","kcal":400,"protein":30,"oneLine":"Slow"`)
+	h.dish("stew", `"name":"Stew","kcal":400,"protein":30,"oneLine":"Slow","vitamins":{"iron":2}`)
 	var dish change[*planner.Dish]
-	h.claude(alex).ok("edit_dish", args{"id": "stew", "protein": nil}, &dish)
+	c := h.claude(alex)
+	c.ok("edit_dish", args{"id": "stew", "protein": nil}, &dish)
 	if dish.After.Protein != nil || dish.After.Kcal == nil || *dish.After.Kcal != 400 || dish.After.OneLine != "Slow" {
+		t.Errorf("after: %+v", dish.After)
+	}
+	c.ok("edit_dish", args{"id": "stew", "oneLine": nil, "vitamins": nil}, &dish)
+	if dish.After.OneLine != "" || len(dish.After.Vitamins) != 0 {
 		t.Errorf("after: %+v", dish.After)
 	}
 }
@@ -756,4 +761,175 @@ func TestAListOfCallsInOneRequestIsRefused(t *testing.T) {
 	if res.StatusCode != http.StatusBadRequest || strings.Contains(string(body), "read_week") {
 		t.Errorf("%d %s", res.StatusCode, body)
 	}
+}
+
+func (h *home) kitchen(c claude) map[string]planner.KitchenItem {
+	h.t.Helper()
+	var kitchen struct{ Items []planner.KitchenItem }
+	c.ok("get_kitchen", nil, &kitchen)
+	byName := map[string]planner.KitchenItem{}
+	for _, item := range kitchen.Items {
+		byName[item.Name] = item
+	}
+	return byName
+}
+
+func TestAKitchenAmountIsNotTypedOverUnseen(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.page(alex, "kitchen.create", `{"id":"flour","name":"Flour","place":"pantry","kind":"count","amount":2,"unit":"kg"}`)
+	c := h.claude(alex)
+	r := c.refused("change_kitchen_item", args{"id": "flour", "amount": 3, "wasUnit": "kg"}, "invalid")
+	if !strings.Contains(r.Error.Message, "was") || *h.kitchen(c)["Flour"].Amount != 2 {
+		t.Errorf("%+v, %v", r, *h.kitchen(c)["Flour"].Amount)
+	}
+}
+
+func TestAKitchenItemTakesOnlyWhatItsKindHolds(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.page(alex, "kitchen.create", `{"id":"flour","name":"Flour","place":"pantry","kind":"count","amount":2,"unit":"kg"}`)
+	h.page(alex, "kitchen.create", `{"id":"oil","name":"Oil","place":"pantry","kind":"level","level":"some"}`)
+	c := h.claude(alex)
+	for _, a := range []args{
+		{"name": "Salt", "place": "pantry", "kind": "level", "amount": 2},
+		{"name": "Salt", "place": "pantry", "kind": "level", "unit": "kg"},
+		{"name": "Salt", "place": "pantry", "kind": "count", "amount": 2, "level": "little"},
+	} {
+		c.refused("add_kitchen_item", a, "invalid")
+	}
+	for _, a := range []args{
+		{"id": "oil", "amount": 2, "useSoon": true},
+		{"id": "oil", "kind": "level", "amount": 2, "useSoon": true},
+		{"id": "flour", "level": "little"},
+		{"id": "flour", "kind": "count", "level": "little", "useSoon": true},
+		{"id": "flour", "kind": "level", "amount": 2},
+	} {
+		c.refused("change_kitchen_item", a, "invalid")
+	}
+	items := h.kitchen(c)
+	if len(items) != 2 || items["Oil"].UseSoon || items["Flour"].UseSoon || items["Flour"].Kind != "count" {
+		t.Errorf("%+v", items)
+	}
+	c.ok("change_kitchen_item", args{"id": "flour", "kind": "level", "level": "little"}, nil)
+	c.ok("change_kitchen_item", args{"id": "oil", "kind": "count", "amount": 2, "unit": "l"}, nil)
+}
+
+func TestNewIngredientsAndStepsDoNotUndoSomeoneElsesChange(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("stew", `"name":"Stew","ingredients":[{"name":"Leek","amount":"2"}],"steps":["Boil"]`)
+	c := h.claude(alex)
+	read := []args{{"name": "Leek", "amount": "2"}}
+	h.page(sam, "dish.update", `{"id":"stew","ingredients":[{"name":"Leek","amount":"3"}]}`)
+
+	for _, a := range []args{
+		{"id": "stew", "ingredients": []args{{"name": "Kale"}}},
+		{"id": "stew", "steps": []string{"Fry"}, "was": args{"ingredients": read}},
+		{"id": "stew", "ingredients": nil},
+	} {
+		if r := c.refused("edit_dish", a, "invalid"); !strings.Contains(r.Error.Message, "get_dish") {
+			t.Errorf("%+v", r)
+		}
+	}
+	c.refused("edit_dish", args{"id": "stew", "name": "Soup", "ingredients": []args{{"name": "Kale"}}, "was": args{"ingredients": read}}, "changed")
+
+	var dish planner.Dish
+	c.ok("get_dish", args{"id": "stew"}, &dish)
+	if dish.Name != "Stew" || len(dish.Ingredients) != 1 || dish.Ingredients[0].Amount != "3" || dish.Steps[0] != "Boil" {
+		t.Fatalf("something was written: %+v", dish)
+	}
+	var edited change[*planner.Dish]
+	c.ok("edit_dish", args{"id": "stew", "ingredients": []args{{"name": "Kale"}}, "steps": []string{"Fry"},
+		"was": args{"ingredients": dish.Ingredients, "steps": dish.Steps}}, &edited)
+	if edited.After.Ingredients[0].Name != "Kale" || edited.After.Steps[0] != "Fry" {
+		t.Errorf("%+v", edited.After)
+	}
+}
+
+func TestAShoppingItemThatWasNotAddedIsNotReportedAsAdded(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	c := h.claude(alex)
+	var row change[*planner.ShopRow]
+	c.ok("add_shopping_item", args{"name": "Rice", "amount": "150 g", "list": "market"}, &row)
+	for _, a := range []args{{"name": "rice", "list": "topup"}, {"name": "Rice", "amount": "a bag"}} {
+		r := c.refused("add_shopping_item", a, "exists")
+		for _, want := range []string{"150 g", "market", row.After.Row, "move_shopping_item"} {
+			if !strings.Contains(r.Error.Message, want) {
+				t.Errorf("%v: %q lacks %q", a, r.Error.Message, want)
+			}
+		}
+	}
+	// What is there already, asked for again, is no refusal.
+	c.ok("add_shopping_item", args{"name": "Rice", "amount": "150 g"}, &row)
+	c.ok("add_shopping_item", args{"name": "Soap"}, &row)
+	c.ok("add_shopping_item", args{"name": "Soap"}, &row)
+}
+
+func TestATickForMoreThanTheRowAsksSaysWhatWasTicked(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	c := h.claude(alex)
+	var row change[*planner.ShopRow]
+	c.ok("add_shopping_item", args{"name": "Rice", "amount": "150 g"}, &row)
+	c.ok("tick_shopping_item", args{"row": row.After.Row, "amount": "2 kg"}, &row)
+	if !strings.Contains(row.Note, "150 g") {
+		t.Errorf("note: %q", row.Note)
+	}
+	c.ok("add_shopping_item", args{"name": "Oats", "amount": "150 g"}, &row)
+	c.ok("tick_shopping_item", args{"row": row.After.Row, "amount": "0.15 kg"}, &row)
+	if row.Note != "" {
+		t.Errorf("note: %q", row.Note)
+	}
+}
+
+func TestAVitaminTheScreensDoNotCountIsRefused(t *testing.T) {
+	t.Parallel()
+	source, err := fs.ReadFile(app.Files, "js/data.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]float64{}
+	for _, n := range regexp.MustCompile(`\['(\w+)', '[^']+', '(?:mg|µg)', [\d.]+\]`).FindAllStringSubmatch(string(source), -1) {
+		all[n[1]] = 1
+	}
+	c := newHome(t).claude(alex)
+	var dish change[*planner.Dish]
+	c.ok("add_dish", args{"name": "Everything", "vitamins": all}, &dish)
+	for tool, a := range map[string]args{
+		"add_dish":  {"name": "Liver", "vitamins": args{"b12": 1}},
+		"edit_dish": {"id": dish.After.ID, "vitamins": args{"iron": 1, "b12": 1}},
+	} {
+		r := c.refused(tool, a, "invalid")
+		if !strings.Contains(r.Error.Message, "b12") || !strings.Contains(r.Error.Message, "vitaminB12") {
+			t.Errorf("%s: %q", tool, r.Error.Message)
+		}
+	}
+}
+
+func TestOnlyASavedDishIsPlannedOrEdited(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	_, soup, salad := h.threeDishes()
+	porridge := "porridge"
+	h.page(alex, "meal.put", `{"date":"2030-03-14","slot":"main","dish":"soup","was":null}`)
+	// One removed while a meal holds it, one that no meal holds.
+	h.page(alex, "dish.remove", `{"id":"soup"}`)
+	h.page(alex, "dish.remove", `{"id":"porridge"}`)
+	c := h.claude(alex)
+
+	c.refused("replace_meal", args{"date": "2030-03-14", "slot": "main", "dish": "", "replaces": soup}, "invalid")
+	c.refused("put_meal", args{"date": "2030-03-15", "slot": "main", "dish": ""}, "invalid")
+	for _, dish := range []string{soup, porridge} {
+		c.refused("put_meal", args{"date": "2030-03-15", "slot": "main", "dish": dish}, "not-found")
+		c.refused("edit_dish", args{"id": dish, "name": "Back"}, "not-found")
+	}
+	c.refused("replace_meal", args{"date": "2030-03-14", "slot": "main", "dish": porridge, "replaces": soup}, "not-found")
+	var day dayAnswer
+	c.ok("read_day", args{"date": "2030-03-14"}, &day)
+	if day.dish("main") != soup {
+		t.Errorf("Thursday: %+v", day)
+	}
+	c.ok("replace_meal", args{"date": "2030-03-14", "slot": "main", "dish": salad, "replaces": soup}, nil)
 }

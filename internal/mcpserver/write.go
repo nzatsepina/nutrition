@@ -2,9 +2,15 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
+	"github.com/nzatsepina/nutrition/internal/amount"
 	"github.com/nzatsepina/nutrition/internal/planner"
 )
 
@@ -58,18 +64,18 @@ func onRow[In any](h *household, kind, invalid string) func(context.Context, In,
 }
 
 type dishFields struct {
-	OneLine     string             `json:"oneLine,omitempty" jsonschema:"a short line about the dish, at most 200 characters"`
-	Serves      *int               `json:"serves,omitempty" jsonschema:"how many portions the ingredients make, 1 to 100"`
-	CookMin     *int               `json:"cookMin,omitempty" jsonschema:"minutes to cook"`
-	Kcal        *float64           `json:"kcal,omitempty" jsonschema:"energy of one portion in kcal"`
-	Protein     *float64           `json:"protein,omitempty" jsonschema:"protein in one portion, g"`
-	Fibre       *float64           `json:"fibre,omitempty" jsonschema:"fibre in one portion, g"`
-	Fat         *float64           `json:"fat,omitempty" jsonschema:"fat in one portion, g"`
-	Carb        *float64           `json:"carb,omitempty" jsonschema:"carbohydrate in one portion, g"`
-	Vitamins    map[string]float64 `json:"vitamins,omitempty" jsonschema:"vitamins and minerals in one portion, as numbers under these keys, each in the unit named: vitaminA (µg), vitaminC (mg), vitaminD (µg), vitaminE (mg), vitaminK (µg), vitaminB1 (mg), vitaminB2 (mg), vitaminB3 (mg), vitaminB6 (mg), folate (µg), vitaminB12 (µg), calcium (mg), iron (mg), magnesium (mg), potassium (mg), zinc (mg), selenium (µg), iodine (µg), sodium (mg), biotin (µg), pantothenicAcid (mg), phosphorus (mg), copper (mg), manganese (mg), chromium (µg), molybdenum (µg), omega3 (mg), the last being EPA and DHA"`
-	Ingredients []ingredient       `json:"ingredients,omitempty" jsonschema:"all of the ingredients, in order"`
-	Steps       []string           `json:"steps,omitempty" jsonschema:"how to cook it, one step each"`
-	Suits       []string           `json:"suits,omitempty" jsonschema:"the meals it suits: breakfast, main, other"`
+	OneLine     *string             `json:"oneLine,omitempty" jsonschema:"a short line about the dish, at most 200 characters"`
+	Serves      *int                `json:"serves,omitempty" jsonschema:"how many portions the ingredients make, 1 to 100"`
+	CookMin     *int                `json:"cookMin,omitempty" jsonschema:"minutes to cook"`
+	Kcal        *float64            `json:"kcal,omitempty" jsonschema:"energy of one portion in kcal"`
+	Protein     *float64            `json:"protein,omitempty" jsonschema:"protein in one portion, g"`
+	Fibre       *float64            `json:"fibre,omitempty" jsonschema:"fibre in one portion, g"`
+	Fat         *float64            `json:"fat,omitempty" jsonschema:"fat in one portion, g"`
+	Carb        *float64            `json:"carb,omitempty" jsonschema:"carbohydrate in one portion, g"`
+	Vitamins    *map[string]float64 `json:"vitamins,omitempty" jsonschema:"vitamins and minerals in one portion, as numbers under these keys, each in the unit named: vitaminA (µg), vitaminC (mg), vitaminD (µg), vitaminE (mg), vitaminK (µg), vitaminB1 (mg), vitaminB2 (mg), vitaminB3 (mg), vitaminB6 (mg), folate (µg), vitaminB12 (µg), calcium (mg), iron (mg), magnesium (mg), potassium (mg), zinc (mg), selenium (µg), iodine (µg), sodium (mg), biotin (µg), pantothenicAcid (mg), phosphorus (mg), copper (mg), manganese (mg), chromium (µg), molybdenum (µg), omega3 (mg), the last being EPA and DHA"`
+	Ingredients []ingredient        `json:"ingredients,omitempty" jsonschema:"all of the ingredients, in order"`
+	Steps       []string            `json:"steps,omitempty" jsonschema:"how to cook it, one step each"`
+	Suits       []string            `json:"suits,omitempty" jsonschema:"the meals it suits: breakfast, main, other; with none it is used for any meal"`
 }
 
 type ingredient struct {
@@ -83,9 +89,16 @@ type newDish struct {
 }
 
 type dishEdit struct {
-	ID   string `json:"id" jsonschema:"the dish's id, from list_dishes"`
-	Name string `json:"name,omitempty" jsonschema:"at most 120 characters"`
+	ID   string   `json:"id" jsonschema:"the dish's id, from list_dishes"`
+	Name *string  `json:"name,omitempty" jsonschema:"at most 120 characters"`
+	Was  *dishWas `json:"was,omitempty" jsonschema:"with ingredients or steps: what get_dish showed for each of them that you replace"`
 	dishFields
+}
+
+// dishWas is what the lists being replaced held when they were read.
+type dishWas struct {
+	Ingredients []ingredient `json:"ingredients,omitempty"`
+	Steps       []string     `json:"steps,omitempty"`
 }
 
 type byID struct {
@@ -143,8 +156,140 @@ const (
 	mealLimits = "Meals can be changed from 14 days before today to 14 after, written YYYY-MM-DD, on breakfast, main or other."
 	itemLimits = "A kitchen item needs a name, a place (fridge, freezer or pantry) and a kind: count, with an amount of 0 or more " +
 		"and a unit such as g, kg, ml, l or none for pieces, or level, one of none, almost-none, little, some, plenty. " +
-		"A new amount of a counted item also needs wasUnit."
+		"A new amount of a counted item also needs was and wasUnit."
 )
+
+// nutrients are the vitamins and minerals the screens count.
+var nutrients = strings.Fields("vitaminA vitaminC vitaminD vitaminE vitaminK vitaminB1 vitaminB2 vitaminB3 vitaminB6 " +
+	"folate vitaminB12 calcium iron magnesium potassium zinc selenium iodine sodium biotin pantothenicAcid phosphorus " +
+	"copper manganese chromium molybdenum omega3")
+
+func counted(vitamins *map[string]float64) error {
+	if vitamins == nil {
+		return nil
+	}
+	for _, key := range slices.Sorted(maps.Keys(*vitamins)) {
+		if !slices.Contains(nutrients, key) {
+			return refuse(planner.Invalid, fmt.Sprintf("The app does not count %q. The keys of vitamins are %s.",
+				key, strings.Join(nutrients, ", ")))
+		}
+	}
+	return nil
+}
+
+// readFirst refuses a list replaced without what it held, or what one held without a new one.
+func readFirst(raw json.RawMessage) error {
+	type lists struct {
+		Ingredients, Steps json.RawMessage
+	}
+	var sent struct {
+		lists
+		Was lists
+	}
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		return err
+	}
+	for _, l := range []struct {
+		name     string
+		now, was json.RawMessage
+	}{{"ingredients", sent.Ingredients, sent.Was.Ingredients}, {"steps", sent.Steps, sent.Was.Steps}} {
+		if (l.now == nil) != (l.was == nil) {
+			return refuse(planner.Invalid, fmt.Sprintf("Give %[1]s and was.%[1]s together: the new list, and the one "+
+				"get_dish showed, [] if it had none.", l.name))
+		}
+	}
+	return nil
+}
+
+// saved refuses a dish that is not one the household has now. The planner takes a removed one, for
+// the page to undo with.
+func (h *household) saved(ctx context.Context, id string) error {
+	v, err := h.view(ctx)
+	if err != nil {
+		return err
+	}
+	if d, ok := v.dish(id); !ok || d.Removed {
+		return refuse(planner.NotFound, "The household has no saved dish with that id: it may have been removed. "+
+			"Use an id list_dishes gives.")
+	}
+	return nil
+}
+
+// plan puts a dish the household has on a slot that holds was.
+func (h *household) plan(ctx context.Context, in planned, was, taken string) (any, error) {
+	if in.Dish == "" {
+		return nil, refuse(planner.Invalid, "Give the id of a dish from list_dishes. To take a dish off a meal use remove_meal.")
+	}
+	if err := h.saved(ctx, in.Dish); err != nil {
+		return nil, err
+	}
+	return h.putMeal(ctx, in.Date, in.Slot, in.Dish, was, taken)
+}
+
+// fits refuses what an item of this kind does not hold.
+func fits(kind string, f itemFields) error {
+	switch {
+	case kind == planner.KindLevel && (f.Amount != nil || f.Unit != ""):
+		return refuse(planner.Invalid, "An item kept by level takes level, not amount or unit. To count it, give kind count.")
+	case kind == planner.KindCount && f.Level != "":
+		return refuse(planner.Invalid, "A counted item takes amount and unit, not level. To keep it by level, give kind level.")
+	}
+	return nil
+}
+
+// fitsItem holds a change to the item as it is now.
+func (h *household) fitsItem(ctx context.Context, in itemEdit) error {
+	s, err := h.planner.Snapshot(ctx, h.email)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(s.Kitchen, func(k planner.KitchenItem) bool { return k.ID == in.ID })
+	if i < 0 {
+		return nil // the planner says so
+	}
+	kind := cmp.Or(in.Kind, s.Kitchen[i].Kind)
+	if err := fits(kind, in.itemFields); err != nil {
+		return err
+	}
+	if in.Amount != nil && kind == planner.KindCount && s.Kitchen[i].Kind == kind && (in.Was == nil || in.WasUnit == nil) {
+		return refuse(planner.Invalid, "Give was and wasUnit with the amount: the amount and unit get_kitchen shows for this item.")
+	}
+	return nil
+}
+
+// elsewhere refuses an amount without a number for a name the list has with one, which the planner
+// leaves alone.
+func elsewhere(asked string, before any) error {
+	row, ok := before.(planner.ShopRow)
+	if !ok {
+		return nil
+	}
+	shown := strings.TrimSpace(row.Amount + " " + row.Unit)
+	if _, numbered := amount.Read(asked); numbered {
+		return nil
+	}
+	if _, numbered := amount.Read(shown); !numbered {
+		return nil
+	}
+	return refuse(planner.Exists, fmt.Sprintf("Nothing was added: %s is on the list already, %s on the %s list (row %s). "+
+		"To have it on another list use move_shopping_item; to ask for more, give a number in that unit.",
+		row.Name, shown, row.List, row.Row))
+}
+
+// cut says when a tick took less than it was given, a row taking no more than it asks.
+func cut(asked string, before any) string {
+	row, ok := before.(planner.ShopRow)
+	if !ok || row.Ticked {
+		return ""
+	}
+	shown := strings.TrimSpace(row.Amount + " " + row.Unit)
+	has, ok1 := amount.Read(shown)
+	bought, ok2 := amount.Read(asked)
+	if !ok1 || !ok2 || !amount.Comparable(has, bought) || bought.Milli <= has.Milli {
+		return ""
+	}
+	return fmt.Sprintf("Only %s was ticked, all the row asks. If more was bought, set what there is with change_kitchen_item.", shown)
+}
 
 // putMeal puts dish on a slot that holds was, either of them empty for no dish.
 func (h *household) putMeal(ctx context.Context, date, slot, dish, was, taken string) (any, error) {
@@ -187,21 +332,34 @@ func (h *household) slotTaken(ctx context.Context, date, slot, message string) e
 func (h *household) writes() {
 	add(h, "add_dish", changing(false, true), "Save a new dish. Give what one portion holds, as your estimate, and say which meals it suits. "+
 		"A name the household already has is refused, with that dish.",
-		forward[newDish](h, "claude.dish.create", "", dishLimits))
-	add(h, "edit_dish", changing(true, true), "Change a saved dish. A field left out stays as it is and a field given as null is cleared; "+
-		"ingredients, steps, suits and vitamins are replaced whole. Figures you change are marked as estimates.",
-		forward[dishEdit](h, "claude.dish.update", "Nothing changed: the dish was already so.", dishLimits))
+		func(ctx context.Context, in newDish, raw json.RawMessage) (any, error) {
+			if err := counted(in.Vitamins); err != nil {
+				return nil, err
+			}
+			return forward[newDish](h, "claude.dish.create", "", dishLimits)(ctx, in, raw)
+		})
+	add(h, "edit_dish", changing(true, true), "Change a saved dish. A field left out stays as it is and a field other than name given as null is cleared; "+
+		"ingredients, steps, suits and vitamins are replaced whole. To replace ingredients or steps, read the dish with get_dish "+
+		"and give what it showed in was. Figures you change are marked as estimates.",
+		func(ctx context.Context, in dishEdit, raw json.RawMessage) (any, error) {
+			if err := cmp.Or(counted(in.Vitamins), readFirst(raw), h.saved(ctx, in.ID)); err != nil {
+				return nil, err
+			}
+			out, err := forward[dishEdit](h, "claude.dish.update", "Nothing changed: the dish was already so.", dishLimits)(ctx, in, raw)
+			return out, otherwise(err, planner.Changed, "Nothing was saved: the ingredients or steps are not what was holds, "+
+				"because somebody changed them or they were not copied exactly. Read the dish again with get_dish and change what it shows now.")
+		})
 	add(h, "remove_dish", changing(true, true), "Remove a saved dish. Meals that already have it keep it. Ask the person first.",
 		forward[byID](h, "dish.remove", "Nothing changed: the dish was already removed.", messages[planner.Invalid]))
 
 	add(h, "put_meal", changing(false, true), "Put a dish on an empty meal. Where a dish is planned already this is refused and says which.",
 		func(ctx context.Context, in planned, _ json.RawMessage) (any, error) {
-			return h.putMeal(ctx, in.Date, in.Slot, in.Dish, "",
+			return h.plan(ctx, in, "",
 				"A dish is already planned there, given here. Ask the person before replacing it, then use replace_meal.")
 		})
 	add(h, "replace_meal", changing(true, true), "Put another dish on a planned meal. Ask the person first.",
 		func(ctx context.Context, in replacement, _ json.RawMessage) (any, error) {
-			return h.putMeal(ctx, in.Date, in.Slot, in.Dish, in.Replaces,
+			return h.plan(ctx, in.planned, in.Replaces,
 				"Another dish is planned there, given here. Ask the person before replacing it.")
 		})
 	add(h, "remove_meal", changing(true, true), "Take the dish off a planned meal. Ask the person first.",
@@ -218,16 +376,32 @@ func (h *household) writes() {
 	const itemRules = "A name has at most 100 characters and an amount 50; a number must be above 0; list is market, delivery or topup."
 	add(h, "add_shopping_item", changing(true, true), "Add something to the shopping list by hand. It sets what was added by hand for "+
 		"that item, replacing an earlier addition, and shows as one row with what planned meals need of it.",
-		forward[struct {
+		func(ctx context.Context, in struct {
 			Name   string `json:"name"`
 			Amount string `json:"amount,omitempty" jsonschema:"such as 500 g, 2 l, 3 or a bunch"`
 			List   string `json:"list,omitempty" jsonschema:"market, delivery or topup; left out, the app chooses"`
-		}](h, "shop.add", "Nothing changed: it was already on the list like that.", itemRules))
+		}, raw json.RawMessage) (any, error) {
+			r, err := h.do(ctx, "shop.add", raw)
+			if err != nil {
+				return nil, otherwise(err, planner.Invalid, itemRules)
+			}
+			if err := elsewhere(in.Amount, r.Before); err != nil {
+				return nil, err
+			}
+			return answer(r, "Nothing changed: it was already on the list like that.")
+		})
 	add(h, "tick_shopping_item", changing(false, false), "Tick a row as bought, which puts it in the kitchen.",
-		onRow[struct {
+		func(ctx context.Context, in struct {
 			Row    string `json:"row" jsonschema:"the row id from get_shopping_list"`
 			Amount string `json:"amount,omitempty" jsonschema:"the amount bought with its unit, such as 500 g: the row's own unless less was bought; needed when the row has a number"`
-		}](h, "shop.tick", "Give the amount bought with the row's unit, as get_shopping_list shows it."))
+		}, raw json.RawMessage) (any, error) {
+			out, err := onRow[any](h, "shop.tick", "Give the amount bought with the row's unit, as get_shopping_list shows it.")(ctx, in, raw)
+			if done, ok := out.(changed); ok {
+				done.Note = cmp.Or(done.Note, cut(in.Amount, done.Before))
+				return done, err
+			}
+			return out, err
+		})
 	add(h, "untick_shopping_item", changing(true, true), "Undo a tick, which takes what it added out of the kitchen again.",
 		onRow[byRow](h, "shop.untick", messages[planner.Invalid]))
 	add(h, "remove_shopping_item", changing(true, true), "Remove what was added to the list by hand. What planned meals need stays. Ask the person first.",
@@ -241,12 +415,20 @@ func (h *household) writes() {
 			return out, otherwise(err, planner.NotFound, "The list has no such row. Read it again.")
 		})
 
-	const kept = "The item is no longer what this change was made for: read the kitchen again. " +
-		"To switch an item between level and count, give kind as well."
+	const kept = "The item is no longer what this change was made for: read the kitchen again."
 	add(h, "add_kitchen_item", changing(false, false), "Add something to the kitchen.",
-		forward[newItem](h, "kitchen.create", "", itemLimits))
-	add(h, "change_kitchen_item", changing(true, true), "Change a kitchen item. What is left out stays as it is; an amount given is the new total, not a change to it.",
+		func(ctx context.Context, in newItem, raw json.RawMessage) (any, error) {
+			if err := fits(in.Kind, in.itemFields); err != nil {
+				return nil, err
+			}
+			return forward[newItem](h, "kitchen.create", "", itemLimits)(ctx, in, raw)
+		})
+	add(h, "change_kitchen_item", changing(true, true), "Change a kitchen item. What is left out stays as it is; an amount given is the new total, not a change to it. "+
+		"A new amount of a counted item needs was and wasUnit, the amount and unit get_kitchen shows.",
 		func(ctx context.Context, in itemEdit, raw json.RawMessage) (any, error) {
+			if err := h.fitsItem(ctx, in); err != nil {
+				return nil, err
+			}
 			out, err := forward[itemEdit](h, "kitchen.update", "Nothing changed: the item was already so.", itemLimits)(ctx, in, raw)
 			return out, otherwise(err, planner.Changed, kept)
 		})

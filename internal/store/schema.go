@@ -137,6 +137,7 @@ CREATE TABLE purchase (
 	ticked_on     TEXT NOT NULL,
 	kitchen_id    TEXT REFERENCES kitchen (id) ON DELETE SET NULL,
 	kitchen_added INTEGER, -- thousandths added to a counted item
+	unit_before   TEXT, -- of an empty counted item the tick gave another unit, or made by level
 	level_before  TEXT CHECK (level_before IN ('none', 'almost-none', 'little', 'some', 'plenty')),
 	created_item  INTEGER NOT NULL DEFAULT 0 CHECK (created_item IN (0, 1))
 );

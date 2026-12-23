@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/nzatsepina/nutrition/internal/amount"
 )
 
 // home is a household driven by short lines, such as "tick Rice" or "wait 1".
@@ -237,12 +235,65 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "untick Flour", list: "- Flour 300 g delivery", kitchen: "Flour pantry 0.2 kg"},
 			},
 		},
-		"an empty item in another unit gets one": {
-			func(h *home) { h.dish("Stew", 0, "Milk:200 ml"); h.meal(1, "Stew") },
+		"an empty item in another unit takes what was bought and its unit": {
+			func(h *home) { h.dish("Stew", 0, "Flour:2 packs"); h.meal(1, "Stew") },
 			[]step{
-				{do: "create Milk fridge count 0 packs", list: "- Milk 200 ml topup", kitchen: "Milk fridge 0 packs"},
-				{do: "tick Milk", list: "x Milk 200 ml topup", kitchen: "Milk fridge 1 packs"},
-				{do: "untick Milk", list: "- Milk 200 ml topup", kitchen: "Milk fridge 0 packs"},
+				{do: "create Flour pantry count 0 kg", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 kg"},
+				{do: "tick Flour", list: "x Flour 2 packs delivery", kitchen: "Flour pantry 2 packs"},
+				{do: "untick Flour", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 kg"},
+			},
+		},
+		"an item whose unit changed twice goes back to the first": {
+			func(h *home) { h.dish("Stew", 0, "Flour:2 packs"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 0 kg", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 kg"},
+				{do: "tick Flour", list: "x Flour 2 packs delivery", kitchen: "Flour pantry 2 packs"},
+				{do: "step Flour 2 0", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 packs"},
+				{do: "set Flour name Rye", list: "- Flour 2 packs delivery", kitchen: "Rye pantry 0 packs"},
+				{do: "add Rye delivery 500 g", list: "- Flour 2 packs delivery; -+ Rye 500 g delivery", kitchen: "Rye pantry 0 packs"},
+				{do: "tick Rye", list: "- Flour 2 packs delivery; x+ Rye 500 g delivery", kitchen: "Rye pantry 500 g"},
+				{do: "set Rye name Flour", list: "x Flour 2 packs delivery; x+ Rye 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "step Flour 500 0", list: "- Flour 2 packs delivery; x+ Rye 500 g delivery", kitchen: "Flour pantry 0 g"},
+				{do: "untick Flour", list: "- Flour 2 packs delivery; x+ Rye 500 g delivery", kitchen: "Flour pantry 0 g"},
+				{do: "untick Rye", list: "- Flour 2 packs delivery; -+ Rye 500 g delivery", kitchen: "Flour pantry 0 kg"},
+			},
+		},
+		"an item holding more than was bought keeps the new unit": {
+			func(h *home) { h.dish("Stew", 0, "Flour:2 packs"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 0 kg", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 kg"},
+				{do: "tick Flour", list: "x Flour 2 packs delivery", kitchen: "Flour pantry 2 packs"},
+				{do: "step Flour 2 3", list: "x Flour 2 packs delivery", kitchen: "Flour pantry 3 packs"},
+				{do: "untick Flour", list: "- Flour 1 packs delivery", kitchen: "Flour pantry 1 packs"},
+			},
+		},
+		"an empty weighed item bought without a number becomes plenty, and back": {
+			func(h *home) { h.dish("Stew", 0, "Salt:to taste"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Salt pantry count 0 kg", list: "- Salt to taste delivery", kitchen: "Salt pantry 0 kg"},
+				{do: "tick Salt", list: "x Salt to taste delivery", kitchen: "Salt pantry plenty"},
+				{do: "untick Salt", list: "- Salt to taste delivery", kitchen: "Salt pantry 0 kg"},
+			},
+		},
+		"an empty item of packs bought without a number gets one": {
+			func(h *home) { h.dish("Stew", 0, "Salt:to taste"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Salt pantry count 0 packs", list: "- Salt to taste delivery", kitchen: "Salt pantry 0 packs"},
+				{do: "tick Salt", list: "x Salt to taste delivery", kitchen: "Salt pantry 1 packs"},
+				{do: "untick Salt", list: "- Salt to taste delivery", kitchen: "Salt pantry 0 packs"},
+			},
+		},
+		"an item made by level goes back to counted after the last tick on it": {
+			func(*home) {},
+			[]step{
+				{do: "create Salt pantry count 0 kg", kitchen: "Salt pantry 0 kg"},
+				{do: "add Salt delivery", list: "-+ Salt delivery", kitchen: "Salt pantry 0 kg"},
+				{do: "tick Salt", list: "x+ Salt delivery", kitchen: "Salt pantry plenty"},
+				{do: "set Salt name Pepper", list: "x+ Salt delivery", kitchen: "Pepper pantry plenty"},
+				{do: "add Pepper delivery 2 packs", list: "-+ Pepper 2 packs delivery; x+ Salt delivery", kitchen: "Pepper pantry plenty"},
+				{do: "tick Pepper", list: "x+ Pepper 2 packs delivery; x+ Salt delivery", kitchen: "Pepper pantry plenty"},
+				{do: "untick Salt", list: "x+ Pepper 2 packs delivery; -+ Salt delivery", kitchen: "Pepper pantry plenty"},
+				{do: "untick Pepper", list: "-+ Pepper 2 packs delivery; -+ Salt delivery", kitchen: "Pepper pantry 0 kg"},
 			},
 		},
 		"an item by level becomes plenty and goes back": {
@@ -451,21 +502,24 @@ func TestShoppingSequences(t *testing.T) {
 			func(h *home) { h.join(); h.join(); h.dish("Stew", 0, "Beef:1 kg"); h.meal(1, "Stew") },
 			[]step{{do: "look", list: "- Beef 1 kg delivery"}},
 		},
-		"a third of a portion each day leaves nothing over": {
+		"three thirds of a dish add up to the whole, and stay bought as they are eaten": {
 			func(h *home) {
-				h.join()
-				h.dish("Stew", 3, "Rice:100 g")
+				h.dish("Stew", 3, "Rice:200 g")
 				h.meal(0, "Stew")
 				h.meal(1, "Stew")
 				h.meal(2, "Stew")
 			},
 			[]step{
-				{do: "look", list: "- Rice 200.01 g delivery"},
-				{do: "tick Rice", list: "x Rice 200.01 g delivery", kitchen: "Rice pantry 200.001 g"},
-				{do: "wait 1", list: "x Rice 200.01 g delivery", kitchen: "Rice pantry 133.334 g"},
-				{do: "wait 1", list: "x Rice 200.01 g delivery", kitchen: "Rice pantry 66.667 g"},
+				{do: "look", list: "- Rice 200 g delivery"},
+				{do: "tick Rice", list: "x Rice 200 g delivery", kitchen: "Rice pantry 200 g"},
+				{do: "wait 1", list: "x Rice 200 g delivery", kitchen: "Rice pantry 133.333 g"},
+				{do: "wait 1", list: "x Rice 200 g delivery", kitchen: "Rice pantry 66.666 g"},
 				{do: "wait 1", kitchen: "Rice pantry 0 g"},
 			},
+		},
+		"a trace that is needed is never rounded away": {
+			func(h *home) { h.dish("Stew", 4, "Saffron:0.001 g"); h.meal(1, "Stew") },
+			[]step{{do: "look", list: "- Saffron 0.01 g delivery"}},
 		},
 		"a moved row is remembered for next time": {
 			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew") },
@@ -515,25 +569,6 @@ func TestShoppingSequences(t *testing.T) {
 			sc.setup(h)
 			h.steps(sc.steps...)
 		})
-	}
-}
-
-func TestShopRowKeysAgreeWithWhatCompares(t *testing.T) {
-	t.Parallel()
-	units := []string{"pack", "Packs", "tub", "loaf", "loaves", "leaf", "leaves", "half", "halves", "bunch",
-		"bunches", "dish", "dishes", "glass", "glasses", "box", "boxes", "g", "kg", "ml", "pcs", ""}
-	for _, a := range units {
-		for _, b := range units {
-			qa, okA := amount.Read("2 " + a)
-			qb, okB := amount.Read("3 " + b)
-			if !okA || !okB {
-				t.Fatalf("cannot read %q or %q", a, b)
-			}
-			same := rowKey("milk", qa, true) == rowKey("Milk ", qb, true)
-			if same != amount.Comparable(qa, qb) {
-				t.Errorf("%q and %q: one row %v", a, b, same)
-			}
-		}
 	}
 }
 

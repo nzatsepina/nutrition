@@ -69,7 +69,8 @@ func readStock(ctx context.Context, t *transaction) ([]stock, error) {
 var levels = []string{LevelNone, LevelAlmostNone, LevelLittle, LevelSome, LevelPlenty}
 
 // lacking is what the kitchen lacks of a need: the need less the counted items that compare, or
-// all of it or nothing when none does.
+// all of it or nothing when none does. Less than a hundredth short is not short: meals eaten one
+// by one round up, and leave a trace under what the rest of them need.
 func lacking(kitchen []stock, name string, need amount.Quantity, numbered bool) (short amount.Quantity, covered bool) {
 	short = need
 	compared, some := false, false
@@ -85,7 +86,7 @@ func lacking(kitchen []stock, name string, need amount.Quantity, numbered bool) 
 			some = some || s.milli > 0
 		}
 	}
-	if compared && short.Milli > 0 {
+	if compared && short.Milli >= 10 {
 		return short, false
 	}
 	if compared || some {
@@ -128,9 +129,19 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, 
 		p.levelBefore = sql.NullString{String: byLevel.level, Valid: true}
 		_, err := t.ExecContext(ctx, "UPDATE kitchen SET level = ? WHERE id = ?", LevelPlenty, byLevel.id)
 		return err
+	case empty != nil && numbered:
+		return switchUnit(ctx, t, empty, p, q)
 	case empty != nil:
-		one, _ := perUnit(empty.unit)
-		return add(empty, one)
+		if f := empty.quantity().Family; f != amount.Mass && f != amount.Volume {
+			one, _ := perUnit(empty.unit)
+			return add(empty, one)
+		}
+		// One gram says nothing about what was bought.
+		p.kitchenID = sql.NullString{String: empty.id, Valid: true}
+		p.unitBefore = sql.NullString{String: empty.unit, Valid: true}
+		_, err := t.ExecContext(ctx, "UPDATE kitchen SET kind = ?, amount = NULL, unit = '', level = ? WHERE id = ?",
+			KindLevel, LevelPlenty, empty.id)
+		return err
 	case held && !numbered:
 		// Nothing says how much to add to what is there.
 		return nil
@@ -148,6 +159,20 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, 
 	return insertStock(ctx, t, s)
 }
 
+// switchUnit gives an empty item what was bought, in the unit it was bought in.
+func switchUnit(ctx context.Context, t *transaction, s *stock, p *purchase, q amount.Quantity) error {
+	p.kitchenID = sql.NullString{String: s.id, Valid: true}
+	p.kitchenAdded = sql.NullInt64{Int64: q.Milli, Valid: true}
+	p.unitBefore = sql.NullString{String: s.unit, Valid: true}
+	// What earlier ticks added is gone, and was of another unit.
+	if _, err := t.ExecContext(ctx, "UPDATE purchase SET kitchen_added = 0 WHERE kitchen_id = ? AND kitchen_added > 0",
+		s.id); err != nil {
+		return err
+	}
+	_, err := t.ExecContext(ctx, "UPDATE kitchen SET amount = ?, unit = ? WHERE id = ?", q.Milli, q.Unit, s.id)
+	return err
+}
+
 func insertStock(ctx context.Context, t *transaction, s stock) error {
 	var counted, level any
 	if s.kind == KindCount {
@@ -158,6 +183,37 @@ func insertStock(ctx context.Context, t *transaction, s stock) error {
 	_, err := t.ExecContext(ctx, `INSERT INTO kitchen (id, name, place, use_soon, kind, amount, unit, level)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, s.id, s.name, s.place, s.useSoon, s.kind, counted, s.unit, level)
 	return err
+}
+
+// unitBack gives an item its unit of before the purchase, once nothing rests on the new one. It
+// tells how the item is kept then, and what it holds.
+func unitBack(ctx context.Context, t *transaction, p purchase, kind string, milli int64) (string, int64, error) {
+	// A later change of unit starts where this one did.
+	res, err := t.ExecContext(ctx, `UPDATE purchase SET unit_before = ? WHERE id = (SELECT min(id) FROM purchase
+		WHERE kitchen_id = ? AND id > ? AND unit_before IS NOT NULL)`, p.unitBefore, p.kitchenID, p.id)
+	if err != nil {
+		return kind, milli, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return kind, milli, err
+	}
+	// By level, what rests on it are the ticks that found it so; counted, whatever it still holds.
+	rests := milli > 0
+	if kind == KindLevel {
+		if err := t.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM purchase WHERE kitchen_id = ?
+			AND level_before IS NOT NULL)`, p.kitchenID).Scan(&rests); err != nil {
+			return kind, milli, err
+		}
+	}
+	if !rests {
+		_, err = t.ExecContext(ctx, "UPDATE kitchen SET kind = ?, amount = 0, unit = ?, level = NULL WHERE id = ?",
+			KindCount, p.unitBefore, p.kitchenID)
+		return KindCount, 0, err
+	}
+	// The unit goes back when the last of them is undone.
+	_, err = t.ExecContext(ctx, `UPDATE purchase SET unit_before = ? WHERE id = (SELECT min(id) FROM purchase
+		WHERE kitchen_id = ? AND last_needed > (SELECT settled_through FROM household))`, p.unitBefore, p.kitchenID)
+	return kind, milli, err
 }
 
 // putBack undoes one purchase: its record goes, and with it what it did to the kitchen. What a
@@ -217,6 +273,12 @@ func putBack(ctx context.Context, t *transaction, id int64) error {
 				p.levelBefore, later, LevelPlenty)
 		}
 		if err != nil {
+			return err
+		}
+	}
+
+	if p.unitBefore.Valid {
+		if kind, milli, err = unitBack(ctx, t, p, kind, milli); err != nil {
 			return err
 		}
 	}

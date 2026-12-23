@@ -90,7 +90,8 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 			}
 		case mine != nil:
 			need = shown(mine)
-			item.Standing = standing(total >= mine.quantity.Milli, total > 0)
+			_, covered := lacking(all, mine.name, mine.quantity, true)
+			item.Standing = standing(covered, total > 0)
 		case other != nil:
 			need = shown(other)
 			_, covered := lacking(all, other.name, other.quantity, other.numbered)
@@ -302,7 +303,7 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 		// The ticks' records are amounts of the old kind of unit, so they no longer touch the item.
 		if now.kind != was.kind || now.kind == KindCount && !amount.Comparable(was.quantity(), now.quantity()) {
 			if _, err := t.ExecContext(ctx, `UPDATE purchase SET kitchen_id = NULL, kitchen_added = NULL,
-				level_before = NULL, created_item = 0 WHERE kitchen_id = ?`, a.ID); err != nil {
+				level_before = NULL, unit_before = NULL, created_item = 0 WHERE kitchen_id = ?`, a.ID); err != nil {
 				return false, err
 			}
 		}

@@ -168,10 +168,11 @@ func mulDivUp(a, b, c uint64) int64 {
 
 // Comparable reports whether two quantities can be added and subtracted.
 func Comparable(a, b Quantity) bool {
-	return a.Family == b.Family && (a.Family != Other || singular(a.Unit) == singular(b.Unit))
+	return a.Family == b.Family && (a.Family != Other || Singular(a.Unit) == Singular(b.Unit))
 }
 
-func singular(unit string) string {
+// Singular is the word two units of the family Other must share to compare.
+func Singular(unit string) string {
 	u := strings.ToLower(unit)
 	for _, ending := range [][2]string{
 		{"leaves", "leaf"}, {"loaves", "loaf"}, {"halves", "half"},

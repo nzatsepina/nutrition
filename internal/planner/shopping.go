@@ -54,6 +54,7 @@ type purchase struct {
 	id                            int64
 	row, name, amount, unit, list string
 	kitchenID, levelBefore        sql.NullString
+	unitBefore                    sql.NullString
 	kitchenAdded                  sql.NullInt64
 	createdItem                   bool
 }
@@ -111,6 +112,10 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 		}
 	}
 
+	for _, r := range all {
+		r.quantity.Milli = toHundredths(r.quantity.Milli)
+	}
+
 	added, err := t.QueryContext(ctx, "SELECT row_key, name, amount, unit FROM added_item")
 	if err != nil {
 		return nil, err
@@ -143,7 +148,7 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 
 func purchases(ctx context.Context, t *transaction, where string, args ...any) ([]purchase, error) {
 	rows, err := t.QueryContext(ctx, `SELECT id, row_key, name, amount, unit, list, kitchen_id, kitchen_added,
-		level_before, created_item FROM purchase WHERE `+where+" ORDER BY id", args...)
+		level_before, unit_before, created_item FROM purchase WHERE `+where+" ORDER BY id", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,12 +157,21 @@ func purchases(ctx context.Context, t *transaction, where string, args ...any) (
 	for rows.Next() {
 		var p purchase
 		if err := rows.Scan(&p.id, &p.row, &p.name, &p.amount, &p.unit, &p.list, &p.kitchenID, &p.kitchenAdded,
-			&p.levelBefore, &p.createdItem); err != nil {
+			&p.levelBefore, &p.unitBefore, &p.createdItem); err != nil {
 			return nil, err
 		}
 		all = append(all, p)
 	}
 	return all, rows.Err()
+}
+
+// toHundredths rounds to the nearest hundredth of the base unit, keeping something of what is
+// there. Each meal's share is rounded up, so their sum can be a trace over the whole.
+func toHundredths(milli int64) int64 {
+	if milli <= 0 {
+		return 0
+	}
+	return max((milli+5)/10*10, 10)
 }
 
 // bought sums what the open purchases of a numbered row took.
@@ -375,8 +389,9 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 			last = r.needs[len(r.needs)-1].Date
 		}
 		_, err = t.ExecContext(ctx, `INSERT INTO purchase (row_key, name, amount, unit, list, last_needed, ticked_on,
-			kitchen_id, kitchen_added, level_before, created_item) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.row, p.name, p.amount, p.unit, p.list, last, day, p.kitchenID, p.kitchenAdded, p.levelBefore, p.createdItem)
+			kitchen_id, kitchen_added, level_before, unit_before, created_item)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.row, p.name, p.amount, p.unit, p.list, last, day,
+			p.kitchenID, p.kitchenAdded, p.levelBefore, p.unitBefore, p.createdItem)
 		return true, err
 	})
 }

@@ -72,3 +72,22 @@ func TestSettleAfterARefusedCommandStillHappensOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestSettleLeavesNoItemShortByARoundingTrace(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("Stew", 3, "Rice:200 g")
+	for day := range 3 {
+		h.meal(day, "Stew")
+	}
+	h.state()
+	if err := h.run("tick Rice"); err != nil {
+		t.Fatal(err)
+	}
+	h.clock = h.clock.AddDate(0, 0, 2)
+
+	// 66.666 g are left for a meal that asks for 66.67 g.
+	if got := h.see(t, context.Background(), alex).Kitchen[0].Standing; got != StandingEnough {
+		t.Errorf("standing %s", got)
+	}
+}

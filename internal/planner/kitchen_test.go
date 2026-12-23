@@ -112,6 +112,8 @@ func TestKitchenIsAsItBeganOnceEverythingIsUnticked(t *testing.T) {
 		h.meal(2, "Cake")
 		for _, line := range []string{
 			"create Rice pantry level little", "create Milk fridge count 0 packs", "create Eggs fridge count 1",
+			"create Salt pantry count 0 kg", "add Salt market 2 packs", "create Bread pantry count 0 packs",
+			"create Oil pantry count 0 packs",
 			"add Rice market 2 packs", "add Salt delivery", "add Spinach delivery", "add Spinach topup 1 bag",
 			"add Bread delivery", "add Bread market 2 loaves", "add Eggs market 2 boxes", "add Milk market",
 		} {

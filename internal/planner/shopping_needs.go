@@ -64,23 +64,8 @@ func rowKey(name string, q amount.Quantity, numbered bool) string {
 	if numbered {
 		family = q.Family
 		if family == amount.Other {
-			word = unitWord(q.Unit)
+			word = amount.Singular(q.Unit)
 		}
 	}
 	return family + ":" + word + ":" + amount.Key(name)
-}
-
-// unitWord must make one word of exactly the units amount.Comparable takes for one.
-func unitWord(unit string) string {
-	u := strings.ToLower(unit)
-	for _, ending := range [][2]string{
-		{"leaves", "leaf"}, {"loaves", "loaf"}, {"halves", "half"},
-		{"ches", "ch"}, {"shes", "sh"}, {"sses", "ss"}, {"xes", "x"},
-		{"ss", "ss"}, {"s", ""},
-	} {
-		if stem, ok := strings.CutSuffix(u, ending[0]); ok {
-			return stem + ending[1]
-		}
-	}
-	return u
 }

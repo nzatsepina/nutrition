@@ -31,11 +31,11 @@ deploy/              compose file and settings to copy
 
 ## Checks
 
-You need Go 1.27.5, and `gitleaks`, `golangci-lint` and `govulncheck` on `PATH`. The page's tests need Node 22, and the browser tests Chrome.
+You need Go 1.27.5, and `gitleaks`, `golangci-lint` and `govulncheck` on `PATH`. The page's tests need Node 22, so `make check` and the pre-push hook do too; the browser tests also need Chrome.
 
 ```sh
-make check                        # secret scan, gofmt, go vet, golangci-lint and Go tests
-node --test test/unit/*.test.mjs  # the page's unit tests
+make check                        # secret scan, gofmt, go vet, golangci-lint, Go tests and the page's unit tests
+node --test test/unit/*.test.mjs  # the page's unit tests alone
 make browser                      # every screen of the preview, then the app itself, in headless Chrome
 make hooks                        # a pre-push hook that runs make check and the secret scan
 ```

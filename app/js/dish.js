@@ -87,7 +87,8 @@ export function mount({ store }) {
           h('dl.nut-facts', facts.map(([label, v]) => h('div', h('dt', label), h('dd.num', figure(v, ' g')))))),
         taste,
         dish.ingredients.length > 0 && [
-          h('h2.dish-h', 'Ingredients'),
+          // The amounts are for the whole dish, the figures above for one portion of it.
+          h('h2.dish-h.head-row', 'Ingredients', dish.serves != null && h('small', `${dish.serves} portion${dish.serves === 1 ? '' : 's'}`)),
           h('ul.ingredients', dish.ingredients.map((i) => h('li', h('span.ing-name', i.name), h('span.ing-amount.num', i.amount))))],
         dish.steps.length > 0 && [
           h('h2.dish-h', 'Steps'),

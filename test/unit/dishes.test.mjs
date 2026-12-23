@@ -508,3 +508,13 @@ test('the meal picker calls the small meal what the chosen day calls it', async 
   });
   assert.deepEqual(Object.fromEntries(named), { Mo: 'Midday', Tu: 'Midday', We: 'Midday', Th: 'Midday', Fr: 'Midday', Sa: 'Evening', Su: 'Evening' });
 });
+
+test('the dish page says how many portions the ingredients make, and nothing where that is unknown', async () => {
+  for (const [serves, heading] of [[4, 'Ingredients4 portions'], [1, 'Ingredients1 portion'], [null, 'Ingredients']]) {
+    await open((s) => { s.dishes[0].serves = serves; });
+    kit.open(`dish/${porridge.id}`);
+    assert.equal(last('.page').querySelectorAll('h2')[0].textContent, heading);
+    kit.back();
+    await settle();
+  }
+});

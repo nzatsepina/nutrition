@@ -2,7 +2,7 @@
 .dish > * + * { margin-top: var(--s4); }
 .dish-line { font-size: var(--fs-md); line-height: 1.4; color: var(--ink-2); }
 .dish-meta { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.dish-h { margin-top: var(--s7); font: 600 var(--fs-lg) / 1.2 var(--font-display); }
+.dish-h { margin: var(--s7) 0 0; font: 600 var(--fs-lg) / 1.2 var(--font-display); }
 .nut { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3) var(--s5); }
 .nut-kcal { display: flex; flex-direction: column; flex: none; }
 .nut-kcal b { font: 700 var(--fs-figure) / .95 var(--font-display); letter-spacing: -.03em; }

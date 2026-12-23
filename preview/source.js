@@ -197,7 +197,8 @@ export function previewSource(flag) {
         }
         mended = true;
       }
-      if (command.for && command.for !== snapshot.me.id) throw refuse('other_person');
+      if (!command.for) throw refuse('invalid');
+      if (command.for !== snapshot.me.id) throw refuse('other_person');
       if (done.has(command.id)) return current();
       check(command);
       done.add(command.id);

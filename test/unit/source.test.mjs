@@ -59,12 +59,14 @@ test('the preview answers like the server, keeps nothing in the browser and asks
   const first = await source.load();
   assert.equal(typeof first.epoch, 'string');
   assert.equal(source.keeps, false);
-  const added = await source.send({ id: 'c1', type: 'shop.add', args: { name: 'Oat milk', amount: '1 l', list: 'market' } });
+  const mine = first.me.id;
+  const added = await source.send({ id: 'c1', type: 'shop.add', for: mine, args: { name: 'Oat milk', amount: '1 l', list: 'market' } });
   const row = added.shop.find((r) => r.name === 'Oat milk');
   assert.equal(row.row.startsWith('new:'), false);
-  const ticked = await source.send({ id: 'c2', type: 'shop.tick', args: { row: row.row, amount: '1 l' } });
+  const ticked = await source.send({ id: 'c2', type: 'shop.tick', for: mine, args: { row: row.row, amount: '1 l' } });
   assert.equal(ticked.shop.find((r) => r.row === row.row).ticked, true);
   assert.equal(ticked.epoch, first.epoch);
+  await assert.rejects(source.send({ id: 'c3', type: 'shop.untick', args: { row: row.row } }), { code: 'invalid' });
 });
 
 test('an error from the server is told apart from no connection', async (t) => {

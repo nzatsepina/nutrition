@@ -11,6 +11,9 @@ const MARKS = [
 // A bar stops here, so one very strong supplement does not flatten all the others; its total is still written out.
 const MAX_SCALE = 300;
 
+// How long a saved choice stays in sight before the bar goes.
+const LINGER = 500;
+
 export function mount({ store }) {
   const state = () => store.getState();
 
@@ -26,22 +29,118 @@ export function mount({ store }) {
   function openDish(id) {
     const route = id ? `#dish/${id}` : undefined;
     const body = h('div.dish');
-    const taste = h('section.taste');
+    const bar = h('div.taste-bar');
+    const taste = h('section.taste', h('div.taste-clip', bar));
+    const chip = h('button.chip.taste-chip', { type: 'button', dataset: { keep: 'taste' }, onclick: () => toggle() });
     const notice = h('div.k-notice');
-    const keys = [`taste:${id}`, `dish:${id}`];
+    const key = `taste:${id}`;
+    const keys = [key, `dish:${id}`];
     let drawn = null;
     let drawnTaste = null;
     let page = null;
 
-    const choose = (mark) => {
-      if (store.setTaste(id, markOf(id) === mark ? null : mark).blocked) store.blocked();
-    };
+    let open = null; // whether the bar is out; not known until the dish is
+    let pick = null; // the choice that keeps the bar until it is saved
+    let timer = null;
+    let due = false; // the bar would have gone, but something was held down
+    let down = false;
+
+    function choose(mark) {
+      const next = markOf(id) === mark ? null : mark;
+      const mine = { mark: next };
+      const before = pick;
+      // Set first: the store redraws the page before it returns.
+      pick = mine;
+      const sent = store.setTaste(id, next);
+      if (sent.blocked) {
+        pick = before;
+        return store.blocked();
+      }
+      clearTimeout(timer);
+      due = false;
+      setOpen(true);
+      sent.saved.then((ok) => {
+        if (pick !== mine) return;
+        if (ok) linger();
+        else if (!store.isUnsaved(key)) pick = null;
+      });
+    }
+
+    function linger() {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (down) due = true;
+        else {
+          pick = null;
+          setOpen(false);
+        }
+      }, LINGER);
+    }
+
+    function toggle() {
+      // A choice still on its way keeps the bar.
+      if (!open) setOpen(true);
+      else if (!pick) setOpen(false);
+    }
+
+    function setOpen(next) {
+      if (next === open) return;
+      open = next;
+      chip.setAttribute('aria-expanded', String(open));
+      if (!open && chip.hidden) showChip();
+      // Before the bar is hidden, which would drop the focus.
+      if (!open && taste.contains(document.activeElement)) chip.focus({ preventScroll: true });
+      taste.classList.toggle('closed', !open);
+    }
+
+    // The chip may wrap the row onto another line: what is below slides down to make room.
+    function showChip() {
+      const row = chip.closest('.dish-meta');
+      const from = row.getBoundingClientRect().height;
+      chip.hidden = false;
+      const to = row.getBoundingClientRect().height;
+      if (to > from && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        row.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 350, easing: 'ease-out' });
+      }
+    }
+
+    // Nothing moves while a finger or a button is down, so that the press lands where it was aimed.
+    function press() {
+      down = true;
+      body.getAnimations?.({ subtree: true }).forEach((a) => a.pause());
+    }
+
+    function release() {
+      down = false;
+      body.getAnimations?.({ subtree: true }).forEach((a) => { if (a.playState === 'paused') a.play(); });
+      if (due) {
+        due = false;
+        linger();
+      }
+    }
+    const presses = [['pointerdown', press], ['pointerup', release], ['pointercancel', release]];
 
     function drawTaste() {
       const current = markOf(id);
       const offline = store.isOffline();
       const unsaved = keys.some((key) => store.isUnsaved(key));
       const lost = isLost(id) && !store.dishOf(id).removed;
+      if (open === null) {
+        // One left unsaved from before still has to say so where it can be changed.
+        if (store.isUnsaved(key)) pick = { mark: current, failed: true };
+        open = !current || !!pick;
+        chip.hidden = open;
+        chip.setAttribute('aria-expanded', String(open));
+        taste.classList.toggle('closed', !open);
+      } else if (pick) {
+        // Sent again, a choice is saved without its first answer saying so.
+        if (store.isUnsaved(key)) pick.failed = true;
+        else if (pick.failed) {
+          pick.failed = false;
+          if (current === pick.mark) linger();
+          else pick = null;
+        }
+      }
       const shown = JSON.stringify([current, offline, unsaved, lost]);
       if (shown === drawnTaste) return;
       drawnTaste = shown;
@@ -49,7 +148,12 @@ export function mount({ store }) {
         type: 'button', dataset: { mark: m.value, keep: m.value }, class: m.value, disabled: offline,
         'aria-pressed': String(current === m.value), onclick: () => choose(m.value),
       }, h('span.mark-ico', icon(m.icon)), m.label));
-      keepingFocus(() => taste.replaceChildren(h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons)));
+      keepingFocus(() => bar.replaceChildren(h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons)));
+      const mark = MARKS.find((m) => m.value === current);
+      chip.replaceChildren(icon(mark?.icon ?? 'minus', 14), h('span', mark?.label ?? 'No mark'));
+      chip.setAttribute('aria-label', `Your taste: ${mark?.label ?? 'no mark'}`);
+      chip.classList.toggle('accent', current === 'love');
+      chip.classList.toggle('warn', current === 'never');
       // In the page's bar, where it takes no room from what can be pressed.
       const word = [offline && 'Offline', unsaved && 'Not saved yet'].filter(Boolean).join(' · ');
       notice.replaceChildren(...[
@@ -87,7 +191,8 @@ export function mount({ store }) {
           dish.cookMin != null && h('span.chip', icon('clock'), `${dish.cookMin} min`),
           dish.newToYou && !dish.removed && h('span.chip.accent', 'New to you'),
           dish.estimated && h('span.chip', 'Estimated'),
-          dish.removed && h('span.chip', 'Removed')),
+          dish.removed && h('span.chip', 'Removed'),
+          chip),
         !dish.removed && h('div.ds-actions',
           action('primary', 'calendar', 'Add to the week', `dish-day/${id}`),
           action('soft', 'edit', 'Edit', `dish-edit/${id}`)),
@@ -122,7 +227,13 @@ export function mount({ store }) {
 
     draw();
     const unsubscribe = store.subscribe(draw);
-    page = push({ title: store.dishOf(id)?.name ?? 'Dish', body, route, right: notice, onClose: unsubscribe });
+    presses.forEach(([type, on]) => window.addEventListener(type, on, true));
+    const onClose = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      presses.forEach(([type, on]) => window.removeEventListener(type, on, true));
+    };
+    page = push({ title: store.dishOf(id)?.name ?? 'Dish', body, route, right: notice, onClose });
     return page;
   }
 

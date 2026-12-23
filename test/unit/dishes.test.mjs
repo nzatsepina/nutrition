@@ -408,6 +408,102 @@ test('a taste mark is sent, and after the sign-in ran out asks for a reload', as
   assert.deepEqual(said(), ['Reload the page to sign in again']);
 });
 
+/* ---------- the taste bar ---------- */
+
+const away = () => last('.page .taste').classList.contains('closed');
+const chip = () => last('.page .taste-chip');
+const marked = (revision, mark) => snapshot(revision, (s) => { s.taste = [{ dish: porridge.id, mark }]; });
+async function answer(source, mark, revision = 43) {
+  source.sends.at(-1).resolve(marked(revision, mark));
+  await settle();
+  await settle();
+}
+const pointer = (type) => window.dispatchEvent(new Event(type));
+
+test('a saved choice takes the bar away after a moment, and the chip brings it back', async (t) => {
+  const source = await open((s) => { s.taste = []; });
+  kit.open(`dish/${porridge.id}`);
+  assert.deepEqual([away(), chip().hidden], [false, true]);
+  button('Fine', last('.page')).focus();
+  button('Fine', last('.page')).click();
+  t.mock.timers.tick(5000);
+  assert.equal(away(), false, 'not yet saved');
+  await answer(source, 'fine');
+  assert.equal(away(), false, 'the choice stays in sight');
+  t.mock.timers.tick(500);
+  assert.deepEqual([away(), chip().hidden, chip().textContent], [true, false, 'Fine']);
+  assert.equal(document.activeElement, chip());
+  chip().click();
+  assert.equal(away(), false);
+  assert.equal(last('.page .mark.fine').getAttribute('aria-pressed'), 'true');
+  chip().click();
+  assert.equal(away(), true, 'closed again with nothing changed');
+  assert.equal(source.sends.length, 1);
+});
+
+test('a marked dish opens with its chip and no bar, and a mark made elsewhere only changes the chip', async () => {
+  const source = await open((s) => { s.taste = [{ dish: porridge.id, mark: 'love' }]; });
+  let arrive;
+  source.load = async () => arrive;
+  kit.open(`dish/${porridge.id}`);
+  assert.deepEqual([away(), chip().hidden, chip().textContent], [true, false, 'Love']);
+  arrive = marked(43, 'never');
+  await store.refresh();
+  await settle();
+  assert.deepEqual([away(), chip().textContent], [true, 'Never']);
+});
+
+test('a second choice before the bar has gone keeps it until that one is saved', async (t) => {
+  const source = await open((s) => { s.taste = []; });
+  kit.open(`dish/${porridge.id}`);
+  button('Fine', last('.page')).click();
+  await answer(source, 'fine');
+  t.mock.timers.tick(400);
+  button('Love', last('.page')).click();
+  t.mock.timers.tick(5000);
+  assert.equal(away(), false);
+  await answer(source, 'love', 44);
+  t.mock.timers.tick(500);
+  assert.deepEqual([away(), chip().textContent], [true, 'Love']);
+});
+
+test('the bar does not go while something is held down', async (t) => {
+  const source = await open((s) => { s.taste = []; });
+  kit.open(`dish/${porridge.id}`);
+  button('Never', last('.page')).click();
+  await answer(source, 'never');
+  pointer('pointerdown');
+  t.mock.timers.tick(5000);
+  assert.equal(away(), false);
+  pointer('pointerup');
+  t.mock.timers.tick(500);
+  assert.equal(away(), true);
+});
+
+test('a choice that is not saved keeps the bar, which goes once it is', async (t) => {
+  const source = await open((s) => { s.taste = []; });
+  kit.open(`dish/${porridge.id}`);
+  button('Love', last('.page')).click();
+  source.sends[0].reject(new Error('unreachable'));
+  await settle();
+  t.mock.timers.tick(700);
+  assert.equal(away(), false);
+  button('Retry', last('.page')).click();
+  await answer(source, 'love');
+  t.mock.timers.tick(500);
+  assert.equal(away(), true);
+});
+
+test('a refused choice keeps the bar', async (t) => {
+  const source = await open((s) => { s.taste = []; });
+  kit.open(`dish/${porridge.id}`);
+  button('Love', last('.page')).click();
+  source.sends[0].reject(failure('refused', { code: 'not-found', snapshot: snapshot(43, (s) => { s.taste = []; }) }));
+  await settle();
+  t.mock.timers.tick(5000);
+  assert.equal(away(), false);
+});
+
 test('word of what is not saved goes in the page bar, above nothing that can be pressed', async () => {
   const source = await open();
   for (const route of [`dish/${porridge.id}`, 'dishes']) {

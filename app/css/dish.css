@@ -12,7 +12,24 @@
 .nut-facts dt { color: var(--ink-2); font-size: var(--fs-sm); }
 .nut-facts dd { margin: 0; font: 600 var(--fs-base) var(--font-display); white-space: nowrap; }
 
-.taste { padding: var(--s4); border-radius: var(--r-lg); background: var(--fill); }
+/* A row of its own height that can close to nothing; what it holds is clipped as it does. */
+.taste { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .35s var(--ease-push), margin-top .35s var(--ease-push), opacity .2s ease .15s; }
+.taste-clip { min-height: 0; overflow: hidden; }
+.taste-bar { padding: var(--s4); border-radius: var(--r-lg); background: var(--fill); }
+/* It fades first, then its space closes. */
+.dish > .taste.closed {
+  grid-template-rows: 0fr; margin-top: 0; opacity: 0; visibility: hidden;
+  transition: opacity .2s ease, visibility 0s .2s, grid-template-rows .35s var(--ease-push) .2s, margin-top .35s var(--ease-push) .2s;
+}
+/* Above what slides past it while the row makes room; the press has 44px. */
+.taste-chip { position: relative; z-index: 1; color: var(--ink); }
+.taste-chip::after { content: ""; position: absolute; inset: -7px 0; }
+.taste-chip.accent { color: var(--accent); }
+.taste-chip.warn { color: var(--warn); }
+.taste-chip[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .taste, .dish > .taste.closed { transition: none; }
+}
 .mark-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .mark { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: 0; color: var(--ink); font-weight: 600; font-size: var(--fs-base); }
 .mark-ico {

@@ -71,7 +71,9 @@ CREATE TABLE dish (
 	ingredients TEXT NOT NULL DEFAULT '[]',
 	steps       TEXT NOT NULL DEFAULT '[]',
 	suits       TEXT NOT NULL DEFAULT '[]',
-	removed_at  TEXT
+	removed_at  TEXT,
+	-- Whoever typed a dish in knows it; estimated cannot say this, as an edit clears it.
+	added_by_claude INTEGER NOT NULL DEFAULT 0 CHECK (added_by_claude IN (0, 1))
 );
 
 CREATE TABLE meal (
@@ -80,6 +82,7 @@ CREATE TABLE meal (
 	dish_id TEXT NOT NULL REFERENCES dish (id),
 	PRIMARY KEY (date, slot)
 );
+CREATE INDEX meal_dish ON meal (dish_id, date);
 
 CREATE TABLE taste (
 	person_id TEXT NOT NULL REFERENCES person (id),

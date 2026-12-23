@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -145,16 +146,57 @@ func TestDishRemovedIsSentOnlyWhileAShownDayHoldsIt(t *testing.T) {
 	}
 }
 
-func TestDishIsNewToYouUntilADayBeforeTodayHasUsedIt(t *testing.T) {
+func TestDishFromClaudeIsNewToYouUntilADayBeforeTodayHasUsedIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.addDish(t, "today", "")
-	f.addDish(t, "past", "")
-	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-13","slot":"main","dish":"today"}`)
-	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-12","slot":"main","dish":"past"}`)
+	made := func(name string) string {
+		return f.mustDo(t, alex, "claude.dish.create", `{"name":"`+name+`"}`).After.(*Dish).ID
+	}
+	today, past := made("today"), made("past")
+	f.mustDo(t, alex, "dish.update", `{"id":"`+today+`","name":"Today's"}`)
+	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-13","slot":"main","dish":"`+today+`"}`)
+	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-12","slot":"main","dish":"`+past+`"}`)
 
-	if !f.dishSeen(t, "today").NewToYou || f.dishSeen(t, "past").NewToYou {
+	if !f.dishSeen(t, today).NewToYou || f.dishSeen(t, past).NewToYou {
 		t.Error("today's is new, yesterday's is not")
+	}
+}
+
+func TestDishAddedOnThePageIsNeverNewToYou(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.mustDo(t, alex, "dish.create", `{"id":"soup","name":"Soup"}`)
+	f.mustDo(t, alex, "claude.dish.update", `{"id":"soup","kcal":300}`)
+
+	if r.After.(*Dish).NewToYou || f.dishSeen(t, "soup").NewToYou {
+		t.Error("whoever added it knows it")
+	}
+}
+
+func TestDishReadsFindTheirMealsByDish(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	// A plan that does not look meals up by dish reads more of them the longer the household plans.
+	for query, args := range map[string][]any{selectDishes: {"2030-03-13"}, selectLastUses: nil} {
+		rows, err := f.db.Query("EXPLAIN QUERY PLAN "+query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var step string
+			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, step)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(plan, "; "); !strings.Contains(got, "meal_dish (dish_id=?") || strings.Contains(got, "SCAN meal") {
+			t.Errorf("%.40s: %s", query, got)
+		}
 	}
 }
 
@@ -164,6 +206,11 @@ func TestDishArgumentsTheRulesCannotTakeAreRefused(t *testing.T) {
 	f.addDish(t, "soup", "")
 	long := strings.Repeat("x", 3000)
 	many := `[` + strings.Repeat(`"a",`, 100) + `"a"]`
+	manyIngredients := `[` + strings.Repeat(`{"name":"b"},`, 100) + `{"name":"b"}]`
+	var manyVitamins []string
+	for i := range 61 {
+		manyVitamins = append(manyVitamins, `"v`+strconv.Itoa(i)+`":1`)
+	}
 	for args, want := range map[string]Code{
 		`{}`:                                                    Invalid,
 		`{"name":"  "}`:                                         Invalid,
@@ -178,9 +225,14 @@ func TestDishArgumentsTheRulesCannotTakeAreRefused(t *testing.T) {
 		`{"name":"a","ingredients":[{"name":"","amount":"2"}]}`: Invalid,
 		`{"name":"a","ingredients":[{"name":"b","grams":2}]}`:   Invalid,
 		`{"name":"a","vitamins":{"iron":-2}}`:                   Invalid,
-		`{"name":"a","estimated":true}`:                         Invalid,
-		`{"name":"a","id":"a/b"}`:                               Invalid,
-		`{"name":"a","id":"soup"}`:                              Invalid,
+		`{"name":"a","ingredients":` + manyIngredients + `}`:    Invalid,
+		`{"name":"a","ingredients":[{"name":"` + strings.Repeat("x", 121) + `"}]}`:             Invalid,
+		`{"name":"a","ingredients":[{"name":"b","amount":"` + strings.Repeat("1", 61) + `"}]}`: Invalid,
+		`{"name":"a","vitamins":{` + strings.Join(manyVitamins, ",") + `}}`:                    Invalid,
+		`{"name":"a","vitamins":{"` + strings.Repeat("v", 41) + `":1}}`:                        Invalid,
+		`{"name":"a","estimated":true}`:                                                        Invalid,
+		`{"name":"a","id":"a/b"}`:                                                              Invalid,
+		`{"name":"a","id":"soup"}`:                                                             Invalid,
 	} {
 		if _, err := f.do(alex, "dish.create", args); code(err) != want {
 			t.Errorf("%.60s: %v", args, err)
@@ -228,5 +280,17 @@ func TestTasteOfAnUnknownMarkOrDishIsRefused(t *testing.T) {
 	}
 	if _, err := f.do(alex, "taste.set", `{"dish":"nothing","mark":"love"}`); code(err) != NotFound {
 		t.Errorf("dish: %v", err)
+	}
+}
+
+func TestTasteCanBeFineAndAMarkCanBeChanged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "soup", "")
+	for _, mark := range []string{MarkFine, MarkLove, MarkNever, MarkFine} {
+		f.mustDo(t, alex, "taste.set", `{"dish":"soup","mark":"`+mark+`"}`)
+		if got := f.see(t, context.Background(), alex).Taste; !slices.Equal(got, []Taste{{Dish: "soup", Mark: mark}}) {
+			t.Errorf("after marking it %s: %+v", mark, got)
+		}
 	}
 }

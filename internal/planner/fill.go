@@ -82,9 +82,12 @@ func fillPlan(ctx context.Context, t *transaction, args json.RawMessage) (change
 	return change{before: []Placed{}, after: placed, changed: true}, nil
 }
 
-// lastUses gives each planned dish the latest date it is on, past or to come.
+// Each dish's latest date is one step into the index, however long the history.
+const selectLastUses = `SELECT id, coalesce((SELECT max(date) FROM meal WHERE meal.dish_id = dish.id), '') FROM dish`
+
+// lastUses gives each dish the latest date it is on, past or to come, empty for none.
 func lastUses(ctx context.Context, t *transaction) (map[string]string, error) {
-	rows, err := t.QueryContext(ctx, "SELECT dish_id, max(date) FROM meal GROUP BY dish_id")
+	rows, err := t.QueryContext(ctx, selectLastUses)
 	if err != nil {
 		return nil, err
 	}

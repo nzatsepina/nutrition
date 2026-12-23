@@ -197,7 +197,7 @@ func createDish(byClaude bool) command {
 		if err != nil {
 			return change{}, err
 		}
-		d := Dish{ID: a.ID, NewToYou: true}
+		d := Dish{ID: a.ID, NewToYou: byClaude}
 		if err := a.applyTo(&d); err != nil {
 			return change{}, err
 		}
@@ -220,7 +220,13 @@ func createDish(byClaude bool) command {
 				}
 			}
 		}
-		return change{after: &d, changed: true}, writeDish(ctx, t, &d)
+		if err := writeDish(ctx, t, &d); err != nil {
+			return change{}, err
+		}
+		if byClaude {
+			_, err = t.ExecContext(ctx, "UPDATE dish SET added_by_claude = 1 WHERE id = ?", d.ID)
+		}
+		return change{after: &d, changed: true}, err
 	}
 }
 
@@ -303,7 +309,7 @@ func writeDish(ctx context.Context, t *transaction, d *Dish) error {
 
 const selectDishes = `SELECT id, name, one_line, serves, cook_min, kcal, protein, fibre, fat, carb,
 	estimated, vitamins, ingredients, steps, suits, removed_at IS NOT NULL,
-	NOT EXISTS (SELECT 1 FROM meal WHERE meal.dish_id = dish.id AND meal.date < ?)
+	added_by_claude AND NOT EXISTS (SELECT 1 FROM meal WHERE meal.dish_id = dish.id AND meal.date < ?)
 	FROM dish`
 
 func scanDish(r interface{ Scan(...any) error }) (Dish, error) {

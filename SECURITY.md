@@ -12,11 +12,11 @@ Out of scope: a server set up without Cloudflare Access in front, and Cloudflare
 
 The app accepts the `Cf-Access-Jwt-Assertion` header only after checking its signature, team, audience and expiry. The site and `/mcp` have separate Access applications: a proof made for one is refused by the other.
 
-The Access policies are the member list. Whoever either one admits joins the household at their first request, the first as admin, and can read and change everything the household shares. There is no way to remove a member in the app.
+The Access policies are the member list. Whoever either one admits joins the household at their first sign-in, on the screens or by connecting Claude, the first as admin, and can read and change everything the household shares. There is no way to remove a member in the app. Removing someone from the policies does not end a browser's Access session: [revoke it too](docs/claude.md#take-access-away).
 
 ## What members see of each other
 
-Dishes, meals, shopping and the kitchen are shared. Of another person, a member sees name, picture, role, daily targets, and which supplements they take. Body details and email address are shown to their owner alone, on the screens and to Claude.
+Dishes, meals, shopping and the kitchen are shared. Of another person, a member sees name, picture, role, daily targets, and which supplements they take. Supplements, and who takes them, are shared: any member can change them on the page. A new member's name is taken from the start of their email address until they change it. Body details and email address are shown to their owner alone, on the screens and to Claude.
 
 Tastes are personal: the screens show your own marks, and Claude is told only that someone marked a dish Never. In a household of two, a Never that is not yours is plainly the other person's. A suggested protein target follows from weight by a public formula, so it gives the weight away to within about 2 kg.
 

@@ -12,8 +12,8 @@ documentation; the app's own side is covered by its tests.
    the path `mcp` (`meals.example.com/mcp`). The more specific path
    [takes precedence](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) over the
    site's application.
-2. Give it a policy that allows the same people as the site, and no others: a first sign-in through Claude joins
-   the household just as one on the site does.
+2. Give it a policy that allows the same people as the site, and no others: connecting Claude joins the
+   household just as a first sign-in on the site does, before any tool is used.
 3. Edit it, and under Advanced settings switch on
    [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/).
    Add `https://claude.ai/api/mcp/auth_callback` to its allowed redirect URIs; that is the
@@ -49,5 +49,10 @@ it reads goes to your Claude account.
 
 ## Take access away
 
-Remove the person from both Access policies. A token Claude already holds works until it expires, 15 minutes by
-default. They stay a member of the household.
+1. Remove the person from both Access policies. A token Claude already holds works until it expires, 15 minutes by
+   default.
+2. A browser they are signed in on keeps working until its Access session ends, 24 hours by default. To end it now,
+   in Zero Trust under Team & Resources, Users, select them and choose Action, then
+   [Revoke](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/).
+
+They stay a member of the household.

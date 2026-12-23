@@ -743,7 +743,9 @@ test('no picture is sent before the person is known', async () => {
 
 for (const [which, revision] of [['the same', example.revision], ['a newer', example.revision + 1]]) {
   test(`an open page whose person changes, at ${which} revision, keeps nothing of the earlier one`, async () => {
-    const page = await open();
+    const robin = await open(robins(revision));
+    robin.store.setTaste('d-bread', 'never');
+    const page = await open(snapshot(), robin.storage);
     const { store, source, st, storage, notices } = page;
     let reloads = 0;
     location.reload = () => { reloads++; };
@@ -769,8 +771,8 @@ for (const [which, revision] of [['the same', example.revision], ['a newer', exa
     assert.equal(await tick.saved, false);
     assert.equal(leaving(page.window), false);
     assert.equal(reloads, 1, 'the screens hold drafts of their own');
-    assert.equal(source.sends.length, 2, 'nothing of theirs is sent again');
-    assert.deepEqual(kept(storage).map((c) => c.type), ['kitchen.remove', 'shop.tick'], 'targets are never stored');
+    assert.equal(source.sends.length, 2, 'the fresh page does the sending');
+    assert.deepEqual(kept(storage).map((c) => c.type).sort(), ['kitchen.remove', 'shop.tick', 'taste.set'], 'targets are never stored');
 
     const back = await open(snapshot(), storage);
     assert.deepEqual([back.source.sends[0].command.type, back.source.sends[0].command.for], ['kitchen.remove', example.me.id]);

@@ -265,9 +265,10 @@ function flush() {
   let changed = recompute();
   if (mark) changed = markChanged(before) || changed;
   if (changed || changedPerson) emit();
-  if (adopted && !state.expired) pump();
-  // The screens hold drafts and notices of their own, which only a fresh page is sure to lose.
-  if (changedPerson) globalThis.location?.reload?.();
+  // The screens hold drafts and notices of their own, which only a fresh page is sure to lose. It
+  // does the sending too: what this one gave up would be said on a page that is going.
+  if (changedPerson && globalThis.location?.reload) globalThis.location.reload();
+  else if (adopted && !state.expired) pump();
 }
 
 // Nothing of the person before stays. What the browser keeps for them waits for their next load here;

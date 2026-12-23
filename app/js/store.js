@@ -1,12 +1,19 @@
-import {
-  TODAY_INDEX, people, goals, supplements, settings, dishById, buildDay, initialTaste,
-  shopLists, buildShopping, buildStock, standingOf, vitaminsForDay, LEVELS,
-} from './data.js';
+// The page's state: the last snapshot of the household, with the commands not yet saved replayed on top.
+//
+// A source gives the store its data:
+//   load()                  a promise of a snapshot
+//   send(command, patch)    a promise of the snapshot after {id, type, args}; patch is for a source with no server
+//   listen(revision, online) calls revision(n) on a newer one and online(bool) as the connection goes and comes
+//   upload(file)            a promise of the snapshot with the person's new picture
+// A failed call rejects with an error whose kind is 'refused' (final, with code and maybe snapshot),
+// 'expired' (the sign-in ran out) or anything else (not reached, so worth sending again).
+import { LEVELS, WEEKDAYS, WEEKDAYS_SHORT, nutrients, standingOf } from './data.js';
 
 // The address hash carries a route and a state flag, in any of three forms:
 //   #day/2                 route only
 //   #offline               state flag only (the bare name)
 //   #day/2?state=offline   route plus state flag (also #state=offline, #day/2&state=offline)
+// A flag changes only what the development preview makes up.
 export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'emptyday', 'halfplanned', 'nosupplements', 'ready'];
 
 export function parseHash(hash = '') {
@@ -23,17 +30,41 @@ export function parseHash(hash = '') {
   return { route, flag: FLAGS.includes(flag) ? flag : 'ready' };
 }
 
-// How far the "far" flag pushes Alex's numbers: well over on energy and protein, far under on fibre.
-const FAR = { kcal: 1.5, proteinG: 1.15, fibreG: 0.35 };
-// What a person can still change without a connection.
-const OFFLINE_OK = ['tick', 'count'];
-const EMPTY_DAYS = { emptyday: [4], halfplanned: [4, 5, 6] };
-const ARRIVAL_MS = { plan: 1200, shop: 2800, stock: 4400 };
+const SLOTS = ['breakfast', 'main', 'other'];
+// The main meal is in the evening on weekdays and at midday on weekends.
+const BY_TIME = { weekday: ['breakfast', 'other', 'main'], weekend: ['breakfast', 'main', 'other'] };
+const OFFLINE_OK = ['tick', 'count', 'shop.tick', 'shop.untick', 'kitchen.step'];
+// The distinct supplement colours; a supplement beyond them is neutral.
+const COLOURS = 4;
+const HOLD_MS = 2000;
+// How long after a press lets go to wait for its click.
+const CLICK_MS = 350;
 
-let state;
-let timers = [];
+const EMPTY = {
+  revision: 0, today: '', daysFrom: '', daysTo: '', days: [],
+  me: { id: '', name: '', email: '', timeZone: '', role: 'member', settings: { appearance: 'system', weekStart: 'monday' }, body: null, overrides: { kcal: null, protein: null, fibre: null } },
+  people: [], dishes: [], taste: [], supplements: [], lists: [], shop: [], kitchen: [],
+};
+
+const state = {};
 const listeners = new Set();
-let seq = 0;
+const noticeListeners = new Set();
+const goals = {}; // one object for as long as the page is open, refreshed in place
+
+let source = null;
+let stopListening = null;
+let generation = 0; // answers for an earlier start are dropped
+let server = null; // the last snapshot applied
+let incoming = null; // a newer snapshot waiting for the hold to end
+let incomingByOthers = false;
+let queue = []; // commands: {id, type, args, label, key, kind, patch, failed, done}
+let sending = null;
+let fetching = null;
+let fetchAgain = false;
+let loadFailed = false;
+let holds = 0;
+let holdTimer = 0;
+let listening = false;
 
 export const getState = () => state;
 export function subscribe(fn) {
@@ -43,107 +74,484 @@ export function subscribe(fn) {
 export function emit() {
   for (const fn of [...listeners]) fn(state);
 }
+// fn({kind, message}), kind being 'refused' (with its code), 'expired' or 'unsaved': something to tell the person.
+export function onNotice(fn) {
+  noticeListeners.add(fn);
+  return () => noticeListeners.delete(fn);
+}
+const notice = (n) => { for (const fn of [...noticeListeners]) fn(n); };
 
-let holds = 0;
-// A page or sheet that is moving holds updates back, so that they do not stutter it.
-export function hold() { holds++; }
-export function release() { if (holds) holds--; }
+// Starts again from this source; the promise settles when the first load has, well or not.
+export function start(from) {
+  generation++;
+  stopListening?.();
+  source = from;
+  server = null;
+  incoming = null;
+  incomingByOthers = false;
+  queue = [];
+  sending = null;
+  fetching = null;
+  fetchAgain = false;
+  loadFailed = false;
+  holds = 0;
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  const { route, flag } = parseHash(globalThis.location?.hash);
+  Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [], undo: null });
+  listenToWindow();
+  recompute();
+  emit();
+  const mine = generation;
+  stopListening = source.listen(
+    (revision) => { if (mine === generation && revision > (incoming ?? server)?.revision) refresh(); },
+    (online) => { if (mine === generation) connection(online); },
+  );
+  return refresh();
+}
 
-const later = (fn, ms) => {
-  const t = setTimeout(fn, ms);
-  if (t.unref) t.unref();
-  timers.push(t);
-};
-
-export function init(hash = typeof location === 'undefined' ? '' : location.hash) {
-  timers.forEach(clearTimeout);
-  timers = [];
-  const { route, flag } = parseHash(hash);
-  const empty = flag === 'empty';
-  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => {
-    const day = buildDay(i);
-    if (empty || (EMPTY_DAYS[flag] || []).includes(i)) day.meals = [];
-    return day;
-  });
-  state = {
-    flag, route,
-    me: 'alex',
-    todayIndex: TODAY_INDEX,
-    online: flag !== 'offline',
-    mended: flag !== 'unsaved',
-    ready: { plan: true, shop: true, stock: true },
-    days,
-    taste: empty ? {} : { ...initialTaste },
-    lists: shopLists.map((l) => ({ ...l })),
-    shop: empty || flag === 'noshopping' ? [] : buildShopping(),
-    stock: empty ? [] : buildStock(),
-    unsaved: [],
-    undo: null,
-    changedMeals: [],
-    profile: { ...people[0] },
-    settings: { ...settings },
-    supplements: empty || flag === 'nosupplements' ? [] : structuredClone(supplements),
-  };
-  if (flag === 'loading') {
-    state.ready = { plan: false, shop: false, stock: false };
-    for (const [part, ms] of Object.entries(ARRIVAL_MS)) later(() => { state.ready[part] = true; emit(); }, ms);
+function connection(online) {
+  if (state.online !== online) {
+    state.online = online;
+    emit();
   }
-  if (flag === 'error') state.ready.plan = 'error';
-  if (flag === 'replacing') later(replacePlan, 2500);
+  // Also when it goes: the answer tells a lost connection from a sign-in that ran out.
+  refresh();
+}
+
+// ---- snapshots
+
+export function refresh() {
+  if (fetching) {
+    fetchAgain = true;
+    return fetching;
+  }
+  const mine = generation;
+  const from = source;
+  fetching = (async () => {
+    do {
+      fetchAgain = false;
+      try {
+        const snapshot = await from.load();
+        if (mine !== generation) return;
+        loadFailed = false;
+        receive(snapshot, true);
+      } catch (err) {
+        if (mine !== generation) return;
+        if (err.kind === 'expired') expire();
+        if (!server) {
+          loadFailed = true;
+          if (recompute()) emit();
+        }
+      }
+    } while (fetchAgain);
+    fetching = null;
+  })();
+  return fetching;
+}
+
+function expire() {
+  if (state.expired) return;
+  state.expired = true;
+  // Only a reload signs in again, so nothing is left to listen for.
+  stopListening?.();
+  stopListening = null;
+  notice({ kind: 'expired', message: 'Reload the page to sign in again' });
   emit();
 }
 
-if (typeof window !== 'undefined') {
-  // A route change must not wipe ticks and counts; only a different state flag restarts.
-  window.addEventListener('hashchange', () => {
-    const next = parseHash(location.hash);
-    // A move between pages changes no data, so it redraws nothing.
-    if (next.flag === state.flag) state.route = next.route; else init();
+function receive(snapshot, byOthers) {
+  const latest = (incoming ?? server)?.revision ?? -Infinity;
+  if (snapshot && snapshot.revision > latest) {
+    incoming = snapshot;
+    incomingByOthers = byOthers;
+  }
+  if (!holds) flush();
+  else if (!holdTimer) holdTimer = setTimeout(() => { holds = 0; flush(); }, HOLD_MS);
+}
+
+// A confirmed command leaves the queue only together with a snapshot that holds its change.
+function flush() {
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  const before = state.snapshot.days;
+  const mark = incomingByOthers && server?.days;
+  if (incoming) server = incoming;
+  incoming = null;
+  queue = queue.filter((c) => !c.done);
+  let changed = recompute();
+  if (mark) changed = markChanged(before) || changed;
+  if (changed) emit();
+}
+
+// A page or sheet that is moving holds updates back, so that they do not stutter it.
+export function hold() { holds++; }
+export function release() {
+  if (holds && --holds === 0 && holdTimer) flush();
+}
+
+function listenToWindow() {
+  const target = globalThis.window;
+  if (listening || !target) return;
+  listening = true;
+  const pressed = new Set();
+  let waiting = [];
+  const letGo = () => {
+    for (const timer of waiting) clearTimeout(timer);
+    for (const _ of waiting.splice(0)) release();
+  };
+  target.addEventListener('pointerdown', (e) => {
+    if (!pressed.has(e.pointerId)) hold();
+    pressed.add(e.pointerId);
+  }, true);
+  target.addEventListener('pointerup', (e) => { if (pressed.delete(e.pointerId)) waiting.push(setTimeout(letGo, CLICK_MS)); }, true);
+  target.addEventListener('pointercancel', (e) => { if (pressed.delete(e.pointerId)) release(); }, true);
+  // In a task of its own, so that everything listening for the click has had it.
+  target.addEventListener('click', () => { if (waiting.length) setTimeout(letGo, 0); }, true);
+  // A move between pages changes no data, so it redraws nothing.
+  target.addEventListener('hashchange', () => Object.assign(state, parseHash(globalThis.location.hash)));
+}
+
+function markChanged(before) {
+  const filling = new Set(queue.filter((c) => c.type === 'plan.fill').flatMap((c) => c.args.dates));
+  const old = new Map(before.map((d) => [d.date, d.meals]));
+  const fresh = [];
+  for (const day of state.snapshot.days) {
+    if (!old.has(day.date) || filling.has(day.date)) continue;
+    for (const meal of day.meals) {
+      if (!old.get(day.date).some((m) => m.slot === meal.slot && m.dish === meal.dish)) fresh.push(`m-${day.date}-${meal.slot}`);
+    }
+  }
+  if (!fresh.length) return false;
+  state.changedMeals = [...state.changedMeals, ...fresh];
+  return true;
+}
+
+export function clearChanged() {
+  state.changedMeals = [];
+  emit();
+}
+
+// The plan button of a failed first load.
+export function reload() {
+  loadFailed = false;
+  if (recompute()) emit();
+  return refresh();
+}
+
+// ---- commands
+
+// What a command changes, on a snapshot it may write to. It is also run on snapshots that already
+// hold the change, so every branch sets a value and none adds to one.
+export function applyCommand(s, { type, args: a }) {
+  const find = (list, id) => list.find((x) => x.id === id);
+  const row = () => s.shop.find((r) => r.row === a.row);
+  const put = (list, item) => { if (!find(list, item.id)) list.push(item); };
+  const drop = (list, id) => list.filter((x) => x.id !== id);
+  switch (type) {
+    case 'meal.put': {
+      const day = s.days?.find((d) => d.date === a.date);
+      if (!day) break;
+      day.meals = day.meals.filter((m) => m.slot !== a.slot);
+      if (a.dish) day.meals.push({ slot: a.slot, dish: a.dish });
+      day.meals.sort((x, y) => SLOTS.indexOf(x.slot) - SLOTS.indexOf(y.slot));
+      break;
+    }
+    case 'taste.set':
+      s.taste = s.taste.filter((t) => t.dish !== a.dish);
+      if (a.mark) s.taste.push({ dish: a.dish, mark: a.mark });
+      s.taste.sort((x, y) => (x.dish < y.dish ? -1 : 1));
+      break;
+    case 'shop.tick':
+    case 'shop.untick':
+      if (row()) row().ticked = type === 'shop.tick';
+      break;
+    case 'shop.move':
+      if (row()) row().list = a.list;
+      break;
+    case 'shop.remove':
+      s.shop = s.shop?.filter((r) => r.row !== a.row || r.needs.length);
+      if (row()) row().added = false;
+      break;
+    case 'shop.add':
+      if (s.shop && !s.shop.some((r) => r.name.trim().toLowerCase() === a.name.trim().toLowerCase())) {
+        s.shop.push({ row: `new:${a.name}`, name: a.name, amount: a.amount, unit: '', list: a.list, ticked: false, added: true, needs: [] });
+      }
+      break;
+    case 'dish.create':
+      put(s.dishes, { oneLine: '', serves: null, cookMin: null, kcal: null, protein: null, fibre: null, fat: null, carb: null, estimated: false, vitamins: {}, ingredients: [], steps: [], suits: [], removed: false, ...a });
+      break;
+    case 'dish.update':
+      Object.assign(find(s.dishes, a.id) ?? {}, a);
+      break;
+    case 'dish.remove':
+    case 'dish.restore':
+      Object.assign(find(s.dishes, a.id) ?? {}, { removed: type === 'dish.remove' });
+      break;
+    case 'kitchen.create':
+    case 'kitchen.update':
+    case 'kitchen.step': {
+      if (!s.kitchen) break;
+      if (type === 'kitchen.create') put(s.kitchen, { need: null, standing: 'not-in-plan', ...a });
+      const item = find(s.kitchen, a.id);
+      if (!item) break;
+      if (type === 'kitchen.update') {
+        if (item.kind !== a.kind && a.kind) item.need = null;
+        Object.assign(item, a);
+      }
+      // The server applies the difference once; a snapshot that no longer holds `was` has its own say.
+      if (type === 'kitchen.step' && item.amount === a.was) item.amount = a.now;
+      item.standing = standingOf(item);
+      break;
+    }
+    case 'kitchen.remove':
+      s.kitchen = s.kitchen && drop(s.kitchen, a.id);
+      break;
+    case 'me.profile':
+      Object.assign(s.me, a);
+      Object.assign(find(s.people, s.me.id) ?? {}, 'name' in a ? { name: a.name } : {}, 'picture' in a ? { picture: a.picture } : {});
+      break;
+    case 'me.body':
+      s.me.body = { ...a };
+      break;
+    case 'me.targets':
+      s.me.overrides = { ...a };
+      break;
+    case 'me.settings':
+      Object.assign(s.me.settings, a);
+      break;
+    case 'member.role':
+      Object.assign(find(s.people, a.person) ?? {}, { role: a.role });
+      if (a.person === s.me.id) s.me.role = a.role;
+      break;
+    case 'supplement.create':
+      put(s.supplements, { ...a });
+      break;
+    case 'supplement.update':
+      Object.assign(find(s.supplements, a.id) ?? {}, a);
+      break;
+    case 'supplement.remove':
+      s.supplements = drop(s.supplements, a.id);
+      break;
+    default: // plan.fill and the restores: only the server knows what comes back
+  }
+}
+
+function keyOf(type, a) {
+  switch (type) {
+    case 'shop.tick': case 'shop.untick': return `tick:${a.row}`;
+    case 'shop.add': return `shop:${a.name}`;
+    case 'shop.remove': case 'shop.move': return `row:${a.row}`;
+    case 'kitchen.step': return `count:${a.id}`;
+    case 'taste.set': return `taste:${a.dish}`;
+    case 'meal.put': return `meal:${a.date}:${a.slot}`;
+    case 'plan.fill': return 'plan';
+    case 'me.profile': return 'profile';
+    case 'me.body': case 'me.targets': return 'goals';
+    case 'me.settings': return 'settings';
+    case 'member.role': return `role:${a.person}`;
+    default: return `${type.startsWith('kitchen.') ? 'stock' : type.split('.')[0]}:${a.id}`;
+  }
+}
+
+export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+export const isOffline = () => !state.online;
+export const canChange = (kind) => !state.expired && (state.online || OFFLINE_OK.includes(kind));
+export const isUnsaved = (key) => state.unsaved.some((e) => e.key === key);
+
+// Makes one change: shown at once, sent in the background, in order. `label` names it to the person;
+// `patch(snapshot)` adds what the page knows of the outcome and the arguments do not say. The result's
+// `saved` settles to true once the change is saved, or false when it was refused or has to be retried.
+export function send(type, args, { label = '', patch, offline = false } = {}) {
+  if (!canChange(offline ? 'tick' : type)) return { ok: false, blocked: true };
+  return enqueue([{ type, args, label, patch }]);
+}
+
+function enqueue(changes) {
+  // Behind a command that is waiting to be sent again, or with no connection, a new one is not saved either.
+  const stuck = !state.online || queue.some((c) => c.failed);
+  const added = changes.map((c) => {
+    const command = { ...c, args: structuredClone(c.args), id: newId(), key: keyOf(c.type, c.args), kind: c.type, failed: stuck, done: false };
+    command.saved = new Promise((resolve) => { command.tell = resolve; });
+    if (stuck) command.tell(false);
+    return command;
   });
-  init();
+  const waiting = queue.some((c) => c.failed);
+  queue.push(...added);
+  if (recompute()) emit();
+  if (!waiting) pump();
+  const saved = Promise.all(added.map((c) => c.saved)).then((all) => all.every(Boolean));
+  const { id } = added.at(-1);
+  return stuck ? { ok: false, queued: true, id, saved } : { ok: true, id, saved };
 }
 
-// ---- people and targets
-
-export const person = (id = 'alex') => people.find((p) => p.id === id);
-export const household = () => people.map((p) => ({ id: p.id, name: p.name, firstName: p.firstName, role: p.role, targets: targets(p.id) }));
-export const supplementsOf = (id = 'alex') => state.supplements.filter((s) => s.takers.includes(id));
-export const goalsOf = (id = 'alex') => goals[id];
-
-export function targets(id = 'alex') {
-  const t = { ...person(id).targets };
-  if (id === 'alex' && state.flag === 'notarget') t.fibreG = null;
-  return t;
+function pump() {
+  if (sending) return sending;
+  const mine = generation;
+  const to = source;
+  sending = (async () => {
+    for (let command; mine === generation && (command = queue.find((c) => !c.done));) {
+      const { id, type, args, patch } = command;
+      try {
+        const snapshot = await to.send({ id, type, args }, patch);
+        if (mine !== generation) return;
+        command.done = true;
+        command.failed = false;
+        command.tell(true);
+        receive(snapshot, false);
+      } catch (err) {
+        if (mine !== generation) return;
+        if (err.kind === 'refused') {
+          command.tell(false);
+          queue = queue.filter((c) => c !== command);
+          notice({ kind: 'refused', code: err.code, message: command.label ? `${command.label} was not saved` : 'Not saved' });
+          if (recompute()) emit();
+          if (err.snapshot) receive(err.snapshot, false); else refresh();
+          continue;
+        }
+        if (err.kind === 'expired') expire();
+        for (const c of queue) {
+          if (c.done) continue;
+          c.failed = true;
+          c.tell(false);
+        }
+        if (recompute()) emit();
+        break;
+      }
+    }
+    sending = null;
+  })();
+  return sending;
 }
 
-// ---- derived values
+// Sends again what was not saved. `done` settles to {ok, saved, pending} once the answers are in;
+// the other fields are what is known at once.
+export function retry() {
+  const waiting = queue.filter((c) => c.failed && !c.done);
+  const reachable = state.online;
+  if (reachable) for (const c of waiting) c.failed = false;
+  if (recompute()) emit();
+  const done = pump().then(() => {
+    const pending = waiting.filter((c) => queue.includes(c) && !c.done).length;
+    return { ok: !pending, saved: waiting.length - pending, pending };
+  });
+  return { ok: reachable, saved: reachable ? waiting.length : 0, pending: reachable ? 0 : waiting.length, done };
+}
 
-export const dishOf = (id) => (Object.hasOwn(dishById, id) ? dishById[id] : undefined);
+export async function uploadPicture(file) {
+  if (!canChange('profile')) return { ok: false, blocked: true };
+  const mine = generation;
+  try {
+    const snapshot = await source.upload(file);
+    if (mine === generation) receive(snapshot, false);
+    return { ok: true };
+  } catch (err) {
+    if (err.kind === 'expired') expire();
+    if (err.snapshot) receive(err.snapshot, false);
+    return { ok: false, code: err.code };
+  }
+}
 
-// A meal's portion for the signed-in person.
+export function toggleTick(rowKey) {
+  const row = state.snapshot.shop.find((r) => r.row === rowKey);
+  if (!row) return { ok: false, missing: true };
+  return row.ticked
+    ? send('shop.untick', { row: rowKey }, { label: row.name })
+    : send('shop.tick', { row: rowKey, amount: row.amount }, { label: row.name });
+}
+
+const kitchenItem = (id) => state.snapshot.kitchen.find((i) => i.id === id);
+// What kitchen.create and kitchen.update take: the whole item as the person may set it.
+const itemArgs = ({ id, name, place, useSoon, kind, amount, unit, level }) => ({ id, name, place, useSoon, kind, amount, unit, level });
+
+export function changeCount(id, delta) {
+  const item = kitchenItem(id);
+  if (!item) return { ok: false, missing: true };
+  const now = Math.max(0, item.amount + delta);
+  return send('kitchen.step', { id, was: item.amount, now }, { label: item.name });
+}
+
+export function setLevel(id, level) {
+  const item = kitchenItem(id);
+  if (!item) return { ok: false, missing: true };
+  return send('kitchen.update', itemArgs({ ...item, level }), { label: item.name, offline: true });
+}
+
+export function setTaste(dish, mark) {
+  return send('taste.set', { dish, mark: mark || null }, { label: dishOf(dish)?.name ?? dish });
+}
+
+// ---- reading
+
+const dayMs = 864e5;
+const addDays = (date, n) => new Date(Date.parse(date) + n * dayMs).toISOString().slice(0, 10);
+// 0 is Monday.
+export const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
+
+export const today = () => state.snapshot.today;
+
+export function dayOf(date) {
+  const i = weekdayOf(date);
+  const meals = state.snapshot.days.find((d) => d.date === date)?.meals ?? [];
+  const order = BY_TIME[i >= 5 ? 'weekend' : 'weekday'];
+  return {
+    date, weekday: WEEKDAYS[i], short: WEEKDAYS_SHORT[i],
+    meals: [...meals].sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot))
+      .map((m) => ({ id: `m-${date}-${m.slot}`, slot: m.slot, dish: m.dish, isMain: m.slot === 'main' })),
+  };
+}
+
+// The seven days of this week, or of the one `offset` weeks away, from the person's first day of the
+// week. Null before the first snapshot and for a week the snapshot does not reach.
+export function week(offset = 0) {
+  const { today: now, daysFrom, daysTo, me } = state.snapshot;
+  if (!now) return null;
+  const first = me.settings.weekStart === 'sunday' ? 6 : 0;
+  const from = addDays(now, offset * 7 - ((weekdayOf(now) - first + 7) % 7));
+  if (from > daysTo || addDays(from, 6) < daysFrom) return null;
+  return [0, 1, 2, 3, 4, 5, 6].map((n) => dayOf(addDays(from, n)));
+}
+
+const dishMaps = new WeakMap();
+export function dishOf(id) {
+  const { dishes } = state.snapshot;
+  if (!dishMaps.has(dishes)) {
+    dishMaps.set(dishes, new Map(dishes.map((d) => [d.id, { ...d, nutrition: { kcal: d.kcal, proteinG: d.protein, fibreG: d.fibre, fatG: d.fat, carbG: d.carb } }])));
+  }
+  return dishMaps.get(dishes).get(id);
+}
+
+// One portion's figures, each null when the dish does not say.
 export function mealNutrition(meal) {
-  const n = dishById[meal.dish].nutrition;
-  const far = state.flag === 'far';
-  const f = (key) => Math.round(n[key] * (far && FAR[key] ? FAR[key] : 1));
-  return { kcal: f('kcal'), proteinG: f('proteinG'), fibreG: f('fibreG'), fatG: n.fatG, carbG: n.carbG };
+  const n = dishOf(meal.dish)?.nutrition ?? {};
+  const round = (v) => (v == null ? null : Math.round(v));
+  return { kcal: round(n.kcal), proteinG: round(n.proteinG), fibreG: round(n.fibreG), fatG: round(n.fatG), carbG: round(n.carbG) };
 }
 
-export function dayTotals(index) {
-  const meals = state.days[index].meals;
+// A day is named by its date; a number is a position in the Monday-first week of state.days.
+const mealsOn = (day) => dayOf(typeof day === 'number' ? state.days[day].date : day).meals;
+
+export function dayTotals(day) {
+  const meals = mealsOn(day);
   const sum = { kcal: 0, proteinG: 0, fibreG: 0, fatG: 0, carbG: 0 };
   for (const meal of meals) {
     const n = mealNutrition(meal);
-    for (const k of Object.keys(sum)) sum[k] += n[k];
+    for (const k of Object.keys(sum)) sum[k] += n[k] ?? 0;
   }
   return { ...sum, meals: meals.length };
 }
 
-export function vitamins(index) {
-  if (!state.days[index].meals.length) return null;
-  const taken = supplementsOf(state.me);
-  return vitaminsForDay(index).map((v) => {
-    const added = Object.fromEntries(taken.map((s) => [s.id, Math.round(((s.amounts[v.key] || 0) * s.perDay * 100) / v.need)]));
-    return { ...v, added, total: Object.values(added).reduce((a, b) => a + b, v.food) };
+// Each nutrient as a percent of a day's need: from the day's food, and from each supplement of mine.
+export function vitamins(day) {
+  const meals = mealsOn(day);
+  if (!meals.length) return null;
+  const taken = supplementsOf();
+  const dishes = meals.map((m) => dishOf(m.dish)?.vitamins ?? {});
+  return nutrients.map(({ key, label, need }) => {
+    const food = Math.round((dishes.reduce((sum, v) => sum + (v[key] ?? 0), 0) * 100) / need);
+    const added = Object.fromEntries(taken.map((s) => [s.id, Math.round(((s.amounts[key] || 0) * s.perDay * 100) / need)]));
+    return { key, label, need, food, added, total: Object.values(added).reduce((a, b) => a + b, food) };
   });
 }
 
@@ -157,19 +565,17 @@ export function batchNote(dishId, dayIndex) {
   return null;
 }
 
-export const neededFor = (item) => item.needs.map((n) => `${dishById[n.dish].name} (${state.days[n.day].short})`);
-
-export function shopProgress(listIds = state.lists.map((l) => l.id)) {
-  const items = state.shop.filter((s) => listIds.includes(s.list));
-  return { done: items.filter((s) => s.done).length, total: items.length };
+export function shopProgress(listIds = state.snapshot.lists.map((l) => l.id)) {
+  const rows = state.snapshot.shop.filter((r) => listIds.includes(r.list));
+  return { done: rows.filter((r) => r.ticked).length, total: rows.length };
 }
 
-export const standing = standingOf;
+export const standing = (item) => item.standing;
 export const levels = LEVELS;
 
 export function standingCounts() {
   const counts = { enough: 0, 'buy-more': 0, 'might-run-short': 0, 'not-in-plan': 0 };
-  for (const item of state.stock) counts[standingOf(item)]++;
+  for (const item of state.snapshot.kitchen) counts[item.standing]++;
   return counts;
 }
 export const missingCount = () => standingCounts()['buy-more'];
@@ -181,150 +587,178 @@ export function stockGroups() {
   return groups;
 }
 
-// ---- saving
+export const person = (id = state.me) => state.people.find((p) => p.id === id);
+export const household = () => state.people.map(({ id, name, firstName, role, picture, targets: t }) => ({ id, name, firstName, role, picture, targets: { ...t } }));
+export const supplementsOf = (id = state.me) => state.supplements.filter((s) => s.takers.includes(id));
+export const targets = (id) => ({ kcal: null, proteinG: null, fibreG: null, ...person(id)?.targets });
 
-export const isOffline = () => !state.online;
-export const canChange = (kind) => state.online || OFFLINE_OK.includes(kind);
-export const isUnsaved = (key) => state.unsaved.some((e) => e.key === key);
+// ---- the state
 
-// Applies the change at once. If the save cannot go through, the change stays shown and joins the retry queue.
-export function save({ kind, key, label }, apply) {
-  if (!canChange(kind)) return { ok: false, blocked: true };
-  apply();
-  const failing = !state.online || !state.mended;
-  if (failing) {
-    state.unsaved = state.unsaved.filter((e) => e.key !== key);
-    state.unsaved.push({ id: ++seq, kind, key, label });
-  } else {
-    state.unsaved = state.unsaved.filter((e) => e.key !== key);
+const firstNameOf = (name) => name.trim().split(/\s+/)[0] ?? '';
+const targetsOf = (t) => ({ kcal: t.kcal, proteinG: t.protein, fibreG: t.fibre });
+
+function view() {
+  const s = structuredClone(server ?? EMPTY);
+  // A snapshot without these has not got them yet; null days did not load.
+  const plan = server ? (s.days === null ? 'error' : s.days !== undefined) : loadFailed && 'error';
+  const ready = { plan, shop: !!server && !!s.shop, stock: !!server && !!s.kitchen };
+  for (const [key, value] of Object.entries(EMPTY)) s[key] ??= structuredClone(value);
+  for (const command of queue) {
+    applyCommand(s, command);
+    command.patch?.(s);
   }
-  emit();
-  return failing ? { ok: false, queued: true } : { ok: true };
+  const unsaved = new Map(queue.filter((c) => c.failed && !c.done).map((c) => [c.key, { id: c.id, kind: c.kind, key: c.key, label: c.label }]));
+  return { snapshot: s, ready, unsaved: [...unsaved.values()] };
 }
 
-// Offline keeps failing until the connection is back; a one-off failed save goes through on the first retry.
-export function retry() {
-  if (!state.online) { emit(); return { ok: false, pending: state.unsaved.length }; }
-  state.mended = true;
-  const saved = state.unsaved.length;
-  state.unsaved = [];
-  emit();
-  return { ok: true, saved };
+// Rebuilds the state, keeping the old object wherever nothing changed, and says whether anything did.
+function recompute() {
+  const next = view();
+  const s = next.snapshot;
+  let changed = false;
+  const keep = (holder, key, value) => {
+    if (JSON.stringify(holder[key]) === JSON.stringify(value)) return;
+    holder[key] = value;
+    changed = true;
+  };
+  state.snapshot ??= {};
+  for (const key of Object.keys(s)) keep(state.snapshot, key, s[key]);
+  keep(state, 'ready', next.ready);
+  keep(state, 'unsaved', next.unsaved);
+  adapt(keep);
+  return changed;
 }
 
-export function goOnline() {
-  state.online = true;
-  emit();
+// ---- for the screens that still read the earlier shapes; delete each with its last reader
+
+// The Monday-first week holding today, as state.days, and the other parts in the names board, dish,
+// shop, kitchen and account read.
+function adapt(keep) {
+  const s = state.snapshot;
+  const thisWeek = week(0);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => thisWeek?.find((d) => weekdayOf(d.date) === i) ?? { date: '', weekday: WEEKDAYS[i], short: WEEKDAYS_SHORT[i], meals: [] });
+  const people = s.people.map((p) => ({
+    id: p.id, name: p.name, firstName: firstNameOf(p.name), role: p.role, picture: p.picture, targets: targetsOf(p.targets),
+    ...(p.id === s.me.id && { email: s.me.email, timeZone: s.me.timeZone }),
+  }));
+  const profile = { id: s.me.id, name: s.me.name, firstName: firstNameOf(s.me.name), email: s.me.email, timeZone: s.me.timeZone, picture: people.find((p) => p.id === s.me.id)?.picture ?? null };
+  keep(state, 'me', s.me.id);
+  keep(state, 'days', days);
+  keep(state, 'todayIndex', s.today ? weekdayOf(s.today) : 0);
+  keep(state, 'people', people);
+  keep(state, 'profile', profile);
+  keep(state, 'settings', { ...s.me.settings });
+  keep(state, 'taste', Object.fromEntries(s.taste.map((t) => [t.dish, t.mark])));
+  keep(state, 'lists', s.lists);
+  keep(state, 'shop', s.shop.map((r) => ({
+    id: r.row, list: r.list, name: r.name, qty: r.amount, unit: r.unit, done: r.ticked,
+    needs: r.needs.map((n) => ({ dish: n.dishId, day: weekdayOf(n.date) })),
+  })));
+  keep(state, 'stock', s.kitchen.map((i) => ({ ...i, count: i.amount })));
+  keep(state, 'supplements', structuredClone(s.supplements));
+
+  const override = Object.fromEntries(Object.entries(targetsOf(s.me.overrides)).filter(([, v]) => v != null));
+  const body = s.me.body && { ...s.me.body, override: Object.keys(override).length ? override : null };
+  if (JSON.stringify(body) !== JSON.stringify(goals.value ?? null)) goals.value = body && Object.assign(goals.value ?? {}, body);
 }
 
-export function reloadPlan() {
-  state.ready.plan = true;
-  emit();
+export const goalsOf = (id = state.me) => (id === state.me && goals.value) || undefined;
+export const reloadPlan = reload;
+
+// Screens change objects in place inside `apply`; what differs afterwards is what gets sent.
+export function save({ kind, label }, apply) {
+  if (!canChange(kind)) return { ok: false, blocked: true };
+  const read = () => structuredClone({ settings: state.settings, goals: goals.value, people: state.people, stock: state.stock });
+  const before = read();
+  apply();
+  const after = read();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const changes = [];
+  const add = (type, args, patch) => changes.push({ type, args, label, patch });
+  if (!same(before.settings, after.settings)) add('me.settings', after.settings);
+  if (before.goals && after.goals) {
+    const { override: was, ...bodyWas } = before.goals;
+    const { override: is, ...body } = after.goals;
+    const mine = after.people.find((p) => p.id === state.me).targets;
+    // The targets that follow from the body are worked out by the server; show the screen's until then.
+    const patch = (s) => Object.assign(s.people.find((p) => p.id === s.me.id)?.targets ?? {}, { kcal: mine.kcal, protein: mine.proteinG, fibre: mine.fibreG });
+    if (!same(bodyWas, body)) add('me.body', body, patch);
+    if (!same(was, is)) add('me.targets', { kcal: is?.kcal ?? null, protein: is?.proteinG ?? null, fibre: is?.fibreG ?? null }, patch);
+  }
+  for (const p of after.people) {
+    if (before.people.find((q) => q.id === p.id)?.role !== p.role) add('member.role', { person: p.id, role: p.role });
+  }
+  for (const item of after.stock) {
+    const old = before.stock.find((i) => i.id === item.id);
+    if (same(old, item)) continue;
+    const counted = item.kind === 'count';
+    add(old ? 'kitchen.update' : 'kitchen.create', itemArgs({ ...item, amount: counted ? item.count : null, unit: counted ? item.unit : '', level: counted ? null : item.level }));
+  }
+  if (!changes.length) return { ok: true };
+  const result = enqueue(changes);
+  // The kitchen shows a banner of its own; the account pages have only what they are told.
+  if (kind !== 'stock') sayIfUnsaved(result);
+  return result.ok ? { ok: true } : { ok: false, queued: true };
 }
 
-// ---- changes the screens make
-
-export function toggleTick(itemId) {
-  const item = state.shop.find((s) => s.id === itemId);
-  if (!item) return { ok: false, missing: true };
-  return save({ kind: 'tick', key: `tick:${itemId}`, label: item.name }, () => { item.done = !item.done; });
+// The screens read the result at once, before the send has failed.
+function sayIfUnsaved(result) {
+  const waiting = () => queue.some((c) => c.failed && !c.done);
+  if (result.ok) result.saved.then((ok) => { if (!ok && waiting()) notice({ kind: 'unsaved', message: 'Not saved' }); });
+  return result;
 }
 
-export function changeCount(stockId, delta) {
-  const item = state.stock.find((s) => s.id === stockId);
-  if (!item) return { ok: false, missing: true };
-  return save({ kind: 'count', key: `count:${stockId}`, label: item.name }, () => { item.count = Math.max(0, item.count + delta); });
+export function saveProfile({ firstName, ...patch }) {
+  return sayIfUnsaved(send('me.profile', patch, { label: 'Profile' }));
 }
 
-export function setLevel(stockId, level) {
-  const item = state.stock.find((s) => s.id === stockId);
-  if (!item) return { ok: false, missing: true };
-  return save({ kind: 'count', key: `count:${stockId}`, label: item.name }, () => { item.level = level; });
-}
-
-export function setTaste(dishId, mark) {
-  return save({ kind: 'taste', key: `taste:${dishId}`, label: dishOf(dishId)?.name ?? dishId }, () => {
-    if (mark) state.taste[dishId] = mark; else delete state.taste[dishId];
-  });
-}
-
-export function saveProfile(patch) {
-  return save({ kind: 'profile', key: 'profile', label: 'Profile' }, () => { Object.assign(state.profile, patch); });
-}
-
-// The distinct supplement colours; a supplement beyond them is neutral.
-const COLOURS = 4;
-
-// A supplement keeps its colour for good, so adding or removing another never repaints it.
-export function saveSupplement({ id = `supplement-${Date.now().toString(36)}`, ...fields }) {
-  return save({ kind: 'supplement', key: `supplement:${id}`, label: fields.name }, () => {
-    const known = state.supplements.find((s) => s.id === id);
-    if (known) { Object.assign(known, fields); return; }
-    const used = state.supplements.map((s) => s.colour);
-    let colour = 0;
-    while (colour < COLOURS && used.includes(colour)) colour++;
-    state.supplements.push({ id, colour, ...fields });
-  });
+export function saveSupplement({ id, ...fields }) {
+  const known = state.supplements.find((s) => s.id === id);
+  if (known) return sayIfUnsaved(send('supplement.update', { id, ...fields }, { label: fields.name }));
+  const used = state.supplements.map((s) => s.colour);
+  let colour = 0;
+  while (colour < COLOURS && used.includes(colour)) colour++;
+  return sayIfUnsaved(send('supplement.create', { id: id ?? newId(), colour, ...fields }, { label: fields.name }));
 }
 
 export function removeSupplement(id) {
-  const index = state.supplements.findIndex((s) => s.id === id);
+  const index = state.snapshot.supplements.findIndex((s) => s.id === id);
   if (index < 0) return { ok: false, missing: true };
-  const item = state.supplements[index];
-  const change = { kind: 'supplement', key: `supplement:${id}`, label: item.name };
-  const result = save(change, () => { state.supplements.splice(index, 1); });
-  const undo = () => save(change, () => { state.supplements.splice(index, 0, item); });
+  const item = structuredClone(state.snapshot.supplements[index]);
+  const result = sayIfUnsaved(send('supplement.remove', { id }, { label: item.name }));
+  const undo = () => sayIfUnsaved(send('supplement.restore', { id }, {
+    label: item.name,
+    patch: (s) => { if (!s.supplements.some((x) => x.id === id)) s.supplements.splice(index, 0, structuredClone(item)); },
+  }));
   return { ...result, undo };
 }
 
-export function removeStock(stockId) {
-  const index = state.stock.findIndex((s) => s.id === stockId);
+export function removeStock(id) {
+  const index = state.snapshot.kitchen.findIndex((i) => i.id === id);
   if (index < 0) return { ok: false, missing: true };
-  const [item] = state.stock.splice(index, 1);
-  const result = save({ kind: 'stock', key: `stock:${stockId}`, label: item.name }, () => {});
-  if (result.blocked) { state.stock.splice(index, 0, item); return result; }
-  state.undo = { item, index };
-  emit();
+  const item = structuredClone(state.snapshot.kitchen[index]);
+  const result = send('kitchen.remove', { id }, { label: item.name });
+  if (!result.blocked) state.undo = { item, index };
   return result;
 }
 
 export function undoRemove() {
   if (!state.undo) return false;
   const { item, index } = state.undo;
-  state.stock.splice(index, 0, item);
-  state.unsaved = state.unsaved.filter((e) => e.key !== `stock:${item.id}`);
+  const result = send('kitchen.restore', { id: item.id }, {
+    label: item.name,
+    patch: (s) => { if (s.kitchen && !s.kitchen.some((x) => x.id === item.id)) s.kitchen.splice(index, 0, structuredClone(item)); },
+  });
+  if (result.blocked) return false;
   state.undo = null;
-  emit();
   return true;
 }
 
-// Fills every day without meals from the week's plan and leaves planned days alone.
+// Fills this week's days that have no meals.
 export function planEmptyDays() {
-  if (!canChange('plan')) return { ok: false, blocked: true };
-  let filled = 0;
-  state.days.forEach((day, i) => {
-    if (day.meals.length) return;
-    day.meals = buildDay(i).meals;
-    filled++;
-  });
-  if (!state.shop.length && state.flag !== 'noshopping') state.shop = buildShopping();
-  emit();
-  return { ok: true, filled };
+  const dates = state.days.filter((d) => d.date && !d.meals.length).map((d) => d.date).sort();
+  const result = send('plan.fill', { dates }, { label: 'The plan' });
+  return result.blocked ? result : { ...result, filled: dates.length };
 }
 
-// Another writer swaps two meals while the plan is open; the changed meals are marked.
-export function replacePlan() {
-  const swaps = [[3, 2, 'manti'], [4, 0, 'syrniki']];
-  for (const [d, slot, dish] of swaps) {
-    const meal = state.days[d].meals[slot];
-    if (!meal) continue;
-    meal.dish = dish;
-    state.changedMeals.push(meal.id);
-  }
-  emit();
-}
-
-export function clearChanged() {
-  state.changedMeals = [];
-  emit();
-}
+recompute();

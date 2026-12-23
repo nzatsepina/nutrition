@@ -29,7 +29,8 @@
     <figure><figcaption>Laptop, 1280 wide</figcaption><iframe id="laptop" title="Laptop"></iframe></figure>
   </main>
   <script>
-    // Needs the folder to be served over http: the app is made of ES modules, which a file:// page cannot load.
+    // Needs the repository to be served over http, such as by `python3 -m http.server`, then preview/viewer.html:
+    // the app is made of ES modules, which a file:// page cannot load, and cmd/dev does not let itself be framed.
     // Opens the kitchen's search and types something nothing matches.
     function noMatch(doc) {
       const open = doc.querySelector('.k-search-btn');
@@ -94,7 +95,7 @@
     }
     $('state').onchange = $('screen').onchange = load;
     $('theme').onchange = () => frames.forEach(applyTheme);
-    $('online').onclick = () => frames.forEach((f) => f.contentWindow.eval("import('./js/store.js').then((s) => s.goOnline())"));
+    $('online').onclick = () => frames.forEach((f) => f.contentWindow.eval("import('./main.js').then((m) => m.goOnline())"));
     load();
   </script>
 </body>

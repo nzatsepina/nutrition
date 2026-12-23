@@ -1,5 +1,5 @@
-// Command dev opens the app on this machine. It plays the sign-in, so that the app itself runs with
-// all its checks and calls nobody outside.
+// Command dev opens the development preview on this machine: the app's page on an invented household.
+// It plays the sign-in, so that the page is served with all its checks and calls nobody outside.
 package main
 
 import (
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -14,11 +15,13 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"testing/fstest"
 
 	"github.com/nzatsepina/nutrition/app"
 	"github.com/nzatsepina/nutrition/internal/access"
 	"github.com/nzatsepina/nutrition/internal/devaccess"
 	"github.com/nzatsepina/nutrition/internal/web"
+	"github.com/nzatsepina/nutrition/preview"
 )
 
 const team = "example.cloudflareaccess.com"
@@ -48,7 +51,11 @@ func run(ctx context.Context, port int) error {
 		return fmt.Errorf("%w; -port takes another one", err)
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	page := web.New(app.Files, access.New(team, audiences), log)
+	files, err := previewFiles()
+	if err != nil {
+		return err
+	}
+	page := web.New(files, access.New(team, audiences), log)
 	server := web.NewServer(signIn.Front(page, "alex@example.com"), log)
 	go func() {
 		<-ctx.Done()
@@ -59,4 +66,24 @@ func run(ctx context.Context, port int) error {
 		return err
 	}
 	return nil
+}
+
+// previewFiles lays the files out as the repository does, with the preview's page at the root.
+func previewFiles() (fs.FS, error) {
+	files := fstest.MapFS{}
+	for folder, from := range map[string]fs.FS{"app": app.Files, "preview": preview.Files} {
+		err := fs.WalkDir(from, ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(from, path)
+			files[folder+"/"+path] = &fstest.MapFile{Data: data}
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	files["index.html"] = files["preview/index.html"]
+	return files, nil
 }

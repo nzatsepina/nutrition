@@ -452,9 +452,9 @@ async function serverGoneAway(home) {
   page.browser.listeners.add(lose);
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/commands', requestStage: 'Response' }] });
   await press(page, 'button[aria-label="One more Eggs"]');
-  await sees(page, 'Not saved', `${the('.k-row', 'Eggs')}`);
   await comes(eggs, [8]);
-  await press(page, '.k-unsaved', 'Not saved');
+  // The page sends again by itself, soon enough that its mark may be gone before it is looked for.
+  await comes(() => lost, 2);
   await page.until(`!document.body.innerText.includes('Not saved')`, 'the change to be sent again');
   await sentOnce(page, eggs, [8]);
   assert.equal(lost, 2, 'not sent twice over the wire');

@@ -96,8 +96,8 @@ func TestAnotherSiteCannotWriteToTheAPI(t *testing.T) {
 		r.Header.Set(c.header, c.value)
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, r)
-		if w.Code != c.want {
-			t.Errorf("%s with %s %s: %d, want %d", c.path, c.header, c.value, w.Code, c.want)
+		if w.Code != c.want || (c.want == http.StatusForbidden && w.Body.Len() != 0) {
+			t.Errorf("%s with %s %s: %d %q, want %d and no word of why", c.path, c.header, c.value, w.Code, w.Body, c.want)
 		}
 	}
 }

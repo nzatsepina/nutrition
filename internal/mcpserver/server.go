@@ -33,17 +33,19 @@ func New(p *planner.Planner, log *slog.Logger) http.Handler {
 		// name. Every request here has proof of who signed in.
 		DisableLocalhostProtection: true,
 	})
-	sameOrigin := http.NewCrossOriginProtection().Handler(served)
+	joined := web.SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isList(r) {
+			http.Error(w, "Send one call in each request.", http.StatusBadRequest)
+			return
+		}
+		served.ServeHTTP(w, r)
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Email(r.Context()) == "" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		if isList(r) {
-			http.Error(w, "Send one call in each request.", http.StatusBadRequest)
-			return
-		}
-		sameOrigin.ServeHTTP(w, r)
+		joined.ServeHTTP(w, r)
 	})
 }
 

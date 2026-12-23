@@ -50,8 +50,8 @@ func New(files fs.FS, check *access.Checker, log *slog.Logger, handlers ...Handl
 		h.MCP = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
 	}
 	page := signedIn(mux, access.Site, check, log)
-	api := signedIn(http.NewCrossOriginProtection().Handler(limited(h.API)), access.Site, check, log)
-	// No browser calls /mcp, so it has no cross-origin check.
+	api := signedIn(SameOrigin(limited(h.API)), access.Site, check, log)
+	// Claude's handler calls SameOrigin itself, so that it holds wherever it is mounted.
 	mcp := signedIn(limited(h.MCP), access.MCP, check, log)
 	// A ServeMux here would redirect an unclean path before anybody had signed in.
 	parts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +67,15 @@ func New(files fs.FS, check *access.Checker, log *slog.Logger, handlers ...Handl
 		}
 	})
 	return logged(secured(parts), log)
+}
+
+// SameOrigin refuses, saying nothing, a browser's request to change something from another site's page.
+func SameOrigin(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	return protection.Handler(next)
 }
 
 const (

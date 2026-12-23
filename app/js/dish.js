@@ -118,7 +118,8 @@ export function mount({ store }) {
 
   /* ---------- vitamins and minerals ---------- */
 
-  function openVitamins(date) {
+  // The sheet's title line and body as they now are.
+  function vitaminsOf(date) {
     const { snapshot } = state();
     const valid = snapshot.days.some((d) => d.date === date);
     const rows = valid ? store.vitamins(date) : null;
@@ -145,11 +146,26 @@ export function mount({ store }) {
             h('span.vit-total.num', `${r.total}%`));
         })));
     }
-    const sheet = openSheet({ title: 'Vitamins and minerals', body, route: valid ? `#vitamins/${date}` : '#vitamins' });
     const when = valid ? (date === store.today() ? 'today' : store.dayOf(date).weekday) : null;
-    const head = sheet.el.querySelector('.bsheet-head');
-    const sub = when && h('p.vit-sub', `${snapshot.me.name.trim().split(/\s+/)[0]}, ${when}`);
-    if (sub) head.firstElementChild.after(sub);
+    const who = when ? `${snapshot.me.name.trim().split(/\s+/)[0]}, ${when}` : '';
+    // Everything the body is drawn from, to tell whether it would now be another.
+    return { valid, who, body, shown: JSON.stringify([valid, rows, sources.map((s) => [s.label, s.colour])]) };
+  }
+
+  function openVitamins(date) {
+    let now = vitaminsOf(date);
+    const sub = h('p.vit-sub', now.who);
+    sub.hidden = !now.who;
+    // Only the body's content is replaced, so the sheet keeps its place and what has focus.
+    const unsubscribe = store.subscribe(() => {
+      const next = vitaminsOf(date);
+      sub.textContent = next.who;
+      sub.hidden = !next.who;
+      if (next.shown !== now.shown) sheet.body.replaceChildren(next.body);
+      now = next;
+    });
+    const sheet = openSheet({ title: 'Vitamins and minerals', body: now.body, route: now.valid ? `#vitamins/${date}` : '#vitamins', onClose: unsubscribe });
+    sheet.el.querySelector('.bsheet-head').firstElementChild.after(sub);
     sheet.el.classList.add('vit-sheet');
     return sheet;
   }

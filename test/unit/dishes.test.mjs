@@ -8,6 +8,8 @@ class Node {
   get children() { return this.childNodes.filter((k) => k instanceof El); }
   get firstChild() { return this.childNodes[0] ?? null; }
   get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get firstElementChild() { return this.children[0] ?? null; }
+  after(node) { this.parent.insertBefore(node, this.parent.childNodes[this.parent.childNodes.indexOf(this) + 1] ?? null); }
   get isConnected() { return this === document.body || !!this.parent?.isConnected; }
   get textContent() { return this.childNodes.map((k) => k.textContent).join(''); }
   set textContent(text) { this.replaceChildren(new Text(text)); }
@@ -347,6 +349,27 @@ test('what is not a number is marked, and the dish is not saved with something e
   protein.type('');
   assert.equal(protein.getAttribute('aria-invalid'), 'false');
   assert.equal(button('Save', form).disabled, false);
+});
+
+test('the open vitamins sheet follows the meals and the supplements, and nothing else redraws it', async () => {
+  await open();
+  kit.open(`vitamins/${example.today}`);
+  const sheet = last('.bsheet');
+  const rows = () => sheet.querySelector('.vit-rows');
+  const drawn = rows();
+  const close = sheet.querySelector('[aria-label="Close"]');
+  close.focus();
+  store.setTaste(porridge.id, 'love');
+  assert.equal(rows(), drawn);
+  const before = sheet.textContent;
+  store.send('meal.put', { date: example.today, slot: 'main', dish: null, was: 'd-borscht' });
+  assert.equal(last('.bsheet'), sheet);
+  assert.notEqual(sheet.textContent, before);
+  assert.equal(document.activeElement, close);
+  const [{ id, name }] = store.supplementsOf();
+  assert.match(sheet.textContent, new RegExp(name));
+  store.send('supplement.remove', { id });
+  assert.doesNotMatch(sheet.textContent, new RegExp(name));
 });
 
 test('a taste mark is sent, and after the sign-in ran out asks for a reload', async () => {

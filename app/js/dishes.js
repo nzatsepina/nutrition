@@ -51,6 +51,14 @@ export function changesOf(before, after) {
   return Object.fromEntries(Object.entries(fieldsOf(after)).filter(([key, v]) => JSON.stringify(v) !== JSON.stringify(was[key])));
 }
 
+const NAMES = { name: 'Name', serves: 'Portions', cookMin: 'Minutes to cook', ingredients: 'Ingredients', steps: 'Steps', ...Object.fromEntries(FIGURES) };
+
+function shownValue(key, value) {
+  if (key === 'ingredients') return value.map((i) => [i.name, i.amount].filter(Boolean).join(' ')).join(', ') || 'none';
+  if (key === 'steps') return value.join(' ') || 'none';
+  return value ?? 'none';
+}
+
 // The place of the first ingredient with an amount and no name, which the server would refuse; -1 if none.
 export const unnamedIngredient = (draft) => draft.ingredients.findIndex((i) => !i.name.trim() && i.amount.trim());
 
@@ -74,8 +82,6 @@ export function reconcile(parent, nodes) {
 
 /* ---------- saying how it went ---------- */
 
-const offline = () => toast('Needs a connection');
-
 const notSaved = () => {
   if (!store.getState().expired) toast('Not saved', { action: { label: 'Retry', onclick: () => store.retry() } });
 };
@@ -90,6 +96,10 @@ async function outcome(result, key) {
 function connectionNote() {
   const el = h('div');
   let shown = '';
+  const retry = () => {
+    if (store.getState().expired) store.blocked();
+    else if (!store.retry().ok) toast('Still offline');
+  };
   el.update = () => {
     const st = store.getState();
     const n = st.unsaved.length;
@@ -99,7 +109,7 @@ function connectionNote() {
     el.replaceChildren(...(!text ? [] : [h('div.k-banner', { role: 'status' },
       icon(st.online ? 'alert' : 'offline'),
       h('span', text),
-      h('button.btn.small.soft', { type: 'button', onclick: () => { if (!store.retry().ok) toast('Still offline'); } }, icon('refresh'), 'Retry'))]));
+      h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))]));
   };
   return el;
 }
@@ -198,7 +208,12 @@ const textInput = (object, key, label, maxlength) => {
 
 // `dish` is the one being edited, or null for a new one, which may start from a typed name.
 function openForm(dish, name = '') {
+  // What the form opened on: what was typed is told from `original`, and the server is told `opened`,
+  // so that it refuses to write over a change made meanwhile.
+  let opened = dish && structuredClone(dish);
   const original = dish && draftOf(dish);
+  const present = h('div', { role: 'status' });
+  let unwatch = null;
   const draft = draftOf(dish);
   if (name) draft.name = name.slice(0, LIMITS.name);
   const id = dish?.id ?? store.newId();
@@ -245,6 +260,7 @@ function openForm(dish, name = '') {
   const section = (title, ...kids) => h('section.ac-section', h('h2.ac-head', title), kids);
 
   const content = h('div.ac-page',
+    present,
     h('label.field', h('span.label', 'Name'), nameInput),
     h('div.ac-pair',
       h('div.field', h('span.label', 'Portions'), h('div.ac-step', { role: 'group', 'aria-label': 'Portions' }, less, count, more)),
@@ -256,7 +272,7 @@ function openForm(dish, name = '') {
 
   const page = push({
     title: dish ? 'Edit dish' : 'Add a dish', route: dish ? `dish-edit/${id}` : 'dish-new', right: save, body: content,
-    onClose: () => { left = true; },
+    onClose: () => { left = true; unwatch?.(); },
   });
   check();
 
@@ -265,21 +281,33 @@ function openForm(dish, name = '') {
     if (missing >= 0) return ingredients.box.children[missing].querySelector('input').focus();
     const changes = original ? changesOf(original, draft) : fieldsOf(draft);
     if (original && !Object.keys(changes).length) return page.close();
+    const was = original && Object.fromEntries(Object.keys(changes).map((key) => [key, opened[key]]));
     const figuresChanged = original && FIGURES.some(([key]) => key in changes);
-    const result = store.send(original ? 'dish.update' : 'dish.create', { id, ...changes }, {
+    unwatch?.();
+    present.replaceChildren();
+    let code = '';
+    const stop = store.onNotice((n) => { code = n.code; });
+    const result = store.send(original ? 'dish.update' : 'dish.create', { id, ...changes, ...(original && { was }) }, {
       label: draft.name.trim(),
       patch: figuresChanged ? (s) => { const d = s.dishes.find((x) => x.id === id); if (d) d.estimated = false; } : undefined,
     });
-    if (result.blocked) return offline();
+    if (result.blocked) {
+      stop();
+      return store.blocked();
+    }
     // Nothing typed while the answer is on its way could be sent.
     sending = true;
     content.inert = true;
     check();
     const how = await outcome(result, `dish:${id}`);
+    stop();
     sending = false;
     content.inert = false;
     check();
-    if (how === 'refused') return;
+    if (how === 'refused') {
+      if (original && code === 'changed' && !left) showPresent(Object.keys(changes));
+      return;
+    }
     if (!left) {
       page.close();
       if (!original) go(`dish/${id}`);
@@ -288,12 +316,32 @@ function openForm(dish, name = '') {
     else notSaved();
   }
 
+  // What the dish holds now where it has moved on. The next save replaces this, and keeps what was typed.
+  function showPresent(keys) {
+    const moved = new Set();
+    const show = () => {
+      const now = store.dishOf(id);
+      if (!now) return;
+      for (const key of keys) {
+        if (JSON.stringify(now[key]) === JSON.stringify(opened[key])) continue;
+        opened = { ...opened, [key]: structuredClone(now[key]) };
+        original[key] = draftOf(now)[key];
+        moved.add(key);
+      }
+      present.replaceChildren(...[...moved].map((key) => h('p.ds-replaces', `${NAMES[key]} now: ${shownValue(key, opened[key])}`)));
+      if (moved.size) present.scrollIntoView?.({ block: 'nearest' });
+    };
+    // The refusal's snapshot may still be held back by a press or a movement.
+    unwatch = store.subscribe(show);
+    show();
+  }
+
   function remove() {
     const gone = store.getState().snapshot.dishes.find((d) => d.id === id);
     const copy = gone && structuredClone(gone);
     const label = original.name;
     const result = store.send('dish.remove', { id }, { label });
-    if (result.blocked) return offline();
+    if (result.blocked) return store.blocked();
     page.close();
     // The page of the dish lies under its form, and goes with it.
     if (store.parseHash(location.hash).route === `dish/${id}`) back();
@@ -305,7 +353,7 @@ function openForm(dish, name = '') {
             label,
             patch: (s) => { if (copy && !s.dishes.some((d) => d.id === id)) s.dishes.push({ ...copy, removed: false }); },
           });
-          if (undone.blocked) offline();
+          if (undone.blocked) store.blocked();
         },
       },
     });
@@ -359,7 +407,7 @@ function openPlace(id) {
     const label = store.dishOf(id)?.name;
     const { put, undo } = placing(date, slot, id, shown);
     const result = store.send('meal.put', put, { label });
-    if (result.blocked) return offline();
+    if (result.blocked) return store.blocked();
     sending = true;
     draw();
     const how = await outcome(result, `meal:${date}:${put.slot}`);
@@ -374,7 +422,7 @@ function openPlace(id) {
         label: 'Undo',
         onclick: async () => {
           const undone = store.send('meal.put', undo, { label });
-          if (undone.blocked) return offline();
+          if (undone.blocked) return store.blocked();
           if (await outcome(undone, `meal:${date}:${put.slot}`) === 'kept') notSaved();
         },
       },

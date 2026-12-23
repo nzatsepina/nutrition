@@ -27,7 +27,9 @@ export function mount({ store }) {
     let drawnTaste = null;
     let page = null;
 
-    const choose = (mark) => store.setTaste(id, markOf(id) === mark ? null : mark);
+    const choose = (mark) => {
+      if (store.setTaste(id, markOf(id) === mark ? null : mark).blocked) store.blocked();
+    };
 
     function drawTaste() {
       const current = markOf(id);
@@ -50,6 +52,7 @@ export function mount({ store }) {
     }
 
     function retry() {
+      if (state().expired) return store.blocked();
       store.retry();
       if (keys.some((key) => store.isUnsaved(key))) toast('Still not saved');
       drawTaste();

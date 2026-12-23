@@ -1,9 +1,119 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, test } from 'node:test';
 
-// The screens' modules look up the page's frame as they load; these tests draw nothing.
-globalThis.document = { getElementById: () => ({ addEventListener() {} }) };
-const { draftOf, fieldsOf, changesOf, unnamedIngredient, placing, matching, reconcile } = await import('../../app/js/dishes.js');
+// A small stand-in for the document: the tree, classes, attributes, events and simple selectors.
+class Node {
+  constructor() { this.childNodes = []; this.parent = null; this.detached = 0; }
+  get children() { return this.childNodes.filter((k) => k instanceof El); }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get isConnected() { return this === document.body || !!this.parent?.isConnected; }
+  get textContent() { return this.childNodes.map((k) => k.textContent).join(''); }
+  set textContent(text) { this.replaceChildren(new Text(text)); }
+  contains(other) { return other === this || this.childNodes.some((k) => k.contains(other)); }
+  remove() {
+    if (!this.parent) return;
+    writes++;
+    this.detached++;
+    if (this.contains(document.activeElement)) document.activeElement = document.body;
+    this.parent.childNodes.splice(this.parent.childNodes.indexOf(this), 1);
+    this.parent = null;
+  }
+  insertBefore(node, ref) {
+    node.remove();
+    writes++;
+    node.parent = this;
+    this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, node);
+  }
+  append(...kids) { for (const k of kids) this.insertBefore(k instanceof Node ? k : new Text(k), null); }
+  replaceChildren(...kids) { for (const k of [...this.childNodes]) k.remove(); this.append(...kids); }
+}
+class Text extends Node {
+  constructor(text) { super(); this.text = String(text); }
+  get textContent() { return this.text; }
+}
+class El extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, { tag, attrs: {}, dataset: {}, listeners: {}, names: new Set(), value: '', hidden: false, disabled: false });
+    this.style = { setProperty() {} };
+    this.classList = {
+      add: (...n) => n.forEach((x) => this.names.add(x)),
+      remove: (...n) => n.forEach((x) => this.names.delete(x)),
+      contains: (n) => this.names.has(n),
+      toggle: (n, on = !this.names.has(n)) => (on ? this.names.add(n) : this.names.delete(n)),
+    };
+  }
+  set innerHTML(_) {}
+  setAttribute(k, v) { writes++; this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
+  type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
+  focus() { if (this.isConnected) document.activeElement = this; }
+  getBoundingClientRect() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+  matches(selector) {
+    return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
+      if (part[0] === '.') return this.names.has(part.slice(1));
+      if (part[0] !== '[') return this.tag === part;
+      const [, key, value] = /^\[([\w-]+)(?:="(.*)")?\]$/.exec(part);
+      const held = key.startsWith('data-') ? this.dataset[key.slice(5)] : this.attrs[key];
+      return value === undefined ? held !== undefined : held === value;
+    });
+  }
+  closest(selector) { return this.matches(selector) ? this : this.parent?.closest?.(selector) ?? null; }
+  querySelectorAll(selector) {
+    const parts = selector.match(/(\[[^\]]*\]|[^\s[])+/g);
+    const found = [];
+    const walk = (node) => {
+      for (const k of node.children) {
+        let at = k;
+        let i = parts.length - 1;
+        if (k.matches(parts[i])) {
+          for (i--; i >= 0 && (at = at.parent); ) if (at.matches?.(parts[i])) i--;
+          if (i < 0) found.push(k);
+        }
+        walk(k);
+      }
+    };
+    walk(this);
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+}
+
+let writes = 0; // how often the tree or an attribute was written
+const byId = {};
+const body = new El('body');
+globalThis.Node = Node;
+globalThis.document = {
+  body,
+  activeElement: body,
+  documentElement: new El('html'),
+  createElement: (tag) => new El(tag),
+  createTextNode: (text) => new Text(text),
+  getElementById: (id) => {
+    if (!byId[id]) body.append((byId[id] = new El('div')));
+    return byId[id];
+  },
+};
+body.addEventListener = () => {};
+globalThis.document.addEventListener = () => {};
+globalThis.window = new EventTarget();
+globalThis.location = { pathname: '/', search: '', hash: '' };
+const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
+globalThis.history = { pushState: write, replaceState: write };
+globalThis.requestAnimationFrame = () => 0;
+
+const store = await import('../../app/js/store.js');
+const kit = await import('../../app/js/kit.js');
+const dishes = await import('../../app/js/dishes.js');
+const dishPage = await import('../../app/js/dish.js');
+const { draftOf, fieldsOf, changesOf, unnamedIngredient, placing, matching, reconcile } = dishes;
+dishes.mount();
+dishPage.mount({ store });
+store.onNotice(({ message }) => kit.toast(message));
 
 const dish = {
   id: 'd1', name: 'Lentil soup', oneLine: 'Warm', serves: null, cookMin: 35, kcal: 420.5, protein: 24, fibre: null, fat: 9, carb: 50,
@@ -72,4 +182,114 @@ test('a narrowed list moves no row that is already in place', () => {
   reconcile(parent, [a, b, c]);
   assert.deepEqual(moved, ['b']);
   assert.deepEqual(parent.children, [a, b, c]);
+});
+
+/* ---------- the screens ---------- */
+
+const example = JSON.parse(readFileSync(new URL('../../internal/planner/testdata/snapshot.json', import.meta.url), 'utf8'));
+const snapshot = (revision = example.revision, change) => {
+  const s = { ...structuredClone(example), revision };
+  change?.(s);
+  return s;
+};
+const porridge = example.dishes[0];
+const settle = () => new Promise((r) => setImmediate(r));
+const button = (text, root) => root.querySelectorAll('button').find((b) => b.textContent === text);
+const inputs = (label, root) => root.querySelectorAll(`input[aria-label="${label}"]`);
+const said = () => document.body.querySelectorAll('.toast').map((t) => t.textContent);
+const last = (selector) => document.body.querySelectorAll(selector).at(-1);
+
+// A source the test answers by hand: every send waits until it is told what came back.
+async function open() {
+  const source = {
+    sends: [],
+    keeps: false,
+    load: async () => snapshot(),
+    send: (command) => new Promise((resolve, reject) => source.sends.push({ command, resolve, reject })),
+    listen: () => () => {},
+  };
+  await store.start(source);
+  return source;
+}
+const sent = (source) => source.sends.map(({ command: { type, args } }) => [type, args]);
+const failure = (kind, extra) => Object.assign(new Error(kind), { kind }, extra);
+
+beforeEach((t) => t.mock.timers.enable({ apis: ['setTimeout'] }));
+afterEach(() => {
+  for (let i = 0; i < 3; i++) kit.back();
+  for (const el of document.body.querySelectorAll('.bsheet')) el.querySelector('[aria-label="Close"]').click();
+  for (const el of [...document.body.querySelectorAll('.bsheet'), ...document.body.querySelectorAll('.toast'), ...document.body.querySelectorAll('.page')]) el.remove();
+});
+
+async function editing() {
+  const source = await open();
+  kit.open(`dish-edit/${porridge.id}`);
+  return { source, form: last('.page') };
+}
+
+test('an edit sends only the fields that changed, each with what it held when the form opened', async () => {
+  const { source, form } = await editing();
+  inputs('Name', form)[0].type('Pear porridge');
+  inputs('Amount', form)[1].type('500 ml');
+  button('Save', form).click();
+  const ingredients = porridge.ingredients.map((i) => (i.name === 'Milk' ? { ...i, amount: '500 ml' } : i));
+  assert.deepEqual(sent(source), [['dish.update', {
+    id: porridge.id, name: 'Pear porridge', ingredients, was: { name: porridge.name, ingredients: porridge.ingredients },
+  }]]);
+});
+
+test('a refused edit keeps what was typed, shows what the dish holds now and replaces that next', async () => {
+  const { source, form } = await editing();
+  const theirs = [...porridge.ingredients, { name: 'Honey', amount: '1 tsp' }];
+  inputs('Amount', form)[1].type('500 ml');
+  button('Save', form).click();
+  source.sends[0].reject(failure('refused', { code: 'changed', snapshot: snapshot(43, (s) => { s.dishes[0].ingredients = theirs; s.dishes[0].cookMin = 20; }) }));
+  await settle();
+  assert.equal(inputs('Amount', form)[1].value, '500 ml');
+  assert.match(form.textContent, /Honey 1 tsp/);
+  button('Save', form).click();
+  const { was, ...args } = source.sends[1].command.args;
+  assert.deepEqual(Object.keys(args), ['id', 'ingredients'], 'a field left alone was sent');
+  assert.deepEqual(was, { ingredients: theirs });
+  assert.equal(args.ingredients[1].amount, '500 ml');
+});
+
+test('an edit kept to be sent again is not called saved', async () => {
+  const { source, form } = await editing();
+  inputs('Name', form)[0].type('Pear porridge');
+  button('Save', form).click();
+  source.sends[0].reject(failure('unreached'));
+  await settle();
+  await settle();
+  assert.deepEqual(said().filter((t) => /saved/i.test(t)).map((t) => t.startsWith('Not saved')), [true]);
+});
+
+test('after the sign-in ran out, saving a dish asks for a reload', async () => {
+  const { source, form } = await editing();
+  store.setTaste(porridge.id, 'love');
+  source.sends[0].reject(failure('expired'));
+  await settle();
+  for (const el of document.body.querySelectorAll('.toast')) el.remove();
+  inputs('Name', form)[0].type('Pear porridge');
+  button('Save', form).click();
+  assert.deepEqual(said(), ['Reload the page to sign in again']);
+});
+
+test('adding to the week says what the meal held', async () => {
+  const source = await open();
+  kit.open(`dish-day/${porridge.id}`);
+  button('Replace', last('.bsheet')).click();
+  assert.deepEqual(sent(source), [['meal.put', { date: example.today, slot: 'main', dish: porridge.id, was: 'd-borscht' }]]);
+});
+
+test('a taste mark is sent, and after the sign-in ran out asks for a reload', async () => {
+  const source = await open();
+  kit.open(`dish/${porridge.id}`);
+  button('Love', last('.page')).click();
+  assert.deepEqual(sent(source), [['taste.set', { dish: porridge.id, mark: 'love' }]]);
+  source.sends[0].reject(failure('expired'));
+  await settle();
+  for (const el of document.body.querySelectorAll('.toast')) el.remove();
+  button('Fine', last('.page')).click();
+  assert.deepEqual(said(), ['Reload the page to sign in again']);
 });

@@ -376,6 +376,12 @@ export function register(name, fn) {
   routes.set(name, fn);
 }
 
+// Opens what a route names, as following a link to it would.
+export function open(route) {
+  const [name, ...args] = route.replace(/^\//, '').split('/');
+  routes.get(name)?.(args);
+}
+
 function onHash() {
   const { route: hash } = parseHash(location.hash);
   for (const [route, close] of overlays) if (route !== hash) close();
@@ -385,8 +391,7 @@ function onHash() {
     while (pages.length > at + 1) closeTop();
     return;
   }
-  const [name, ...args] = hash.replace(/^\//, '').split('/');
-  routes.get(name)?.(args);
+  open(hash);
 }
 
 export function startRouting() {

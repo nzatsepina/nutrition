@@ -189,12 +189,12 @@ test('one fetch is on its way at a time and at most one waits', async () => {
 test('a slice that did not change stays the same object', async () => {
   const { source, st } = await open();
   const { dishes, days } = st.snapshot;
-  const { lists, stock } = st;
+  const { lists, kitchen } = st.snapshot;
   await arrive(source, snapshot(43, (s) => { s.shop = []; }));
   assert.equal(st.snapshot.dishes, dishes);
   assert.equal(st.snapshot.days, days);
-  assert.equal(st.lists, lists);
-  assert.equal(st.stock, stock);
+  assert.equal(st.snapshot.lists, lists);
+  assert.equal(st.snapshot.kitchen, kitchen);
 });
 
 test('a snapshot waits for a press to deliver its click', async (t) => {
@@ -272,17 +272,9 @@ test('a person with no targets and a dish with no figures break no calculation',
   const { store, st } = await open(snapshot(42, (s) => {
     s.me = { ...s.me, id: 'p-robin', body: null, overrides: { kcal: null, protein: null, fibre: null } };
   }));
-  assert.equal(st.me, 'p-robin');
+  assert.equal(st.snapshot.me.id, 'p-robin');
   assert.deepEqual(store.targets(), { kcal: null, proteinG: null, fibreG: null });
-  assert.equal(store.goalsOf(), undefined);
   assert.deepEqual(store.dayTotals('2030-03-20'), { kcal: 400, proteinG: 24, fibreG: 13, fatG: 8, carbG: 58, meals: 2 });
-});
-
-test('a screen that changes a kitchen item in place sends what differs', async () => {
-  const { store, source, st } = await open();
-  store.save({ kind: 'stock', label: 'Rice' }, () => { st.stock.find((i) => i.id === 'k-rice').level = 'plenty'; });
-  assert.deepEqual(source.sends[0].command.args, { id: 'k-rice', level: 'plenty' });
-  assert.equal(source.sends[0].command.type, 'kitchen.update');
 });
 
 test('a send says afterwards whether it was saved', async () => {
@@ -577,13 +569,6 @@ test('a change of one thing sends that thing alone', async () => {
   };
   store.setLevel('k-rice', 'out');
   assert.deepEqual(await next(), { id: 'k-rice', level: 'out' });
-  store.save({ kind: 'settings', label: 'Settings' }, () => { st.settings.weekStart = 'sunday'; });
-  assert.deepEqual(await next(), { weekStart: 'sunday' });
-  store.saveProfile({ name: 'Sam Other', timeZone: st.profile.timeZone });
-  assert.deepEqual(await next(), { name: 'Sam Other' });
-  const sent = source.sends.length;
-  store.saveProfile({ name: st.profile.name });
-  assert.equal(source.sends.length, sent, 'nothing differs, so nothing is sent');
 });
 
 test('a dish typed in by hand is never new to you', async () => {
@@ -750,12 +735,12 @@ for (const [which, revision] of [['the same', example.revision], ['a newer', exa
     const { store, source, st, storage, notices } = page;
     let reloads = 0;
     location.reload = () => { reloads++; };
-    store.removeStock('k-rice');
+    store.send('kitchen.remove', { id: 'k-rice' });
     source.sends[0].reject(unreachable());
     await settle();
     const tick = store.toggleTick('r-beef');
     store.send('me.targets', { kcal: 1500, protein: null, fibre: null });
-    assert.notEqual(store.goalsOf(), undefined);
+    assert.equal(st.snapshot.me.overrides.kcal, 1500);
 
     comeBack(page);
     source.loads.at(-1).resolve(robins(revision));
@@ -765,8 +750,7 @@ for (const [which, revision] of [['the same', example.revision], ['a newer', exa
 
     assert.equal(st.snapshot.me.id, 'p-robin');
     assert.equal(st.snapshot.me.body, null);
-    assert.equal(store.goalsOf(), undefined);
-    assert.equal(st.undo, null);
+    assert.equal(st.snapshot.me.overrides.kcal, null);
     assert.equal(row(st, 'r-beef').ticked, false);
     assert.deepEqual([st.unsaved, notices], [[], []]);
     assert.equal(await tick.saved, false);

@@ -13,9 +13,9 @@
 import { LEVELS, WEEKDAYS, WEEKDAYS_SHORT, nutrients, standingOf } from './data.js';
 
 // The address hash carries a route and a state flag, in any of three forms:
-//   #day/2                 route only
-//   #offline               state flag only (the bare name)
-//   #day/2?state=offline   route plus state flag (also #state=offline, #day/2&state=offline)
+//   #day/2030-03-13                 route only
+//   #offline                        state flag only (the bare name)
+//   #day/2030-03-13?state=offline   route plus state flag (also #state=offline, #day/2030-03-13&state=offline)
 // A flag changes only what the development preview makes up.
 export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'emptyday', 'halfplanned', 'nosupplements', 'ready'];
 
@@ -62,7 +62,6 @@ const EMPTY = {
 const state = {};
 const listeners = new Set();
 const noticeListeners = new Set();
-const goals = {}; // one object for as long as the page is open, refreshed in place
 
 let source = null;
 let stopListening = null;
@@ -97,8 +96,7 @@ export function subscribe(fn) {
 export function emit() {
   for (const fn of [...listeners]) fn(state);
 }
-// fn({kind, message}), kind being 'refused' (with its code), 'expired', 'offline' or 'unsaved': something to
-// tell the person.
+// fn({kind, message}), kind being 'refused' (with its code), 'expired' or 'offline': something to tell the person.
 export function onNotice(fn) {
   noticeListeners.add(fn);
   return () => noticeListeners.delete(fn);
@@ -158,7 +156,7 @@ export function start(from) {
   owed = false;
   leaving = false;
   const { route, flag } = parseHash(globalThis.location?.hash);
-  Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [], undo: null });
+  Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [] });
   listenToWindow();
   recompute();
   emit();
@@ -307,8 +305,6 @@ function forgetPerson() {
   owner = '';
   renamed.clear();
   sendAgain.reset();
-  goals.value = null;
-  state.undo = null;
   state.changedMeals = [];
 }
 
@@ -801,7 +797,7 @@ export function setTaste(dish, mark) {
 const dayMs = 864e5;
 const addDays = (date, n) => new Date(Date.parse(date) + n * dayMs).toISOString().slice(0, 10);
 // 0 is Monday.
-export const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
+const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
 
 export const today = () => state.snapshot.today;
 
@@ -843,11 +839,8 @@ export function mealNutrition(meal) {
   return { kcal: round(n.kcal), proteinG: round(n.proteinG), fibreG: round(n.fibreG), fatG: round(n.fatG), carbG: round(n.carbG) };
 }
 
-// A day is named by its date. A number is a position in state.days: that branch goes with state.days.
-const mealsOn = (day) => dayOf(typeof day === 'number' ? state.days[day].date : day).meals;
-
-export function dayTotals(day) {
-  const meals = mealsOn(day);
+export function dayTotals(date) {
+  const { meals } = dayOf(date);
   const sum = { kcal: 0, proteinG: 0, fibreG: 0, fatG: 0, carbG: 0 };
   for (const meal of meals) {
     const n = mealNutrition(meal);
@@ -857,8 +850,8 @@ export function dayTotals(day) {
 }
 
 // Each nutrient as a percent of a day's need: from the day's food, and from each supplement of mine.
-export function vitamins(day) {
-  const meals = mealsOn(day);
+export function vitamins(date) {
+  const { meals } = dayOf(date);
   if (!meals.length) return null;
   const taken = supplementsOf();
   const dishes = meals.map((m) => dishOf(m.dish)?.vitamins ?? {});
@@ -885,14 +878,15 @@ export function standingCounts() {
 export const missingCount = () => standingCounts()['buy-more'];
 
 // A use-soon item sits in the use-soon group only; its place stays on the item.
-const grouped = (items) => {
+export function kitchenGroups() {
   const groups = { useSoon: [], fridge: [], freezer: [], pantry: [] };
-  for (const item of items) groups[item.useSoon ? 'useSoon' : item.place].push(item);
+  for (const item of state.snapshot.kitchen) groups[item.useSoon ? 'useSoon' : item.place].push(item);
   return groups;
-};
-export const kitchenGroups = () => grouped(state.snapshot.kitchen);
+}
 
 export const supplementsOf = (id = state.snapshot.me.id) => state.snapshot.supplements.filter((s) => s.takers.includes(id));
+
+const targetsOf = (t) => ({ kcal: t.kcal, proteinG: t.protein, fibreG: t.fibre });
 
 // A member's daily targets, in the names mealNutrition and dayTotals use; each null until known.
 export function targets(id = state.snapshot.me.id) {
@@ -901,9 +895,6 @@ export function targets(id = state.snapshot.me.id) {
 }
 
 // ---- the state
-
-const firstNameOf = (name) => name.trim().split(/\s+/)[0] ?? '';
-const targetsOf = (t) => ({ kcal: t.kcal, proteinG: t.protein, fibreG: t.fibre });
 
 function view() {
   const s = structuredClone(server ?? EMPTY);
@@ -938,151 +929,7 @@ function recompute() {
   for (const key of Object.keys(s)) keep(state.snapshot, key, s[key]);
   keep(state, 'ready', next.ready);
   keep(state, 'unsaved', next.unsaved);
-  adapt(keep);
   return changed;
-}
-
-// ---- for the screens that still read the earlier shapes; delete each with its last reader
-
-// The Monday-first week holding today, as state.days, and the other parts in the names board, dish,
-// shop, kitchen and account read.
-function adapt(keep) {
-  const s = state.snapshot;
-  const thisWeek = week(0);
-  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => thisWeek?.find((d) => weekdayOf(d.date) === i) ?? { date: '', weekday: WEEKDAYS[i], short: WEEKDAYS_SHORT[i], meals: [] });
-  const people = s.people.map((p) => ({
-    id: p.id, name: p.name, firstName: firstNameOf(p.name), role: p.role, picture: p.picture, targets: targetsOf(p.targets),
-    ...(p.id === s.me.id && { email: s.me.email, timeZone: s.me.timeZone }),
-  }));
-  const profile = { id: s.me.id, name: s.me.name, firstName: firstNameOf(s.me.name), email: s.me.email, timeZone: s.me.timeZone, picture: people.find((p) => p.id === s.me.id)?.picture ?? null };
-  keep(state, 'me', s.me.id);
-  keep(state, 'days', days);
-  keep(state, 'todayIndex', s.today ? weekdayOf(s.today) : 0);
-  keep(state, 'people', people);
-  keep(state, 'profile', profile);
-  keep(state, 'settings', { ...s.me.settings });
-  keep(state, 'taste', Object.fromEntries(s.taste.map((t) => [t.dish, t.mark])));
-  keep(state, 'lists', s.lists);
-  keep(state, 'shop', s.shop.map((r) => ({
-    id: r.row, list: r.list, name: r.name, qty: r.amount, unit: r.unit, done: r.ticked,
-    needs: r.needs.map((n) => ({ dish: n.dishId, day: weekdayOf(n.date) })),
-  })));
-  keep(state, 'stock', s.kitchen.map((i) => ({ ...i, count: i.amount })));
-  keep(state, 'supplements', structuredClone(s.supplements));
-
-  const override = Object.fromEntries(Object.entries(targetsOf(s.me.overrides)).filter(([, v]) => v != null));
-  const body = s.me.body && { ...s.me.body, override: Object.keys(override).length ? override : null };
-  if (JSON.stringify(body) !== JSON.stringify(goals.value ?? null)) goals.value = body && Object.assign(goals.value ?? {}, body);
-}
-
-export const person = (id = state.me) => state.people.find((p) => p.id === id);
-export const household = () => state.people.map(({ id, name, firstName, role, picture, targets: t }) => ({ id, name, firstName, role, picture, targets: { ...t } }));
-export const stockGroups = () => grouped(state.stock);
-
-// "Cook Tuesday, reheat Thursday" on the cooking day, "Uses leftover from Tuesday" on the other.
-export function batchNote(dishId, dayIndex) {
-  const b = dishOf(dishId)?.batch;
-  if (!b) return null;
-  const name = (i) => state.days[i].weekday;
-  if (dayIndex === b.cookDay) return { relation: 'cooked-for', day: b.eatDay, text: `Cook ${name(b.cookDay)}, reheat ${name(b.eatDay)}` };
-  if (dayIndex === b.eatDay) return { relation: 'uses-leftover-from', day: b.cookDay, text: `Uses leftover from ${name(b.cookDay)}` };
-  return null;
-}
-
-export const goalsOf = (id = state.me) => (id === state.me && goals.value) || undefined;
-export const reloadPlan = reload;
-
-// Screens change objects in place inside `apply`; what differs afterwards is what gets sent.
-export function save({ kind, label }, apply) {
-  if (!canChange(kind)) return { ok: false, blocked: true };
-  const read = () => structuredClone({ settings: state.settings, goals: goals.value, people: state.people, stock: state.stock });
-  const before = read();
-  apply();
-  const after = read();
-  const changes = [];
-  const add = (type, args, patch) => changes.push({ type, args, label, patch });
-  if (!same(before.settings, after.settings)) add('me.settings', differing(before.settings, after.settings));
-  if (before.goals && after.goals) {
-    const { override: was, ...bodyWas } = before.goals;
-    const { override: is, ...body } = after.goals;
-    const mine = after.people.find((p) => p.id === state.me).targets;
-    // The targets that follow from the body are worked out by the server; show the screen's until then.
-    const patch = (s) => Object.assign(s.people.find((p) => p.id === s.me.id)?.targets ?? {}, { kcal: mine.kcal, protein: mine.proteinG, fibre: mine.fibreG });
-    if (!same(bodyWas, body)) add('me.body', body, patch);
-    if (!same(was, is)) add('me.targets', { kcal: is?.kcal ?? null, protein: is?.proteinG ?? null, fibre: is?.fibreG ?? null }, patch);
-  }
-  for (const p of after.people) {
-    if (before.people.find((q) => q.id === p.id)?.role !== p.role) add('member.role', { person: p.id, role: p.role });
-  }
-  for (const item of after.stock) {
-    const old = before.stock.find((i) => i.id === item.id);
-    if (same(old, item)) continue;
-    const counted = item.kind === 'count';
-    const whole = itemArgs({ ...item, amount: counted ? item.count : null, unit: counted ? item.unit : '', level: counted ? null : item.level });
-    if (!old) add('kitchen.create', whole);
-    else {
-      const changed = differing(itemArgs(old), whole);
-      if (Object.keys(changed).length) add('kitchen.update', { id: item.id, ...changed });
-    }
-  }
-  if (!changes.length) return { ok: true };
-  const result = enqueue(changes);
-  // The kitchen shows a banner of its own; the account pages have only what they are told.
-  if (kind !== 'stock') sayIfUnsaved(result);
-  return result.ok ? { ok: true } : { ok: false, queued: true };
-}
-
-// The screens read the result at once, before the send has failed.
-function sayIfUnsaved(result) {
-  const waiting = () => queue.some((c) => c.failed && !c.done);
-  if (result.ok) result.saved.then((ok) => { if (!ok && waiting()) notice({ kind: 'unsaved', message: 'Not saved' }); });
-  return result;
-}
-
-export function saveProfile({ firstName, ...patch }) {
-  const changed = differing(state.profile, patch);
-  if (!Object.keys(changed).length) return { ok: true };
-  return sayIfUnsaved(send('me.profile', changed, { label: 'Profile' }));
-}
-
-export function removeSupplement(id) {
-  const index = state.snapshot.supplements.findIndex((s) => s.id === id);
-  if (index < 0) return { ok: false, missing: true };
-  const item = structuredClone(state.snapshot.supplements[index]);
-  const result = sayIfUnsaved(send('supplement.remove', { id }, { label: item.name }));
-  const undo = () => sayIfUnsaved(send('supplement.restore', { id }, {
-    label: item.name,
-    patch: (s) => { if (!s.supplements.some((x) => x.id === id)) s.supplements.splice(index, 0, structuredClone(item)); },
-  }));
-  return { ...result, undo };
-}
-
-export function removeStock(id) {
-  const index = state.snapshot.kitchen.findIndex((i) => i.id === id);
-  if (index < 0) return { ok: false, missing: true };
-  const item = structuredClone(state.snapshot.kitchen[index]);
-  const result = send('kitchen.remove', { id }, { label: item.name });
-  if (!result.blocked) state.undo = { item, index };
-  return result;
-}
-
-export function undoRemove() {
-  if (!state.undo) return false;
-  const { item, index } = state.undo;
-  const result = send('kitchen.restore', { id: item.id }, {
-    label: item.name,
-    patch: (s) => { if (s.kitchen && !s.kitchen.some((x) => x.id === item.id)) s.kitchen.splice(index, 0, structuredClone(item)); },
-  });
-  if (result.blocked) return false;
-  state.undo = null;
-  return true;
-}
-
-// Fills this week's days that have no meals.
-export function planEmptyDays() {
-  const dates = state.days.filter((d) => d.date && !d.meals.length).map((d) => d.date).sort();
-  const result = send('plan.fill', { dates }, { label: 'The plan' });
-  return result.blocked ? result : { ...result, filled: dates.length };
 }
 
 recompute();

@@ -36,7 +36,6 @@ export async function run(source) {
   });
   const actions = {
     expired: { action: { label: 'Reload', onclick: () => location.reload() }, duration: 2 ** 31 - 1 },
-    unsaved: { action: { label: 'Retry', onclick: () => store.retry() } },
   };
   store.onNotice(({ kind, message }) => kit.toast(message, actions[kind]));
   const loaded = store.start(source);

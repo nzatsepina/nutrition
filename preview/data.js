@@ -46,7 +46,7 @@ function nutrition([kcal, proteinG, fibreG, fatG]) {
 }
 
 const D = (id, name, oneLine, cookMin, n, ingredients, steps, extra = {}) => ({
-  id, name, oneLine, cookMin, newToYou: false, batch: null,
+  id, name, oneLine, cookMin, newToYou: false,
   nutrition: nutrition(n),
   ingredients: ingredients.map(([item, amount]) => ({ name: item, amount })),
   steps,
@@ -111,7 +111,7 @@ export const dishes = [
     [400, 24, 13, 8],
     [['Red lentils', '80 g'], ['Carrot', '1'], ['Onion', '1'], ['Garlic', '2 cloves'], ['Ground cumin', '1 tsp'], ['Tomato paste', '1 tbsp'], ['Lemon', '1/2'], ['Olive oil', '1 tbsp']],
     ['Soften the onion, carrot and garlic in oil.', 'Stir in cumin and tomato paste.', 'Add the lentils and plenty of water.', 'Simmer for 20 minutes until soft.', 'Blend half of the soup for a creamy texture.', 'Finish with lemon juice and pepper.'],
-    { batch: { cookDay: 1, eatDay: 3 }, taste: 'love' }),
+    { taste: 'love' }),
   D('lagman', 'Lagman soup', 'Hand-pulled noodles in a spiced beef and pepper broth', 70,
     [420, 22, 9, 14],
     [['Beef, braising cut', '80 g'], ['Lagman noodles', '70 g'], ['Bell pepper', '1'], ['Tomato', '1'], ['Carrot', '1'], ['Kidney beans, canned', '50 g'], ['Garlic', '2 cloves'], ['Smoked paprika', '1 tsp'], ['Sunflower oil', '1 tbsp']],
@@ -126,7 +126,7 @@ export const dishes = [
     [390, 18, 9, 14],
     [['Beetroot', '1 medium'], ['White cabbage', '100 g'], ['Potato', '1'], ['Carrot', '1'], ['Beef, braising cut', '60 g'], ['Tomato paste', '1 tbsp'], ['Sour cream', '1 tbsp'], ['Fresh dill', '1 small bunch']],
     ['Simmer the beef in water for 40 minutes.', 'Grate the beetroot and carrot and fry with tomato paste.', 'Add potato cubes to the broth and cook for 10 minutes.', 'Add the cabbage and the fried vegetables.', 'Cook for 10 minutes more and season.', 'Serve with sour cream and dill.'],
-    { batch: { cookDay: 5, eatDay: 6 }, taste: 'love' }),
+    { taste: 'love' }),
 ];
 
 export const dishById = Object.fromEntries(dishes.map((d) => [d.id, d]));

@@ -1,5 +1,5 @@
 // Shopping page: three lists, viewed one, several or all together, with ticking, adding and moving.
-import { h, icon, push, openSheet, register, segmented, stepOnly, toast } from './kit.js';
+import { h, icon, push, openSheet, register, segmented, stepOnly, toast, unloaded } from './kit.js';
 import * as store from './store.js';
 import { amountText } from './store.js';
 
@@ -291,8 +291,8 @@ const REFUSED = {
 const REFUSED_ANY = { 'given-up': 'it could not be sent', changed: 'somebody changed it first' };
 
 function sayRefused({ code, type, message }) {
-  if (code === 'too-late') toast('Too late to untick');
-  else if (type?.startsWith('shop.')) toast(`${message}: ${REFUSED[type]?.[code] ?? REFUSED_ANY[code] ?? 'the server would not take it'}`);
+  if (code === 'too-late') toast('Too late to untick', { refusal: true });
+  else if (type?.startsWith('shop.')) toast(`${message}: ${REFUSED[type]?.[code] ?? REFUSED_ANY[code] ?? 'the server would not take it'}`, { refusal: true });
 }
 
 /* ---------- page ---------- */
@@ -513,6 +513,8 @@ export function openShop() {
   ui = null;
   notice = buildNotice();
   notice.hidden = true;
+  // Built once, so that a press on its button is not lost to a redraw.
+  failed = unloaded('Shopping did not load', () => store.reload());
   page = push({
     title: 'Shopping', route: 'shop', right: notice,
     onClose: () => { stopListening?.(); stopListening = null; page = null; ui = null; },
@@ -522,8 +524,6 @@ export function openShop() {
   return page;
 }
 
-  // Built once, so that a press on its button is not lost to a redraw.
-  failed = unloaded('Shopping did not load', () => store.reload());
 export function mount() {
   register('shop', openShop);
   register('shop-add', () => { openShop(); openAddSheet(); });

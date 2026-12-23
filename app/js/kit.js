@@ -11,7 +11,7 @@
 //   open(route)                    opens what 'name/a/b' names, in place of anything closing now
 //   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
-//   toast(message, { action: { label, onclick }, duration, news })
+//   toast(message, { action: { label, onclick }, duration, news, refusal })
 //   register(name, fn)             hash route '#name/a/b' calls fn(['a', 'b'])
 //   stepOnly(route)                a sheet's route that only its own screen can open
 //   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
@@ -439,18 +439,22 @@ let toasts = null;
 let current = null; // the message on screen
 const waiting = []; // those that wait for a message with a button to have had its time
 
-// A message with a button keeps its place for its full time, so that what it offers is not lost, unless
-// the next one brings a button of its own. `news` is one the person did not ask for, which waits too.
-export function toast(message, { action, duration = 5000, news = false } = {}) {
-  const next = { message, action, duration, news };
-  if (!current?.action || !current.el.isConnected || current.message === message || (action && !news)) return show(next);
-  // As on screen, one without a button gives way to the next, and nothing is said twice.
-  const stale = waiting.findIndex((w) => !w.action || w.message === message);
-  if (stale >= 0) waiting.splice(stale, 1);
+// A message with a button, or one saying why a change was refused (`refusal`), keeps its place for its
+// full time, so that what it offers or explains is not lost. Only a button the person asked for, or for
+// a refusal another one, takes it sooner. `news` is a message they did not ask for, which waits too.
+export function toast(message, { action, duration = 5000, news = false, refusal = false } = {}) {
+  const next = { message, action, duration, news, refusal };
+  const keeps = (current?.action || current?.refusal) && current.el.isConnected && current.message !== message;
+  if (!keeps || (action && !news) || (refusal && current.refusal)) return show(next);
+  // As on screen, a plain one gives way to the next, a refusal to a later one, and nothing is said twice.
+  for (let i = waiting.length - 1; i >= 0; i--) {
+    const w = waiting[i];
+    if (w.message === message || (!w.action && (!w.refusal || refusal))) waiting.splice(i, 1);
+  }
   waiting.push(next);
 }
 
-function show({ message, action, duration }) {
+function show({ message, action, duration, refusal }) {
   if (!toasts) { toasts = h('div.toasts', { role: 'status' }); shell.layer.append(toasts); }
   current?.close();
   // Closed before the button acts, so that what that says does not wait behind it.
@@ -471,7 +475,7 @@ function show({ message, action, duration }) {
     el.remove();
   }
   const next = () => { if (!current && waiting.length) show(waiting.shift()); };
-  current = { message, action, el, close };
+  current = { message, action, refusal, el, close };
   const timer = setTimeout(() => { close(); next(); }, duration);
 }
 

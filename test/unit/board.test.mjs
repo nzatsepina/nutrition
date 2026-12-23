@@ -94,6 +94,7 @@ mock.timers.enable({ apis: ['setTimeout'] });
 
 const store = await import('../../app/js/store.js');
 const { mount } = await import('../../app/js/board.js');
+const { toast } = await import('../../app/js/kit.js');
 
 const TODAY = '2026-12-23'; // a Wednesday
 const day = (n) => new Date(Date.parse(TODAY) + n * 864e5).toISOString().slice(0, 10);
@@ -311,4 +312,13 @@ test('with no connection the sign says when the figures were last heard of', asy
   online(false);
   await settle();
   assert.match(sheet.textContent, /Offline · Updated \d\d:\d\d/);
+});
+
+test('a plan changed by somebody else does not cover a message that offers to undo', async () => {
+  await open();
+  toast('Rice removed', { action: { label: 'Undo' } });
+  await arrive((s) => { s.days[17].meals = [{ slot: 'main', dish: 'soup' }]; });
+  assert.equal(said(), 'Rice removedUndo');
+  mock.timers.tick(5000);
+  assert.match(said(), /Plan updated/);
 });

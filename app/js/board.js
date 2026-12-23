@@ -326,6 +326,8 @@ function door(name, label, ic, route, values, body) {
 }
 
 const bar = (width, height) => h('i.bone', { style: { width, height } });
+// The plan says whether the first load failed: nothing else does.
+const notLoaded = () => h('span.bd-door-none', 'Did not load');
 
 function shopDoor(st) {
   const ready = st.ready.shop;
@@ -336,8 +338,6 @@ function shopDoor(st) {
     if (!ready) return [bar('60%', '30px'), bar('100%', '8px')];
     if (!total) return h('span.bd-door-none', 'Nothing to buy');
     return [h('div.bd-door-val', h('b', done), ` of ${total}`), h('div.track', h('i', { style: { width: `${(done / total) * 100}%` } }))];
-// The plan says whether the first load failed: nothing else does.
-const notLoaded = () => h('span.bd-door-none', 'Did not load');
   });
 }
 
@@ -452,7 +452,7 @@ let owesUpdated = false;
 
 function sayUpdated() {
   owesUpdated = !!saying;
-  if (!saying) toast('Plan updated', { action: { label: 'Got it', onclick: () => store.clearChanged() } });
+  if (!saying) toast('Plan updated', { action: { label: 'Got it', onclick: () => store.clearChanged() }, news: true });
 }
 
 function refused({ code, type, args, message }) {
@@ -461,8 +461,8 @@ function refused({ code, type, args, message }) {
     saying = 0;
     if (owesUpdated && store.getState().changedMeals.length) sayUpdated();
   }, SAID_MS);
-  if (code === 'no-dishes') toast('No dishes to plan with', { action: { label: 'Dishes', onclick: () => go('dishes') } });
-  else if (type === 'meal.put' || type === 'plan.fill') toast(`${message}: ${refusedBecause(code, type, args)}`, { duration: SAID_MS });
+  if (code === 'no-dishes') toast('No dishes to plan with', { action: { label: 'Dishes', onclick: () => go('dishes') }, refusal: true });
+  else if (type === 'meal.put' || type === 'plan.fill') toast(`${message}: ${refusedBecause(code, type, args)}`, { duration: SAID_MS, refusal: true });
 }
 
 function render() {

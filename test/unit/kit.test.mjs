@@ -512,3 +512,29 @@ test('a message with a button gives way to a newer one the person asked for', as
   kit.toast('Leeks removed', { action: { label: 'Undo' } });
   assert.deepEqual(messages(kit), ['Leeks removedUndo']);
 });
+
+test('a refusal keeps its place for its full time, and gives way only to another refusal or an offer asked for', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Not saved', { refusal: true });
+  kit.toast('Fish pie was not saved: somebody changed it first', { refusal: true });
+  kit.toast('Saved');
+  kit.toast('Plan updated', { action: { label: 'Got it' }, news: true });
+  assert.deepEqual(messages(kit), ['Fish pie was not saved: somebody changed it first']);
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Plan updatedGot it']);
+  buttonOf(kit).listeners.click();
+  kit.toast('Rice was not saved', { refusal: true });
+  kit.toast('Rice removed', { action: { label: 'Undo' } });
+  assert.deepEqual(messages(kit), ['Rice removedUndo']);
+});
+
+test('a refusal waiting behind a button is not dropped for a later plain message', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Rice removed', { action: { label: 'Undo' } });
+  kit.toast('Fish pie was not saved', { refusal: true });
+  kit.toast('Saved');
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Fish pie was not saved']);
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Saved']);
+});

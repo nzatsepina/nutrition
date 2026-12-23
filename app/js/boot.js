@@ -34,10 +34,11 @@ export async function run(source) {
     appearance = next;
     kit.setTheme(THEME[next] ?? 'auto');
   });
-  const actions = {
+  const options = {
+    refused: { refusal: true },
     expired: { action: { label: 'Reload', onclick: () => location.reload() }, duration: 2 ** 31 - 1 },
   };
-  store.onNotice(({ kind, message }) => kit.toast(message, actions[kind]));
+  store.onNotice(({ kind, message }) => kit.toast(message, options[kind]));
   const loaded = store.start(source);
 
   for (const name of SCREENS) {

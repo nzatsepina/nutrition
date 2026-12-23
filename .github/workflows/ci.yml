@@ -208,6 +208,9 @@ jobs:
       - name: Confirm Chrome is available
         run: command -v google-chrome
 
+      - name: Run unit tests
+        run: node --test test/unit/*.test.mjs
+
       - name: Run browser tests
         run: node test/browser/run.mjs
 

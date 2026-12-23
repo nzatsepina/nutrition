@@ -1,11 +1,13 @@
-// Opens every screen in a headless Chrome, at a phone's size and a computer's, light and dark, and
-// fails on any error the page reports. Usage: node test/browser/run.mjs
+// Opens every screen of the preview in a headless Chrome, at a phone's size and a computer's, light
+// and dark, and fails on any error the page reports. Then uses the app itself, saving real data, as
+// people do. Usage: node test/browser/run.mjs
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MONDAY, TODAY } from '../../preview/data.js';
+import { runScenarios } from './app.mjs';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -71,8 +73,13 @@ async function check(size, dark) {
   await page.close();
 }
 
+let passed = 0;
 try {
   await Promise.all(SIZES.flatMap((size) => [false, true].map((dark) => check(size, dark))));
+  console.log(`${opened} screens of the preview opened`);
+  const scenarios = await runScenarios({ chrome, binary, root, folder });
+  problems.push(...scenarios.problems);
+  passed = scenarios.passed;
 } finally {
   await chrome.close();
   await dev.stop();
@@ -82,4 +89,4 @@ if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`${opened} screens opened without an error`);
+console.log(`${opened} screens and ${passed} scenarios without an error`);

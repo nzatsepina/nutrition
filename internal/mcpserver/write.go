@@ -232,6 +232,14 @@ func (h *household) writes() {
 		onRow[byRow](h, "shop.untick", messages[planner.Invalid]))
 	add(h, "remove_shopping_item", changing(true, true), "Remove what was added to the list by hand. What planned meals need stays. Ask the person first.",
 		onRow[byRow](h, "shop.remove", messages[planner.Invalid]))
+	add(h, "move_shopping_item", changing(true, true), "Move a row to another of the three shopping lists. The app remembers that list for the item's name.",
+		func(ctx context.Context, in struct {
+			Row  string `json:"row" jsonschema:"the row id from get_shopping_list"`
+			List string `json:"list" jsonschema:"market, delivery or topup"`
+		}, raw json.RawMessage) (any, error) {
+			out, err := onRow[any](h, "shop.move", "list is market, delivery or topup.")(ctx, in, raw)
+			return out, otherwise(err, planner.NotFound, "The list has no such row. Read it again.")
+		})
 
 	const kept = "The item is no longer what this change was made for: read the kitchen again. " +
 		"To switch an item between level and count, give kind as well."

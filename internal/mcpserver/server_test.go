@@ -359,6 +359,16 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 	var row change[*planner.ShopRow]
 	c.ok("add_shopping_item", args{"name": "Milk", "amount": "2 l", "list": "market"}, &row)
 	milk := row.After.Row
+	c.ok("move_shopping_item", args{"row": milk, "list": "topup"}, &row)
+	if row.Before == nil || row.After == nil || row.Before.List != "market" || row.After.List != "topup" || row.Note != "" {
+		t.Errorf("move: %+v", row)
+	}
+	c.ok("move_shopping_item", args{"row": milk, "list": "topup"}, &row)
+	if row.Note == "" {
+		t.Errorf("a move to the list it is on does not say nothing changed: %+v", row)
+	}
+	c.refused("move_shopping_item", args{"row": milk, "list": "cellar"}, "invalid")
+	c.refused("move_shopping_item", args{"row": "nothing", "list": "market"}, "not-found")
 	c.ok("tick_shopping_item", args{"row": milk, "amount": "2 l"}, &row)
 	if row.Before.Ticked || !row.After.Ticked {
 		t.Errorf("tick: %+v", row)
@@ -564,7 +574,8 @@ func TestTheToolsAreTheseAndSayWhatTheyDo(t *testing.T) {
 		"add_dish": addAgain, "edit_dish": change, "remove_dish": change,
 		"put_meal": addAgain, "replace_meal": change, "remove_meal": change, "fill_empty_days": addAgain,
 		"add_shopping_item": change, "tick_shopping_item": add, "untick_shopping_item": change, "remove_shopping_item": change,
-		"add_kitchen_item": add, "change_kitchen_item": change, "remove_kitchen_item": change,
+		"move_shopping_item": change,
+		"add_kitchen_item":   add, "change_kitchen_item": change, "remove_kitchen_item": change,
 		"set_taste": change,
 	}
 	list, err := newHome(t).claude(alex).ListTools(t.Context(), nil)

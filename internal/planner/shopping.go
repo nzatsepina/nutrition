@@ -175,6 +175,16 @@ func (s shopping) asks(r *shopRow) (short, left int64) {
 	return s.short(r), left
 }
 
+// buys is what to buy of a numbered row that asks this much. An addition is bought as it was typed.
+func (r *shopRow) buys(short, left int64) amount.Quantity {
+	q := r.quantity
+	q.Milli = min(short+left, mostHeld)
+	if short > 0 {
+		return pack(q)
+	}
+	return q
+}
+
 // listed gives the row as the screens show it, and false when it is not on the list.
 func (s shopping) listed(r *shopRow) (ShopRow, bool) {
 	short, left := s.asks(r)
@@ -195,6 +205,9 @@ func (s shopping) listed(r *shopRow) (ShopRow, bool) {
 		q := r.quantity
 		q.Milli = min(total, mostHeld)
 		row.Amount, row.Unit, _ = strings.Cut(q.String(), " ")
+		if row.Buy = q.String(); !row.Ticked {
+			row.Buy = r.buys(short, left).String()
+		}
 		return row, true
 	}
 	texts := slices.Clone(r.texts)
@@ -205,6 +218,7 @@ func (s shopping) listed(r *shopRow) (ShopRow, bool) {
 		texts = []string{r.open[0].words}
 	}
 	row.Amount = strings.Join(texts, ", ")
+	row.Buy = row.Amount
 	return row, true
 }
 
@@ -349,7 +363,7 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 			if !ok || !amount.Comparable(r.quantity, seen) {
 				return false, refuse(Invalid)
 			}
-			if buys = min(buys, seen.Milli); buys == 0 {
+			if buys = min(r.buys(short, left).Milli, seen.Milli); buys == 0 {
 				return false, nil
 			}
 			p.amount, p.unit = buys, sql.NullString{String: r.quantity.Unit, Valid: true}
@@ -357,8 +371,8 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 			listed, _ := s.listed(r)
 			p.words = listed.Amount
 		}
-		p.toAdded = max(buys-short, 0)
-		if err := stockUp(ctx, t, s.kitchen, r, &p, buys == short+left); err != nil {
+		p.toAdded = min(max(buys-short, 0), left)
+		if err := stockUp(ctx, t, s.kitchen, r, &p, buys >= short+left); err != nil {
 			return false, err
 		}
 		if _, err := t.ExecContext(ctx, "UPDATE added_item SET to_buy = to_buy - ? WHERE row_key = ?",
@@ -445,7 +459,7 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 		return change{}, err
 	}
 	name, text := tidy(a.Name), tidy(a.Amount)
-	q, numbered := amount.Read(text)
+	q, _, numbered := measure(name, text)
 	if name == "" || utf8.RuneCountInString(name) > longestItemName || utf8.RuneCountInString(text) > longestItemAmount ||
 		numbered && q.Milli == 0 || a.List != "" && !isList(a.List) {
 		return change{}, refuse(Invalid)

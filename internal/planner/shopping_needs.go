@@ -47,8 +47,7 @@ func plannedNeeds(ctx context.Context, t *transaction, from, to string) ([]ingre
 		}
 		for _, in := range ingredients {
 			n.name, n.text = tidy(in.Name), tidy(in.Amount)
-			n.q, n.numbered = amount.Read(in.Amount)
-			if n.share, n.numbered = amount.Exact(in.Amount); n.numbered && serves > 0 {
+			if n.q, n.share, n.numbered = measure(in.Name, in.Amount); n.numbered && serves > 0 {
 				n.share.Mul(n.share, big.NewRat(int64(members), int64(serves)))
 			}
 			if n.name != "" && (!n.numbered || n.share.Sign() > 0) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"maps"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,18 @@ func perUnit(unit string) (int64, bool) {
 		return 1000, false
 	}
 	return q.Milli, true
+}
+
+// toBase holds a counted item in g or ml where it was given in cups or spoons of a known food, so
+// that it is counted for the row its needs are on.
+func (s *stock) toBase() {
+	held := inUnit(s.milli, s.unit)
+	q, _ := inBase(s.name, held, new(big.Rat).SetInt64(s.milli))
+	if q.Unit == held.Unit {
+		return
+	}
+	bought, _ := inBase(s.name, inUnit(s.bought, s.unit), new(big.Rat).SetInt64(s.bought))
+	s.unit, s.milli, s.bought = q.Unit, q.Milli, min(bought.Milli, q.Milli)
 }
 
 // tickedRows gives what is left of what ticks bought for each row, in thousandths: 0 for a row

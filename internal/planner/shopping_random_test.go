@@ -19,23 +19,28 @@ import (
 // checked against something other than themselves. A kind is the start of a row's key.
 var (
 	kindOfUnit = map[string]string{"": "pieces:", "g": "mass:", "kg": "mass:", "ml": "volume:", "l": "volume:",
-		"cups": "other:cup", "pack": "other:pack", "packs": "other:pack"}
+		"cup": "other:cup", "cups": "other:cup", "scoops": "other:scoop", "pack": "other:pack", "packs": "other:pack"}
 	randomAmounts = map[string]struct {
 		kind  string
 		milli float64
 	}{
 		"some": {"other:", 0}, "2": {"pieces:", 2000}, "3": {"pieces:", 3000},
 		"100 g": {"mass:", 100_000}, "500 g": {"mass:", 500_000}, "1 kg": {"mass:", 1_000_000},
-		"2 cups": {"other:cup", 2000}, "1 pack": {"other:pack", 1000},
+		"2 scoops": {"other:scoop", 2000}, "1 cup": {"other:cup", 1000}, "1 pack": {"other:pack", 1000},
 		"200 ml": {"volume:", 200_000}, "1 l": {"volume:", 1_000_000},
 	}
+	// What a cup is of the names that are known foods.
+	randomCups = map[string]struct {
+		kind  string
+		milli float64
+	}{"flour": {"mass:", 167_500}, "milk": {"volume:", 250_000}}
 	randomDishes = []struct {
 		name     string
 		serves   int
 		versions [2][]Ingredient
 	}{
-		{"Bread", 0, [2][]Ingredient{{{"Flour", "500 g"}}, {{"Flour", "2 cups"}}}},
-		{"Cake", 3, [2][]Ingredient{{{"Flour", "2 cups"}, {"Eggs", "2"}, {"Milk", "200 ml"}}, {{"Flour", "100 g"}, {"Eggs", "some"}}}},
+		{"Bread", 0, [2][]Ingredient{{{"Flour", "500 g"}, {"Flour", "1 cup"}}, {{"Flour", "2 scoops"}, {"Tea", "1 cup"}}}},
+		{"Cake", 3, [2][]Ingredient{{{"Flour", "2 scoops"}, {"Eggs", "2"}, {"Milk", "200 ml"}, {"Milk", "1 cup"}}, {{"Flour", "100 g"}, {"Eggs", "some"}}}},
 		{"Sauce", 0, [2][]Ingredient{{{"Flour", "some"}, {"Eggs", "some"}, {"Milk", "1 l"}}, {{"Milk", "1 pack"}, {"Eggs", "3"}}}},
 		{"Brew", 2, [2][]Ingredient{{{"Tea", "some"}}, {{"Tea", "1 pack"}, {"Milk", "200 ml"}}}},
 	}
@@ -63,6 +68,7 @@ type heldItem struct {
 type ticket struct {
 	row, item string // the item is empty when it is kept by level
 	amount    int64
+	toAdded   int64
 	open      bool
 	all       string // the whole record but its list
 }
@@ -168,12 +174,12 @@ func (h *randomHome) look() scene {
 			s.left[row] = left
 			s.stored += all + "\n"
 		})
-	read(`SELECT id, row_key, amount, iif(kitchen_added IS NULL, '', kitchen_id),
+	read(`SELECT id, row_key, amount, to_added, iif(kitchen_added IS NULL, '', kitchen_id),
 		last_needed > (SELECT settled_through FROM household), concat_ws('|', row_key, name, amount, unit, words,
 		last_needed, ticked_on, to_added, kitchen_id, kitchen_added, ticked_row, made_item) FROM purchase`, func(scan func(...any)) {
 		var id int64
 		var p ticket
-		scan(&id, &p.row, &p.amount, &p.item, &p.open, &p.all)
+		scan(&id, &p.row, &p.amount, &p.toAdded, &p.item, &p.open, &p.all)
 		s.tickets[id] = p
 	})
 	for _, k := range snapshot.Kitchen {
@@ -186,6 +192,14 @@ func (h *randomHome) look() scene {
 	return s
 }
 
+// meant is a row's kind and how much of it an amount of a thing is.
+func meant(name, text string) (kind string, milli float64) {
+	if cup, ok := randomCups[amount.Key(name)]; ok && text == "1 cup" {
+		return cup.kind, cup.milli
+	}
+	return randomAmounts[text].kind, randomAmounts[text].milli
+}
+
 // need is what the meals from today on ask of one kind of unit of a thing; 1 when it is asked
 // for without a number.
 func (h *randomHome) need(kind, name string) int64 {
@@ -194,15 +208,15 @@ func (h *randomHome) need(kind, name string) int64 {
 		for _, dish := range dishes {
 			d := randomDishes[dish]
 			for _, in := range d.versions[h.version[dish]] {
-				a := randomAmounts[in.Amount]
-				if day < h.today || amount.Key(in.Name) != name || a.kind != kind {
+				is, milli := meant(in.Name, in.Amount)
+				if day < h.today || amount.Key(in.Name) != name || is != kind {
 					continue
 				}
 				asked = true
 				if d.serves > 0 {
-					a.milli *= float64(h.members) / float64(d.serves)
+					milli *= float64(h.members) / float64(d.serves)
 				}
-				sum += a.milli
+				sum += milli
 			}
 		}
 	}
@@ -257,8 +271,9 @@ func (h *randomHome) check(did, row string) {
 		rows[key] = true
 	}
 	for _, name := range randomNames {
-		for _, a := range randomAmounts {
-			rows[a.kind+":"+amount.Key(name)] = true
+		for text := range randomAmounts {
+			kind, _ := meant(name, text)
+			rows[kind+":"+amount.Key(name)] = true
 		}
 	}
 	for key := range rows {
@@ -283,6 +298,7 @@ func (h *randomHome) check(did, row string) {
 			}
 		}
 		shown, listed := now.shop[key]
+		h.checkBuy(key, shown, now)
 		if listed != (asks > 0 || ticked) || listed && shown.Ticked != (asks == 0) {
 			h.fail("%s asks %d, open %t: listed %t, %+v", key, asks, ticked, listed, shown)
 		}
@@ -378,6 +394,120 @@ func (h *randomHome) checkTick(row string, was, now scene) {
 	if kind, _, _ := strings.Cut(row, "::"); kind != "other" && after < before {
 		h.fail("%s asked %d, and %d with what the tick bought", row, before, after)
 	}
+	for id, p := range now.tickets {
+		if _, had := was.tickets[id]; !had && (p.toAdded > was.left[row] || now.left[row] != was.left[row]-p.toAdded) {
+			h.fail("of the %d added to %s the tick took %d and left %d", was.left[row], row, p.toAdded, now.left[row])
+		}
+	}
+}
+
+// usualPack is the least usual size that holds so many thousandths of a kind of unit.
+func usualPack(kind string, milli int64) int64 {
+	if kind == "pieces:" {
+		return int64(math.Ceil(float64(milli)/1000)) * 1000
+	}
+	if kind != "mass:" && kind != "volume:" {
+		return milli
+	}
+	sizes := []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1}
+	for size := 1.5; sizes[len(sizes)-1]*1e6 < float64(milli); size += 0.5 {
+		sizes = append(sizes, size)
+	}
+	i := slices.IndexFunc(sizes, func(size float64) bool { return size*1e6 >= float64(milli) })
+	return int64(math.Round(sizes[i] * 1e6))
+}
+
+// checkBuy sees that a row says to buy the usual pack for what it asks, that each need is on the
+// row its own name and amount put it on, and that no known food is on the list or in the kitchen in cups.
+func (h *randomHome) checkBuy(key string, shown ShopRow, now scene) {
+	h.t.Helper()
+	cut := strings.LastIndex(key, ":")
+	kind, name := key[:cut], key[cut+1:]
+	_, solid := randomCups[name]
+	if solid && kind == "other:cup" && shown.Row != "" {
+		h.fail("%s is listed", key)
+	}
+	for id, i := range now.items {
+		if _, ok := randomCups[amount.Key(i.name)]; ok && strings.HasPrefix(i.unit, "cup") {
+			h.fail("%s holds cups of %s", id, i.name)
+		}
+	}
+	if shown.Row == "" {
+		return
+	}
+	want := strings.TrimSpace(shown.Amount + " " + shown.Unit)
+	if asks, _ := h.asks(now, key); asks > now.left[key] && kind != "other:" {
+		q, _ := amount.Read("1 " + shown.Unit)
+		q.Milli = usualPack(kind, asks)
+		want = q.String()
+	}
+	if shown.Buy != want {
+		h.fail("%s says to buy %s, not %s", key, shown.Buy, want)
+	}
+	asked := map[string]bool{}
+	for day, dishes := range h.meals {
+		for _, dish := range dishes {
+			for _, in := range randomDishes[dish].versions[h.version[dish]] {
+				if is, _ := meant(in.Name, in.Amount); day >= h.today && is == kind && amount.Key(in.Name) == name {
+					asked[addDays("2030-03-13", day)+randomDishes[dish].name] = true
+				}
+			}
+		}
+	}
+	for _, n := range shown.Needs {
+		if !asked[n.Date+n.DishName] {
+			h.fail("%s is not needed by %+v", key, n)
+		}
+	}
+	if len(shown.Needs) != len(asked) {
+		h.fail("%s has the needs %v, not %v", key, shown.Needs, asked)
+	}
+}
+
+// held is how much of a row the kitchen has: counted, and bought into items kept by level.
+func held(s scene, row string) (milli int64) {
+	for _, i := range s.items {
+		if i.removed || !strings.HasSuffix(row, ":"+amount.Key(i.name)) {
+			continue
+		}
+		milli += i.ticked[row]
+		if i.kind == KindCount && strings.HasPrefix(row, kindOfUnit[i.unit]+":") {
+			milli += i.amount
+		}
+	}
+	return milli
+}
+
+// checkPack sees that buying what a row said to buy shows just that and adds it to the kitchen, and
+// that the plan may then grow by the rest of the pack.
+func (h *randomHome) checkPack(row ShopRow, was scene) {
+	h.t.Helper()
+	shown := h.now.shop[row.Row]
+	if got := strings.TrimSpace(shown.Amount + " " + shown.Unit); !shown.Ticked || got != row.Buy {
+		h.fail("%s bought is %+v", row.Buy, shown)
+	}
+	buy, numbered := amount.Read(row.Buy)
+	if !numbered || strings.HasPrefix(row.Row, "other::") {
+		return
+	}
+	if got := held(h.now, row.Row) - held(was, row.Row); got < buy.Milli-9 || got > buy.Milli {
+		h.fail("%s bought put %d into the kitchen", row.Buy, got)
+	}
+	asked, _ := h.asks(was, row.Row)
+	rest := (buy.Milli - asked) / 10
+	if rest <= 0 || asked == was.left[row.Row] {
+		return
+	}
+	date := addDays("2030-03-13", h.today+5)
+	unit := map[string]string{"mass": "g", "volume": "ml", "pieces": ""}[strings.SplitN(row.Row, ":", 2)[0]]
+	h.exec(`INSERT INTO dish (id, name, ingredients) VALUES ('more', 'More', ?)`,
+		fmt.Sprintf(`[{"name":%q,"amount":"%d.%02d %s"}]`, row.Name, rest/100, rest%100, unit))
+	h.exec("INSERT INTO meal (date, slot, dish_id) VALUES (?, 'main', 'more')", date)
+	if grown := h.look().shop[row.Row]; !grown.Ticked {
+		h.fail("a need no larger than the rest of the pack unticks %+v", grown)
+	}
+	h.exec("DELETE FROM meal WHERE dish_id = 'more'")
+	h.exec("DELETE FROM dish WHERE id = 'more'")
 }
 
 // checkTaken sees that an untick took what the row showed as bought, or all there was.
@@ -428,6 +558,10 @@ func (h *randomHome) tick() {
 	if part := map[string]string{"g": "100 g", "kg": "100 g", "l": "200 ml", "ml": "50 ml", "": "1"}[row.Unit]; h.r.IntN(3) == 0 &&
 		part != "" && !strings.HasPrefix(row.Row, "other:") {
 		args["amount"] = part
+	} else if n := h.r.IntN(4); n < 2 {
+		args["amount"] = row.Buy
+	} else if n == 2 && row.Unit != "" {
+		args["amount"] = "7 " + row.Unit // as seen before the row came to ask less
 	}
 	fresh := !row.Ticked
 	for _, p := range h.now.tickets {
@@ -439,12 +573,33 @@ func (h *randomHome) tick() {
 		if len(h.now.tickets) != len(was.tickets)+1 {
 			h.fail("a tick of what is asked bought nothing")
 		}
+		if args["amount"] == row.Buy {
+			h.checkPack(row, was)
+		}
 		h.send("shop.untick", row.Row, map[string]any{"row": row.Row})
 		if h.now.stored != was.stored || h.now.list != was.list {
 			h.fail("a tick undone at once left something: before it, list %s\nstored\n%s", was.list, was.stored)
 		}
 	}
+	was := h.now
 	h.send("shop.tick", row.Row, args)
+	h.checkBound(row.Row, args["amount"].(string), was)
+}
+
+// checkBound sees that a tick records no more than was seen, nor more than the pack for what the
+// row asked.
+func (h *randomHome) checkBound(row, seen string, was scene) {
+	h.t.Helper()
+	q, numbered := amount.Read(seen)
+	most, _ := h.asks(was, row)
+	if kind := row[:strings.LastIndex(row, ":")]; most > was.left[row] {
+		most = usualPack(kind, most)
+	}
+	for id, p := range h.now.tickets {
+		if _, had := was.tickets[id]; !had && numbered && !strings.HasPrefix(row, "other::") && (p.amount > q.Milli || p.amount > most) {
+			h.fail("%s seen and at most %d to buy, and the tick recorded %d", seen, most, p.amount)
+		}
+	}
 }
 
 func (h *randomHome) untick() {
@@ -492,7 +647,8 @@ func (h *randomHome) anything() {
 		h.untick()
 	case n < 10:
 		name, text := h.one(randomNames), h.one(slices.Sorted(maps.Keys(randomAmounts)))
-		h.send("shop.add", randomAmounts[text].kind+":"+amount.Key(name), map[string]any{"name": name, "amount": text,
+		kind, _ := meant(name, text)
+		h.send("shop.add", kind+":"+amount.Key(name), map[string]any{"name": name, "amount": text,
 			"list": h.one([]string{"", "", ListMarket, ListDelivery})})
 	case n < 11:
 		if rows := slices.Sorted(maps.Keys(h.now.shop)); len(rows) > 0 {
@@ -583,7 +739,7 @@ func (h *randomHome) checkEaten(before int, was scene) {
 func (h *randomHome) tidyKitchen() {
 	h.t.Helper()
 	name := h.one(randomNames)
-	units := []string{"", "g", "kg", "ml", "l", "cups", "packs"}
+	units := []string{"", "g", "kg", "ml", "l", "scoops", "cups", "packs"}
 	level := h.one([]string{LevelNone, LevelLittle, LevelSome, LevelPlenty})
 	ids := slices.Sorted(maps.Keys(h.now.items))
 	if len(ids) < 3 || h.r.IntN(12) == 0 {

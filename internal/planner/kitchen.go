@@ -212,6 +212,7 @@ func (a itemArgs) apply(s *stock) error {
 			}
 			s.milli, s.bought = milli, 0
 		}
+		s.toBase()
 	default:
 		return refuse(Invalid)
 	}
@@ -281,6 +282,10 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 		if err := replaces(was, a.Was, a.WasUnit, a.Kind != nil); err != nil {
 			return change{}, err
 		}
+		// Shown in cups and held in grams: a new number alone was typed in cups too.
+		if a.Amount != nil && a.Unit == nil && a.WasUnit != nil && *a.WasUnit != was.unit {
+			a.Unit = a.WasUnit
+		}
 	}
 	now := was
 	if err := a.apply(&now); err != nil {
@@ -303,16 +308,23 @@ func replaces(s stock, was *json.Number, unit *string, newKind bool) error {
 		return refuse(Changed)
 	case unit == nil:
 		return refuse(Invalid)
-	case *unit != s.unit:
+	}
+	shown := stock{name: s.name, kind: KindCount, unit: *unit, milli: s.milli}
+	if shown.toBase(); shown.unit != s.unit {
 		return refuse(Changed)
-	case was == nil:
+	}
+	if was == nil {
 		return nil
 	}
-	held, err := thousandthsOf(*was, s.unit)
-	if err == nil && held != s.milli {
-		err = refuse(Changed)
+	held, err := thousandthsOf(*was, *unit)
+	if err != nil {
+		return err
 	}
-	return err
+	shown.unit, shown.milli = *unit, held
+	if shown.toBase(); shown.milli != s.milli {
+		return refuse(Changed)
+	}
+	return nil
 }
 
 func kitchenStep(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {

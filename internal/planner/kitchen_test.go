@@ -117,7 +117,7 @@ func TestKitchenItemsSayWhatThePlanUsesAndHowTheyStand(t *testing.T) {
 func TestKitchenSaysEnoughOnlyWhenTheListAsksForNoneOfIt(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.dish("Bread", 0, "Flour:500 g", "Flour:2 cups")
+	h.dish("Bread", 0, "Flour:500 g", "Flour:2 scoops")
 	h.meal(1, "Bread")
 	h.exec(`INSERT INTO kitchen (id, name, place, kind, amount, unit, level) VALUES
 		('level', 'Flour', 'pantry', 'level', NULL, '', 'none'), ('packs', 'Flour', 'pantry', 'count', 0, 'packs', NULL)`)
@@ -134,7 +134,7 @@ func TestKitchenSaysEnoughOnlyWhenTheListAsksForNoneOfIt(t *testing.T) {
 		tick string
 		want map[string]string
 	}{
-		{"tick Flour/500", map[string]string{"level": "some might-run-short", "packs": "2 cups buy-more"}},
+		{"tick Flour/500", map[string]string{"level": "some might-run-short", "packs": "2 scoops buy-more"}},
 		{"tick Flour/2", map[string]string{"level": "some enough", "packs": "500 g enough"}},
 	} {
 		if err := h.run(sc.tick); err != nil {

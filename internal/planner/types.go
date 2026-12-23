@@ -187,6 +187,9 @@ type ShopRow struct {
 	Name   string `json:"name"`
 	Amount string `json:"amount"`
 	Unit   string `json:"unit"`
+	// Buy is what to buy for it, the usual pack that holds the amount, and what a tick names. It is
+	// the amount itself once ticked, and where no planned meal asks for any.
+	Buy    string `json:"buy"`
 	List   string `json:"list"`
 	Ticked bool   `json:"ticked"`
 	Added  bool   `json:"added"`

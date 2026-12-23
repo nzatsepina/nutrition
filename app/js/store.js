@@ -556,11 +556,24 @@ function entry({ id, type, args, label, patch, at, slot }) {
   return command;
 }
 
+// Those of someone who never comes back would otherwise stay on the device for good.
+function forgetOld() {
+  try {
+    const slots = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const slot of slots) {
+      const at = /^nutrition\.unsent\..*\.(\d{15})\.\d{6}\.[^.]*$/.exec(slot)?.[1];
+      if (at && Date.now() - Number(at) > KEPT_MS) localStorage.removeItem(slot);
+    }
+  } catch { /* storage that cannot be reached keeps nothing */ }
+}
+
 // The first snapshot says who is signed in, and so whose commands to take up again.
 function adopt(person) {
   owner = person;
   const early = queue;
   queue = kept(person).filter((c) => !early.some((e) => e.id === c.id)).map(entry);
+  // Only now: this person's own old ones are in the queue, where each is given up with word of it.
+  forgetOld();
   early.forEach(keep);
   queue.push(...early);
 }

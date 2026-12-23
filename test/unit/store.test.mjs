@@ -912,3 +912,23 @@ test('what an edit was made against stays out of the page\'s data', async () => 
   }
   assert.equal(st.snapshot.dishes[0].name, 'Soup');
 });
+
+test('anybody\'s kept changes are removed from the browser once they are too old to send', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 0, 1) });
+  const storage = fakeStorage();
+  const leaveUnsent = async (first, name) => {
+    const page = await open(first, storage);
+    page.store.send('me.profile', { name });
+    page.source.sends[0].reject(unreachable());
+    await settle();
+  };
+  await leaveUnsent(robins(42), 'Robin B');
+  t.mock.timers.setTime(Date.UTC(2030, 0, 3));
+  await leaveUnsent(snapshot(42, (s) => { s.me = { ...s.me, id: 'p-sam' }; }), 'Sam B');
+  storage.setItem('nutrition.other', 'untouched');
+  t.mock.timers.setTime(Date.UTC(2030, 0, 31));
+  await open(snapshot(), storage);
+  assert.equal(storage.getItem('nutrition.other'), 'untouched');
+  storage.removeItem('nutrition.other');
+  assert.deepEqual(kept(storage).map((c) => c.args.name), ['Sam B']);
+});

@@ -2,7 +2,9 @@ package planner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -291,6 +293,121 @@ func TestTasteCanBeFineAndAMarkCanBeChanged(t *testing.T) {
 		f.mustDo(t, alex, "taste.set", `{"dish":"soup","mark":"`+mark+`"}`)
 		if got := f.see(t, context.Background(), alex).Taste; !slices.Equal(got, []Taste{{Dish: "soup", Mark: mark}}) {
 			t.Errorf("after marking it %s: %+v", mark, got)
+		}
+	}
+}
+
+// openedDish is a dish as the snapshot hands it to a form.
+func openedDish(t *testing.T, f *fixture, id string) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(f.dishSeen(t, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(b, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, never := range []string{"id", "estimated", "removed", "newToYou"} {
+		delete(fields, never)
+	}
+	return fields
+}
+
+// dishUpdate sends the changed fields, with what the form opened on for each.
+func dishUpdate(t *testing.T, id string, opened, changed map[string]any) string {
+	t.Helper()
+	was := map[string]any{}
+	args := map[string]any{"id": id, "was": was}
+	for field, v := range changed {
+		args[field], was[field] = v, opened[field]
+	}
+	b, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+const soup = `,"oneLine":"warm","serves":4,"cookMin":30,"kcal":300.5,"protein":0,"suits":["other","main"],
+	"vitamins":{"iron":2,"b12":0.1},"ingredients":[{"name":"leek","amount":"2"},{"name":"salt","amount":""}],
+	"steps":["chop","boil"]`
+
+func TestDishEditOverANewerChangeOfTheSameFieldIsRefusedAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		field        string
+		theirs, mine any
+	}{
+		"an ingredient's amount": {"ingredients", []Ingredient{{"leek", "3"}, {"salt", ""}}, []Ingredient{{"leek", "4"}}},
+		"ingredients reordered":  {"ingredients", []Ingredient{{"salt", ""}, {"leek", "2"}}, []Ingredient{{"leek", "4"}}},
+		"a step":                 {"steps", []string{"chop", "simmer"}, []string{"chop", "fry"}},
+		"a figure":               {"kcal", 310, 320},
+		"a figure cleared":       {"serves", nil, 2},
+		"a vitamin":              {"vitamins", map[string]float64{"iron": 3}, map[string]float64{}},
+		"the slots":              {"suits", []string{"main"}, []string{"breakfast"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.addDish(t, "soup", soup)
+			opened := openedDish(t, f, "soup")
+			f.mustDo(t, alex, "dish.update", dishUpdate(t, "soup", opened, map[string]any{c.field: c.theirs}))
+			saved := openedDish(t, f, "soup")
+
+			_, err := f.do(alex, "dish.update",
+				dishUpdate(t, "soup", opened, map[string]any{c.field: c.mine, "name": "Mine"}))
+
+			if code(err) != Changed {
+				t.Errorf("%v", err)
+			}
+			if now := openedDish(t, f, "soup"); !reflect.DeepEqual(now, saved) {
+				t.Errorf("written: %v", now)
+			}
+		})
+	}
+}
+
+func TestDishEditOfAnotherFieldKeepsTheNewerChange(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "soup", soup)
+	opened := openedDish(t, f, "soup")
+	f.mustDo(t, alex, "dish.update", `{"id":"soup","steps":["stir"]}`)
+
+	f.mustDo(t, alex, "dish.update", dishUpdate(t, "soup", opened, map[string]any{"name": "Leek soup"}))
+
+	if d := f.dishSeen(t, "soup"); d.Name != "Leek soup" || !slices.Equal(d.Steps, []string{"stir"}) {
+		t.Errorf("%+v", d)
+	}
+}
+
+func TestDishFormOpenedOnTheSnapshotAndSavedUntouchedIsTaken(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "soup", soup)
+	f.addDish(t, "bare", "")
+	for _, id := range []string{"soup", "bare"} {
+		opened := openedDish(t, f, id)
+		f.mustDo(t, alex, "dish.update", dishUpdate(t, id, opened, opened))
+	}
+	// Values that tidy to what is saved are the same values.
+	f.mustDo(t, alex, "dish.update", `{"id":"soup","name":"Leek soup","oneLine":"hot","suits":["main"],
+		"was":{"name":" soup ","oneLine":"warm ","suits":["other","main","main"]}}`)
+}
+
+func TestDishWasMayOnlyNameWhatIsSent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "soup", "")
+	for name, c := range map[string]struct{ typ, args string }{
+		"a field not sent": {"dish.update", `{"id":"soup","name":"a","was":{"oneLine":""}}`},
+		"an unknown field": {"dish.update", `{"id":"soup","name":"a","was":{"colour":1}}`},
+		"the id":           {"dish.update", `{"id":"soup","name":"a","was":{"id":"soup"}}`},
+		"on a new dish":    {"dish.create", `{"name":"a","was":{"name":"a"}}`},
+	} {
+		if _, err := f.do(alex, c.typ, c.args); code(err) != Invalid {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

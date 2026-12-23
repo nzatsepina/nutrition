@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -70,7 +71,12 @@ func (i *ingredient) UnmarshalJSON(b []byte) error {
 }
 
 type dishArgs struct {
-	ID          string                    `json:"id"`
+	ID string `json:"id"`
+	dishFields
+}
+
+// dishFields are the parts of a dish a command may give.
+type dishFields struct {
 	Name        given[string]             `json:"name"`
 	OneLine     given[string]             `json:"oneLine"`
 	Serves      given[*int]               `json:"serves"`
@@ -87,7 +93,7 @@ type dishArgs struct {
 }
 
 // applyTo writes what was given onto the dish, tidied, and refuses a dish the rules cannot keep.
-func (a dishArgs) applyTo(d *Dish) error {
+func (a dishFields) applyTo(d *Dish) error {
 	a.Name.apply(&d.Name)
 	a.OneLine.apply(&d.OneLine)
 	a.Serves.apply(&d.Serves)
@@ -156,6 +162,36 @@ func (a dishArgs) applyTo(d *Dish) error {
 	d.Ingredients, d.Steps, d.Suits = ingredients, steps, inSlotOrder(d.Suits)
 	if d.Vitamins == nil {
 		d.Vitamins = map[string]float64{}
+	}
+	return nil
+}
+
+// stillHolds refuses with Changed when the dish no longer has what a form opened on, tidied as
+// the saved value was.
+func (a dishFields) stillHolds(d *Dish) error {
+	then := *d
+	if err := a.applyTo(&then); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(d, &then) {
+		return refuse(Changed)
+	}
+	return nil
+}
+
+// wasOnlyOfSent refuses a "was" naming a field the command does not send.
+func wasOnlyOfSent(args json.RawMessage) error {
+	var sent map[string]json.RawMessage
+	var a struct {
+		Was map[string]json.RawMessage `json:"was"`
+	}
+	if err := errors.Join(json.Unmarshal(args, &sent), json.Unmarshal(args, &a)); err != nil {
+		return refuse(Invalid)
+	}
+	for field := range a.Was {
+		if _, ok := sent[field]; !ok {
+			return refuse(Invalid)
+		}
 	}
 	return nil
 }
@@ -232,13 +268,24 @@ func createDish(byClaude bool) command {
 
 func updateDish(byClaude bool) command {
 	return func(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
-		a, err := decode[dishArgs](args)
+		a, err := decode[struct {
+			dishArgs
+			Was *dishFields `json:"was"`
+		}](args)
 		if err != nil {
+			return change{}, err
+		}
+		if err := wasOnlyOfSent(args); err != nil {
 			return change{}, err
 		}
 		was, err := readDish(ctx, t, a.ID)
 		if err != nil {
 			return change{}, err
+		}
+		if a.Was != nil {
+			if err := a.Was.stillHolds(was); err != nil {
+				return change{}, err
+			}
 		}
 		d := *was
 		if err := a.applyTo(&d); err != nil {

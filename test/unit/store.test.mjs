@@ -628,7 +628,8 @@ test('a shopping or kitchen change is given up after a day, and any other is sti
   t.mock.timers.setTime(Date.UTC(2030, 2, 14, 12, 0, 1));
   const next = await open(snapshot(), first.storage);
   assert.deepEqual(next.source.sends.map((s) => s.command.type), ['taste.set']);
-  assert.equal(next.notices.length, 2);
+  // A code of its own: the screens word 'too-late', the server's refusal of an untick, for that alone.
+  assert.deepEqual(next.notices.map((n) => n.code), ['given-up', 'given-up']);
 });
 
 test('word that the server is still gone does not hurry the next load', async (t) => {
@@ -695,7 +696,7 @@ test('a command the server always fails on is given up, and the next one goes', 
     if (n < 5) t.mock.timers.tick(60000);
   }
   assert.equal(await first.saved, false);
-  assert.deepEqual(notices.map((n) => n.kind), ['refused']);
+  assert.deepEqual(notices.map((n) => [n.kind, n.code]), [['refused', 'given-up']]);
   assert.equal(source.sends.at(-1).command.type, 'taste.set');
   assert.equal(row(st, 'r-beef').ticked, false);
 });

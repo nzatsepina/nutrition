@@ -48,6 +48,8 @@ const KEPT_MS = 29 * 864e5;
 const SHOP_KEPT_MS = 864e5;
 // A command the server itself fails on this often would hold up all behind it for good.
 const SERVER_ERRORS = 5;
+// The page's own code for a command it stopped sending, apart from every refusal of the server's.
+const GIVEN_UP = 'given-up';
 // Body details are private and the device may be shared.
 const NEVER_KEPT = ['me.body', 'me.targets'];
 
@@ -581,7 +583,7 @@ function giveUp(command, code) {
 // The server forgets old ids, so a very old command might be applied twice.
 function dropStale() {
   const stale = queue.filter((c) => !c.done && Date.now() - c.at > (/^(shop|kitchen)\./.test(c.type) ? SHOP_KEPT_MS : KEPT_MS));
-  for (const command of stale) if (queue.includes(command)) giveUp(command, 'too-late');
+  for (const command of stale) if (queue.includes(command)) giveUp(command, GIVEN_UP);
   if (stale.length && recompute()) emit();
 }
 
@@ -651,7 +653,7 @@ function pump() {
           await refresh();
           if (mine !== turn) return;
           if (loadWorks && (command.errors = (command.errors ?? 0) + 1) >= SERVER_ERRORS) {
-            giveUp(command);
+            giveUp(command, GIVEN_UP);
             sendAgain.reset();
             if (recompute()) emit();
             continue;

@@ -74,14 +74,19 @@ async function household({ chrome, binary, root, folder }) {
 }
 
 async function load(page, address) {
+  const url = new URL(address);
   for (let attempt = 1; ; attempt++) {
-    await page.open(address);
-    // Chrome drops a load when the machine's network interfaces change, which is no fault of the page.
-    const dropped = () => page.errors.some((e) => e.includes('ERR_NETWORK_CHANGED'));
-    await page.until("document.documentElement.dataset.mounted === 'true'", 'the page to start')
-      .catch((err) => { if (!dropped()) throw err; });
-    if (!dropped() || attempt === 4) return;
-    page.errors.length = 0;
+    // The query makes each try a fresh load instead of a move within the page.
+    url.searchParams.set('try', attempt);
+    await page.open(url.href);
+    try {
+      await page.until("document.documentElement.dataset.mounted === 'true'", 'the page to start');
+      return;
+    } catch (err) {
+      // Chrome drops a load when the machine's network interfaces change, which is no fault of the page.
+      if (attempt === 4 || !page.errors.some((e) => e.includes('ERR_NETWORK_CHANGED'))) throw err;
+      page.errors = page.errors.filter((e) => !e.includes('ERR_NETWORK_CHANGED'));
+    }
   }
 }
 
@@ -165,7 +170,7 @@ async function byHandAndKept(home) {
     const state = await home.state();
     return [rowNamed(state, 'Rice').map((r) => r.ticked), stocked(state, 'Rice').length];
   }, [[true], 1]);
-  await home.closePages();
+  assert.deepEqual(await home.closePages(), [], 'the page reported errors');
 
   const before = await home.state();
   await home.stop();

@@ -140,6 +140,30 @@ func TestKey(t *testing.T) {
 	}
 }
 
+func TestKeyIsOneForASingularAndItsPlural(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Egg", "eggs", true},
+		{"Carrot, sliced", "Carrots, sliced", true},
+		{"Tomato", "Tomatoes", true},
+		{"Strawberry", "Strawberries", true},
+		{"Cookie", "Cookies", true},
+		{"Radish", "Radishes", true},
+		{"Bay leaf", "Bay leaves", true},
+		{"Bell pepper, mixed colour", "Bell peppers, mixed colours", true},
+		{"Watercress", "Watercresses", true},
+		{"Asparagus", "Asparagu", false},
+		{"Cassis", "Cassi", false},
+		{"Vitamin S", "Vitamin", false},
+	} {
+		if got := Key(c.a) == Key(c.b); got != c.want {
+			t.Errorf("%q and %q are one food: %v; want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
 // What is shown is bought against what is needed, so reading it back must give no less.
 func FuzzRead(f *testing.F) {
 	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1,000,000 g", "1,250 kg", "1 to 2", "3 x 400 g", "400 g or 1 kg", "1 tin/2"} {

@@ -191,15 +191,16 @@ func Comparable(a, b Quantity) bool {
 	return a.Family == b.Family && (a.Family != Other || Singular(a.Unit) == Singular(b.Unit))
 }
 
-// Singular is the word two units of the family Other must share to compare.
-func Singular(unit string) string {
-	u := strings.ToLower(unit)
+// Singular is the form two words share when one is the English plural of the other. It is for
+// comparing only: "cookie" and "cookies" both give "cooky".
+func Singular(word string) string {
+	u := strings.ToLower(word)
 	for _, ending := range [][2]string{
-		{"leaves", "leaf"}, {"loaves", "loaf"}, {"halves", "half"},
+		{"leaves", "leaf"}, {"loaves", "loaf"}, {"halves", "half"}, {"ies", "y"}, {"ie", "y"}, {"oes", "o"},
 		{"ches", "ch"}, {"shes", "sh"}, {"sses", "ss"}, {"xes", "x"},
-		{"ss", "ss"}, {"s", ""},
+		{"ss", "ss"}, {"us", "us"}, {"is", "is"}, {"s", ""},
 	} {
-		// A unit of one letter is not a plural: without it the unit would be no word at all.
+		// A word of one letter is not a plural: without it there would be no word at all.
 		if stem, ok := strings.CutSuffix(u, ending[0]); ok && stem+ending[1] != "" {
 			return stem + ending[1]
 		}
@@ -241,7 +242,10 @@ func decimal(milli, one int64) string {
 	return s
 }
 
-// Key is the form of a name under which two spellings of it are the same.
+var wordPattern = regexp.MustCompile(`[\pL\pM]+`)
+
+// Key is the form of a name under which two spellings of it, or its singular and its plural, are
+// the same.
 func Key(name string) string {
-	return strings.Join(strings.Fields(strings.ToLower(name)), " ")
+	return wordPattern.ReplaceAllStringFunc(strings.Join(strings.Fields(strings.ToLower(name)), " "), Singular)
 }

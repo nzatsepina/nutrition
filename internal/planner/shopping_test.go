@@ -561,6 +561,36 @@ func TestShoppingSequences(t *testing.T) {
 			},
 			[]step{{do: "look", list: "- Eggs some delivery; - Eggs 6 S delivery"}},
 		},
+		"thirds of a portion add up to a whole number however many there are": {
+			func(h *home) {
+				h.dish("Stew", 3, "Clove:1 clove")
+				h.dish("Soup", 0, "Onion:1/3")
+				for day := range 9 {
+					h.meal(day, "Stew")
+				}
+				for day := range 12 {
+					h.meal(day, "Soup")
+					h.meal(day, "Soup")
+				}
+			},
+			[]step{{do: "look", list: "- Clove 3 clove delivery; - Onion 8 delivery"}},
+		},
+		"what is eaten day by day takes no more than the list asked for": {
+			func(h *home) {
+				h.dish("Stew", 3, "Onion:1")
+				for day := range 9 {
+					h.meal(day, "Stew")
+					h.meal(day, "Stew")
+				}
+			},
+			[]step{
+				{do: "tick Onion", list: "x Onion 6 delivery", kitchen: "Onion pantry 6"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 5.333"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 4.666"},
+				{do: "wait 6", list: "x Onion 6 delivery", kitchen: "Onion pantry 0.666"},
+				{do: "wait 1", kitchen: "Onion pantry 0"},
+			},
+		},
 		"a row the list no longer has cannot be moved": {
 			func(*home) {},
 			[]step{

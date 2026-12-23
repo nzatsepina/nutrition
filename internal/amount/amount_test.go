@@ -139,25 +139,6 @@ func TestAddAndSub(t *testing.T) {
 	}
 }
 
-func TestScale(t *testing.T) {
-	for _, c := range []struct {
-		text              string
-		members, portions int
-		want              int64
-	}{
-		{"200 g", 2, 4, 100_000},
-		{"200 g", 2, 3, 133_334},
-		{"200 g", 3, 0, 200_000},
-		{"200 g", 0, 4, 0},
-		{"1000000 kg", 1 << 62, 1, 1_000_000_000_000},
-		{"1000000 kg", 1 << 30, 1 << 29, 1_000_000_000_000},
-	} {
-		if got := read(t, c.text).Scale(c.members, c.portions); got.Milli != c.want {
-			t.Errorf("%q scaled by %d/%d = %d; want %d", c.text, c.members, c.portions, got.Milli, c.want)
-		}
-	}
-}
-
 func TestString(t *testing.T) {
 	for _, c := range []struct{ text, want string }{
 		{"1500 g", "1.5 kg"},

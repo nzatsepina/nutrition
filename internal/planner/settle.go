@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/big"
 
 	"github.com/nzatsepina/nutrition/internal/amount"
 )
@@ -48,7 +49,7 @@ func settle(ctx context.Context, t *transaction) (bool, error) {
 
 // eat takes the needs of the days from the counted items that compare, never below zero.
 func eat(ctx context.Context, t *transaction, first, last string) error {
-	needs, err := plannedNeeds(ctx, t, first, last)
+	needs, err := plannedNeeds(ctx, t, first, forever)
 	if err != nil {
 		return err
 	}
@@ -56,11 +57,34 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 	if err != nil {
 		return err
 	}
+	// What is eaten of a row is what the list asked for it before less what it asks after, so
+	// that what was bought for it lasts exactly as long, however many days are settled at once.
+	type row struct {
+		need       ingredientNeed
+		all, later big.Rat
+	}
+	rows := map[string]*row{}
 	for _, n := range needs {
-		left := n.q
+		if !n.numbered {
+			continue
+		}
+		key := rowKey(n.name, n.q, true)
+		r := rows[key]
+		if r == nil {
+			r = &row{need: n}
+			rows[key] = r
+		}
+		r.all.Add(&r.all, n.share)
+		if n.date > last {
+			r.later.Add(&r.later, n.share)
+		}
+	}
+	for _, r := range rows {
+		left := r.need.q
+		left.Milli = whole(&r.all) - whole(&r.later)
 		for i := range kitchen {
 			s := &kitchen[i]
-			if !n.numbered || s.key != amount.Key(n.name) || s.kind != KindCount || !amount.Comparable(left, s.quantity()) {
+			if s.key != amount.Key(r.need.name) || s.kind != KindCount || !amount.Comparable(left, s.quantity()) {
 				continue
 			}
 			taken := min(left.Milli, s.milli)
@@ -75,6 +99,15 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 		}
 	}
 	return nil
+}
+
+// whole drops what is under a thousandth, and holds the rest at the largest amount there is.
+func whole(milli *big.Rat) int64 {
+	n := new(big.Int).Div(milli.Num(), milli.Denom())
+	if n.Cmp(big.NewInt(mostHeld)) > 0 {
+		return mostHeld
+	}
+	return n.Int64()
 }
 
 // closeAdditions takes off the added items what was bought by the purchases that close now.

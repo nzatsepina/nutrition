@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -94,6 +95,7 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 		}
 		return r
 	}
+	sums := map[*shopRow]*big.Rat{}
 	for _, n := range needs {
 		r := row(rowKey(n.name, n.q, n.numbered), n.name, n.numbered)
 		switch {
@@ -101,10 +103,10 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 			if n.text != "" && !slices.Contains(r.texts, n.text) {
 				r.texts = append(r.texts, n.text)
 			}
-		case len(r.needs) == 0:
-			r.quantity = n.q
+		case sums[r] == nil:
+			r.quantity, sums[r] = n.q, new(big.Rat).Set(n.share)
 		default:
-			r.quantity, _ = amount.Add(r.quantity, n.q)
+			sums[r].Add(sums[r], n.share)
 		}
 		need := Need{Date: n.date, DishID: n.dishID, DishName: n.dishName}
 		if !slices.Contains(r.needs, need) {
@@ -112,8 +114,8 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 		}
 	}
 
-	for _, r := range all {
-		r.quantity.Milli = toHundredths(r.quantity.Milli)
+	for r, sum := range sums {
+		r.quantity.Milli = toHundredths(sum)
 	}
 
 	added, err := t.QueryContext(ctx, "SELECT row_key, name, amount, unit FROM added_item")
@@ -166,12 +168,12 @@ func purchases(ctx context.Context, t *transaction, where string, args ...any) (
 }
 
 // toHundredths rounds to the nearest hundredth of the base unit, keeping something of what is
-// there. Each meal's share is rounded up, so their sum can be a trace over the whole.
-func toHundredths(milli int64) int64 {
-	if milli <= 0 {
+// there.
+func toHundredths(milli *big.Rat) int64 {
+	if milli.Sign() <= 0 {
 		return 0
 	}
-	return max((milli+5)/10*10, 10)
+	return max(nearest(milli, 10), 10)
 }
 
 // bought sums what the open purchases of a numbered row took.

@@ -2,6 +2,7 @@
 package amount
 
 import (
+	"math/big"
 	"math/bits"
 	"regexp"
 	"strconv"
@@ -66,17 +67,28 @@ var (
 
 // Read reports the quantity a text states, and false when it states none that can be relied on.
 func Read(text string) (Quantity, bool) {
+	q, _, ok := parse(text)
+	return q, ok
+}
+
+// Exact gives the thousandths of a text that Read accepts, before Read rounds them up.
+func Exact(text string) (*big.Rat, bool) {
+	_, exact, ok := parse(text)
+	return exact, ok
+}
+
+func parse(text string) (Quantity, *big.Rat, bool) {
 	text = strings.Join(strings.Fields(fractions.Replace(text)), " ")
 	m := amountPattern.FindStringSubmatch(text)
 	if m == nil {
-		return Quantity{}, false
+		return Quantity{}, nil, false
 	}
 	rest := strings.TrimRight(m[3], " .,;:")
 	word := unitPattern.FindString(rest)
 	after := strings.TrimLeft(rest[len(word):], " .,;:")
 	// A second number or a sum would be left out, and the need would come up short.
 	if strings.HasPrefix(m[3], ".") || strings.HasPrefix(m[3], ",") || morePattern.MatchString(after) || strings.Contains(rest, "+") || joinedPattern.MatchString(rest) {
-		return Quantity{}, false
+		return Quantity{}, nil, false
 	}
 	unit, known := units[strings.ToLower(word)]
 	// An empty word before more text, as in "(large)", is not a bare number.
@@ -86,20 +98,23 @@ func Read(text string) (Quantity, bool) {
 		unit.family, unit.factor = Other, 1
 	}
 
-	milli, ok := thousandths(m[1], unit.factor)
+	milli, exact, ok := thousandths(m[1], unit.factor)
 	if ok && m[2] != "" {
-		var upper int64
-		upper, ok = thousandths(m[2], unit.factor)
-		milli = max(milli, upper)
+		upper, exactUpper, okUpper := thousandths(m[2], unit.factor)
+		ok = okUpper
+		if ok && exactUpper.Cmp(exact) > 0 {
+			milli, exact = upper, exactUpper
+		}
 	}
 	if !ok {
-		return Quantity{}, false
+		return Quantity{}, nil, false
 	}
-	return Quantity{milli, unit.family, rest}, true
+	return Quantity{milli, unit.family, rest}, exact, true
 }
 
-// thousandths turns a number matched by the pattern into thousandths of the base unit, rounded up.
-func thousandths(s string, factor uint64) (int64, bool) {
+// thousandths turns a number matched by the pattern into thousandths of the base unit, rounded up
+// and exact.
+func thousandths(s string, factor uint64) (int64, *big.Rat, bool) {
 	var num, den uint64
 	if before, after, isFraction := strings.Cut(s, "/"); isFraction {
 		top := strings.Fields(before)
@@ -110,7 +125,7 @@ func thousandths(s string, factor uint64) (int64, bool) {
 			whole, okW = digits(top[0])
 		}
 		if !okN || !okD || !okW || d == 0 {
-			return 0, false
+			return 0, nil, false
 		}
 		num, den = whole*d+n, d
 	} else {
@@ -125,7 +140,7 @@ func thousandths(s string, factor uint64) (int64, bool) {
 		w, okW := digits("0" + whole)
 		f, okF := digits("0" + frac[:cut])
 		if !okW || !okF || strings.Trim(frac, "0123456789") != "" {
-			return 0, false
+			return 0, nil, false
 		}
 		den = 1
 		for range cut {
@@ -137,7 +152,9 @@ func thousandths(s string, factor uint64) (int64, bool) {
 		}
 	}
 	milli := mulDivUp(num, factor*1000, den)
-	return milli, milli <= most
+	exact := new(big.Rat).SetFrac(new(big.Int).SetUint64(num), new(big.Int).SetUint64(den))
+	exact.Mul(exact, new(big.Rat).SetInt64(int64(factor)*1000))
+	return milli, exact, milli <= most
 }
 
 // digits keeps numbers small enough that the arithmetic on them cannot overflow.
@@ -206,14 +223,6 @@ func Sub(a, b Quantity) (Quantity, bool) {
 	}
 	a.Milli = max(a.Milli-b.Milli, 0)
 	return a, true
-}
-
-// Scale returns q times members over portions, rounded up, or q as it is when there are no portions.
-func (q Quantity) Scale(members, portions int) Quantity {
-	if portions > 0 {
-		q.Milli = min(mulDivUp(uint64(q.Milli), uint64(max(members, 0)), uint64(portions)), most)
-	}
-	return q
 }
 
 // String shows the quantity to a person, rounded up to two decimals.

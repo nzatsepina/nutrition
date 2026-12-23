@@ -159,8 +159,10 @@ export function mount({ store }) {
     // Only the body's content is replaced, so the sheet keeps its place and what has focus.
     const unsubscribe = store.subscribe(() => {
       const next = vitaminsOf(date);
-      sub.textContent = next.who;
-      sub.hidden = !next.who;
+      if (next.who !== now.who) {
+        sub.textContent = next.who;
+        sub.hidden = !next.who;
+      }
       if (next.shown !== now.shown) sheet.body.replaceChildren(next.body);
       now = next;
     });

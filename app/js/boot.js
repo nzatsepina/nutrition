@@ -39,10 +39,13 @@ export async function run(source) {
     expired: { action: { label: 'Reload', onclick: () => location.reload() }, duration: 2 ** 31 - 1 },
   };
   store.onNotice(({ kind, message }) => kit.toast(message, options[kind]));
+
+  // Fetched before the store starts: a change kept from before may be refused as soon as it does, and a
+  // screen that is not yet listening would never say why.
+  const screens = await Promise.all(SCREENS.map(async (name) => [name, await optional(name)]));
   const loaded = store.start(source);
 
-  for (const name of SCREENS) {
-    const mod = await optional(name);
+  for (const [name, mod] of screens) {
     if (!mod) { failed(name); continue; }
     try {
       await mod.mount?.(ctx);

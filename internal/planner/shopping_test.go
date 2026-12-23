@@ -339,6 +339,19 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "untick Flour", list: "- Flour 600 g delivery", kitchen: "Flour pantry little"},
 			},
 		},
+		"a passed day eats nothing of an item by level that has another name by now": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry level little", list: "- Flour 500 g delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "set Flour name Rye", list: "- Flour 500 g delivery", kitchen: "Rye pantry plenty"},
+				{do: "create Wheat pantry level little", list: "- Flour 500 g delivery", kitchen: "Rye pantry plenty; Wheat pantry little"},
+				{do: "set Wheat name Flour", list: "- Flour 500 g delivery", kitchen: "Flour pantry little; Rye pantry plenty"},
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry plenty; Rye pantry plenty"},
+				{do: "wait 2", kitchen: "Flour pantry plenty; Rye pantry plenty"},
+				{do: "meal 4 Stew", list: "- Flour 500 g delivery", kitchen: "Flour pantry plenty; Rye pantry plenty"},
+			},
+		},
 		"a second phone buys nothing more, and a stale amount buys only what was seen": {
 			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
 			[]step{

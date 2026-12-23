@@ -3,6 +3,8 @@ package planner
 import (
 	"context"
 	"math/big"
+
+	"github.com/nzatsepina/nutrition/internal/amount"
 )
 
 // closedKeptDays is how long a closed purchase is remembered, so that unticking it can be told
@@ -58,7 +60,10 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 	}
 	// What is eaten of a row is what the list asked for it before less what it asks after, so
 	// that what was bought for it lasts exactly as long, however many days are settled at once.
-	type row struct{ all, later big.Rat }
+	type row struct {
+		name       string // its key
+		all, later big.Rat
+	}
 	rows := map[string]*row{}
 	for _, n := range needs {
 		if !n.numbered {
@@ -67,7 +72,7 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 		key := rowKey(n.name, n.q, true)
 		r := rows[key]
 		if r == nil {
-			r = &row{}
+			r = &row{name: amount.Key(n.name)}
 			rows[key] = r
 		}
 		r.all.Add(&r.all, n.share)
@@ -98,6 +103,9 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 		}
 		for i := range kitchen {
 			s := &kitchen[i]
+			if s.key != r.name {
+				continue
+			}
 			ticked := s.tickedRows()
 			taken := min(left, ticked[key])
 			if taken == 0 {

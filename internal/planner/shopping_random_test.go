@@ -662,6 +662,7 @@ func (h *randomHome) anything() {
 	case n < 19:
 		h.tidyKitchen()
 	default:
+		h.renameTicked()
 		h.pass(1 + h.r.IntN(2))
 	}
 }
@@ -689,6 +690,17 @@ func (h *randomHome) plan() {
 	h.check("plan", "")
 }
 
+// renameTicked gives some of what ticks made plenty another name, so that a day passes over food
+// that is no longer its row's.
+func (h *randomHome) renameTicked() {
+	h.t.Helper()
+	for _, id := range slices.Sorted(maps.Keys(h.now.items)) {
+		if i := h.now.items[id]; strings.HasPrefix(id, "item-") && !i.removed && len(i.ticked) > 0 && h.r.IntN(2) == 0 {
+			h.send("kitchen.update", "", map[string]any{"id": id, "name": h.one(randomNames)})
+		}
+	}
+}
+
 func (h *randomHome) pass(days int) {
 	h.t.Helper()
 	h.trail = append(h.trail, fmt.Sprintf("%d days pass", days))
@@ -710,10 +722,13 @@ func (h *randomHome) checkEaten(before int, was scene) {
 		if i.kind == KindLevel || i.removed {
 			ticked := n.ticked
 			if !i.removed && slices.Equal(slices.Sorted(maps.Keys(i.ticked)), slices.Sorted(maps.Keys(ticked))) {
+				n.ticked = maps.Clone(ticked)
 				for row, bought := range i.ticked {
-					sums[row] = held{sums[row].was + bought, sums[row].now + ticked[row]}
+					if strings.HasSuffix(row, ":"+amount.Key(i.name)) {
+						sums[row] = held{sums[row].was + bought, sums[row].now + ticked[row]}
+						n.ticked[row] = bought
+					}
 				}
-				n.ticked = i.ticked
 			}
 			if fmt.Sprint(n) != fmt.Sprint(i) {
 				h.fail("a passed day changed %v to %v", i, n)

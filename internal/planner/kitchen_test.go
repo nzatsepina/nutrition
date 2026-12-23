@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -110,6 +111,38 @@ func TestKitchenItemsSayWhatThePlanUsesAndHowTheyStand(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, "; "), strings.Join(want, "; "))
+	}
+}
+
+func TestKitchenSaysEnoughOnlyWhenTheListAsksForNoneOfIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("Bread", 0, "Flour:500 g", "Flour:2 cups")
+	h.meal(1, "Bread")
+	h.exec(`INSERT INTO kitchen (id, name, place, kind, amount, unit, level) VALUES
+		('level', 'Flour', 'pantry', 'level', NULL, '', 'none'), ('packs', 'Flour', 'pantry', 'count', 0, 'packs', NULL)`)
+	stand := func() map[string]string {
+		h.state()
+		stands := map[string]string{}
+		for _, k := range h.see(t, context.Background(), alex).Kitchen {
+			stands[k.ID] = *k.Need + " " + k.Standing
+		}
+		return stands
+	}
+	stand()
+	for _, sc := range []struct {
+		tick string
+		want map[string]string
+	}{
+		{"tick Flour/500", map[string]string{"level": "some might-run-short", "packs": "2 cups buy-more"}},
+		{"tick Flour/2", map[string]string{"level": "some enough", "packs": "500 g enough"}},
+	} {
+		if err := h.run(sc.tick); err != nil {
+			t.Fatal(sc.tick, err)
+		}
+		if got := stand(); !maps.Equal(got, sc.want) {
+			t.Errorf("%s: got %v, want %v", sc.tick, got, sc.want)
+		}
 	}
 }
 

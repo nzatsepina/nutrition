@@ -37,14 +37,17 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 			held[s.row] += s.milli
 		}
 	}
-	// By name, the first need that no item is counted in the unit of.
+	// By name, a need that no item is counted in the unit of: the first one that is short, if any.
 	others := map[string]*shopRow{}
+	short := map[string]bool{} // the names of which any need is short
 	for _, key := range slices.Sorted(maps.Keys(all.rows)) {
 		r := all.rows[key]
-		_, counted := held[key]
-		if len(r.needs) > 0 && !counted && others[amount.Key(r.name)] == nil {
-			others[amount.Key(r.name)] = r
+		name, lacks := amount.Key(r.name), all.short(r) > 0
+		if _, counted := held[key]; len(r.needs) > 0 && !counted &&
+			(others[name] == nil || lacks && all.short(others[name]) == 0) {
+			others[name] = r
 		}
+		short[name] = short[name] || lacks
 	}
 
 	items := []KitchenItem{}
@@ -68,7 +71,7 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 			if s.kind == KindLevel {
 				need = LevelSome
 				gap := slices.Index(levels, LevelSome) - slices.Index(levels, *item.Level)
-				item.Standing = standing(gap <= 0, gap == 1)
+				item.Standing = standing(gap <= 0 && !short[s.key], gap <= 1)
 			}
 			item.Need = &need
 		}

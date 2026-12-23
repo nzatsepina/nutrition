@@ -74,7 +74,8 @@ type scene struct {
 	items   map[string]heldItem
 	left    map[string]int64 // to buy of what was added, by row
 	tickets map[int64]ticket
-	stored  string // the kitchen and the additions as they are stored
+	enough  map[string]bool // the items the kitchen says there is enough of
+	stored  string          // the kitchen and the additions as they are stored
 }
 
 func TestShoppingHoldsWhateverOrderThingsHappenIn(t *testing.T) {
@@ -120,7 +121,7 @@ func (h *randomHome) look() scene {
 	h.t.Helper()
 	snapshot := h.see(h.t, context.Background(), alex)
 	s := scene{shop: map[string]ShopRow{}, items: map[string]heldItem{}, left: map[string]int64{}, tickets: map[int64]ticket{},
-		list: fmt.Sprintf("%+v", snapshot.Shop)}
+		enough: map[string]bool{}, list: fmt.Sprintf("%+v", snapshot.Shop)}
 	for _, r := range snapshot.Shop {
 		s.shop[r.Row] = r
 	}
@@ -169,6 +170,7 @@ func (h *randomHome) look() scene {
 	})
 	for _, k := range snapshot.Kitchen {
 		i := s.items[k.ID]
+		s.enough[k.ID] = k.Standing == StandingEnough
 		if k.Level != nil && (*k.Level == LevelPlenty) != (len(i.ticked) > 0 || i.level == LevelPlenty) {
 			h.fail("%s shows %s", k.Name, *k.Level)
 		}
@@ -282,6 +284,10 @@ func (h *randomHome) check(did, row string) {
 			}
 		}
 		h.checkOthers(did, row, key, was, now)
+		h.checkEnough(key, counted, now)
+	}
+	if did == "tick" {
+		h.checkTick(row, was, now)
 	}
 	for id, i := range now.items {
 		if i.bought < 0 || i.bought > i.amount {
@@ -324,6 +330,41 @@ func (h *randomHome) checkOthers(did, row, key string, was, now scene) {
 		}
 	}
 	h.fail("%s of %s changed %s from %d to %d", did, row, key, before, after)
+}
+
+// checkEnough sees that nothing the plan is short of has a kitchen item saying enough. A counted
+// item speaks for its own unit, or for the units nothing is counted in.
+func (h *randomHome) checkEnough(row string, counted bool, now scene) {
+	h.t.Helper()
+	asks, _ := h.asks(now, row)
+	if asks == now.left[row] {
+		return
+	}
+	name := row[strings.LastIndex(row, ":")+1:]
+	for id, i := range now.items {
+		if !now.enough[id] || amount.Key(i.name) != name {
+			continue
+		}
+		own := kindOfUnit[i.unit]
+		if i.kind == KindLevel || own+":"+name == row || !counted && h.need(own, name) == 0 {
+			h.fail("%s asks %d, and the kitchen says enough of %+v", row, asks, i)
+		}
+	}
+}
+
+// checkTick sees that a tick lowers what its row asks by no more than it bought.
+func (h *randomHome) checkTick(row string, was, now scene) {
+	h.t.Helper()
+	before, _ := h.asks(was, row)
+	after, _ := h.asks(now, row)
+	for id, p := range now.tickets {
+		if _, had := was.tickets[id]; !had {
+			after += p.amount
+		}
+	}
+	if kind, _, _ := strings.Cut(row, "::"); kind != "other" && after < before {
+		h.fail("%s asked %d, and %d with what the tick bought", row, before, after)
+	}
 }
 
 // checkTaken sees that an untick took what the row showed as bought, or all there was.

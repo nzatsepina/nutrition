@@ -186,6 +186,8 @@ async function byHandAndKept(home) {
   await again.until(`${the('.shop-item', 'Rice')}?.getAttribute('aria-checked') === 'true'`, 'the tick after the restart');
   await back(again);
   await press(again, '#sheet button', 'Kitchen');
+  // Home says "Rice pot", so the kitchen has to be on top first.
+  await again.until(`${TOP}.getAttribute('aria-label') === 'Kitchen'`, 'the kitchen');
   await sees(again, 'Rice');
   assert.deepEqual(stocked(after, 'Rice'), stocked(before, 'Rice'));
   assert.equal(mealOn(after, after.today, 'main'), dishNamed(after, 'Rice pot').id);
@@ -211,6 +213,8 @@ async function claudesDoor(home) {
   await page.until(`${the('#pages .row', 'Miso noodles')}?.textContent.includes('Estimated')`, 'the new dish, marked Estimated');
   await stamped(page);
   await press(page, '#pages .row', 'Miso noodles');
+  // The list under it says the same of the dish.
+  await page.until(`${TOP}.getAttribute('aria-label') === 'Miso noodles'`, 'the page of the dish');
   await sees(page, 'Estimated');
   await press(page, '#pages button', 'Add to the week');
   await press(page, '#layer .bsheet [role=radio]', 'Breakfast');

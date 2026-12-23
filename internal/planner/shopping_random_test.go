@@ -482,7 +482,11 @@ func (h *randomHome) pass(days int) {
 	h.trail = append(h.trail, fmt.Sprintf("%d days pass", days))
 	h.clock = h.clock.AddDate(0, 0, days)
 	h.today += days
+	was := h.now.items
 	h.check("wait", "")
+	if fmt.Sprint(h.now.items) != fmt.Sprint(was) {
+		h.fail("the kitchen changed from %v to %v", was, h.now.items)
+	}
 }
 
 // tidyKitchen is a person seeing to the kitchen by hand.

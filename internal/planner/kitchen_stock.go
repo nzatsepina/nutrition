@@ -24,8 +24,7 @@ type stock struct {
 	row string // the key of the row it is counted for, empty for an item kept by level
 }
 
-// something reports whether an amount is worth counting: under a hundredth is not, as meals eaten
-// one by one leave such traces.
+// something reports whether an amount is worth counting: under a hundredth is not.
 func something(milli int64) bool { return milli >= 10 }
 
 // inUnit is an amount in thousandths of the unit's base unit.

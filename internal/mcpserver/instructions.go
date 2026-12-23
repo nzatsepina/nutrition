@@ -9,5 +9,5 @@ const instructions = `One household's meal planner: a week of meals, the dishes 
 - Dates are written YYYY-MM-DD. Take today's date and each day's weekday from read_week or read_day, not from your own clock.
 - Meals are shared, and each person's totals count one portion of each against their own targets. A dish someone marked Never can still be planned on purpose; say that someone did, never guess who.
 - The shopping list keeps itself up to date from the planned meals and the kitchen. Add by hand only what no planned meal asks for.
-- What a passed day's meals needed has already been taken out of the kitchen's counted items. Editing a passed day never changes the kitchen. Do not lower the kitchen by hand for a planned meal, which counts it twice.
+- A passed day takes nothing out of the kitchen: a planned meal is not known to have been eaten. Lower a kitchen item only when the person says what was used or what is left.
 - Body details, targets, supplements, names, settings and roles cannot be changed here: the person does that in the app.`

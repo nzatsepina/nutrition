@@ -130,7 +130,7 @@ export function previewSource(flag) {
     if (type === 'plan.fill' && !snapshot.dishes.some((d) => !d.removed)) throw refuse('no-dishes');
     if (type === 'meal.put') {
       const day = snapshot.days.find((d) => d.date === args.date);
-      if ((day?.meals.find((m) => m.slot === args.slot)?.dish ?? null) !== (was ?? null)) throw refuse('changed');
+      if ((day?.meals.find((m) => m.slot === args.slot)?.dish ?? '') !== (was ?? '')) throw refuse('changed');
     }
     if (!SAVED_IN[type] && type !== 'kitchen.step') return;
     const saved = snapshot[SAVED_IN[type] ?? 'kitchen'].find((x) => x.id === args.id);

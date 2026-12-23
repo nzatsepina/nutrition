@@ -18,7 +18,7 @@
     page('edit dish', '#dish-edit/oats'),
     sheet('dish to week', go('#dish-day/oats')),
     // A week is redrawn in place with nothing sliding in, so only the gaps between frames count.
-    { name: 'next week', still: true, open: go('#day/2026-12-28'), shown: '.bd-problem', close: go('') },
+    { name: 'next week', still: true, open: click('.bd-weekstep'), shown: '.bd-problem', close: click('.bd-weekstep') },
     page('shopping', '#shop'),
     page('kitchen', '#kitchen'),
     sheet('add item', click('.k-add'), '#kitchen'),

@@ -768,11 +768,6 @@ export function toggleTick(rowKey) {
 }
 
 const kitchenItem = (id) => state.snapshot.kitchen.find((i) => i.id === id);
-// What kitchen.create and kitchen.update take: the whole item as the person may set it.
-const itemArgs = ({ id, name, place, useSoon, kind, amount, unit, level }) => ({ id, name, place, useSoon, kind, amount, unit, level });
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// Only what differs is sent: a page holding an old copy must not undo what somebody else changed.
-const differing = (was, is) => Object.fromEntries(Object.entries(is).filter(([key, value]) => !same(was?.[key], value)));
 
 export function changeCount(id, delta) {
   const item = kitchenItem(id);

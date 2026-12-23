@@ -1,5 +1,6 @@
 // Dish page and the vitamins-and-minerals sheet.
 import { h, icon, push, openSheet, register, toast } from './kit.js';
+import { go } from './dishes.js';
 
 const MARKS = [
   { value: 'love', label: 'Love', icon: 'heart' },
@@ -15,75 +16,111 @@ export function mount({ store }) {
 
   /* ---------- dish page ---------- */
 
-  function openDish(id) {
-    const dish = store.dishOf(id);
-    if (!dish) {
-      return push({ title: 'Dish', body: h('p.dish-missing', 'This dish is not on the menu'), route: id ? `#dish/${id}` : undefined });
-    }
-    let unsub = () => {};
-    const taste = h('section.taste');
-    const key = `taste:${id}`;
+  const markOf = (id) => state().snapshot.taste.find((t) => t.dish === id)?.mark ?? null;
 
-    const choose = (mark) => store.setTaste(id, state().taste[id] === mark ? null : mark);
+  function openDish(id) {
+    const route = id ? `#dish/${id}` : undefined;
+    const body = h('div.dish');
+    const taste = h('section.taste');
+    const keys = [`taste:${id}`, `dish:${id}`];
+    let drawn = null;
+    let drawnTaste = null;
+    let page = null;
+
+    const choose = (mark) => store.setTaste(id, markOf(id) === mark ? null : mark);
 
     function drawTaste() {
-      const current = state().taste[id] || null;
+      const current = markOf(id);
       const offline = store.isOffline();
-      const focused = taste.contains(document.activeElement) ? document.activeElement.dataset.mark : null;
+      const unsaved = keys.some((key) => store.isUnsaved(key));
+      const shown = JSON.stringify([current, offline, unsaved]);
+      if (shown === drawnTaste) return;
+      drawnTaste = shown;
       const buttons = MARKS.map((m) => h('button.mark', {
-        type: 'button', dataset: { mark: m.value }, class: m.value, disabled: offline,
+        type: 'button', dataset: { mark: m.value, keep: m.value }, class: m.value, disabled: offline,
         'aria-pressed': String(current === m.value), onclick: () => choose(m.value),
       }, h('span.mark-ico', icon(m.icon)), m.label));
-      taste.replaceChildren(
+      keepingFocus(() => taste.replaceChildren(
         h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons),
-        offline ? h('p.mark-note', 'Offline') : [],
-        store.isUnsaved(key) ? h('div.save-fail', { role: 'alert' },
+        ...(offline ? [h('p.mark-note', 'Offline')] : []),
+        ...(unsaved ? [h('div.save-fail', { role: 'alert' },
           icon('alert'),
           h('span', 'Not saved yet'),
-          h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry')) : []);
-      if (focused) taste.querySelector(`[data-mark="${focused}"]`)?.focus({ preventScroll: true });
+          h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))] : [])));
     }
 
     function retry() {
       store.retry();
-      if (store.isUnsaved(key)) toast('Still not saved');
+      if (keys.some((key) => store.isUnsaved(key))) toast('Still not saved');
       drawTaste();
     }
 
-    // One row, for the relation that applies today; otherwise the cook-then-reheat note.
-    const note = dish.batch && (store.batchNote(id, state().todayIndex) || store.batchNote(id, dish.batch.cookDay));
+    // A redraw replaces the controls, so focus goes back to the one that had it.
+    function keepingFocus(redraw) {
+      const at = body.contains(document.activeElement) ? document.activeElement.dataset.keep : null;
+      redraw();
+      if (at) body.querySelector(`[data-keep="${at}"]`)?.focus({ preventScroll: true });
+    }
 
-    const n = dish.nutrition;
-    const facts = [['Protein', n.proteinG], ['Fibre', n.fibreG], ['Fat', n.fatG], ['Carbs', n.carbG]];
+    const figure = (v, unit) => (v == null ? '–' : `${Math.round(v)}${unit}`);
+    const action = (className, name, label, to) => h(`button.btn.small.${className}`, { type: 'button', dataset: { keep: name }, onclick: () => go(to) }, icon(name), label);
 
-    const body = h('div.dish',
-      h('p.dish-line', dish.oneLine),
-      h('div.dish-meta',
-        h('span.chip', icon('clock'), `${dish.cookMin} min`),
-        dish.newToYou && h('span.chip.accent', 'New to you')),
-      h('div.nut',
-        h('div.nut-kcal', h('b.num', n.kcal), h('span', 'kcal')),
-        h('dl.nut-facts', facts.map(([label, v]) => h('div', h('dt', label), h('dd.num', `${v} g`))))),
-      taste,
-      note && h('div.relation', h('span.relation-ico', icon(note.relation === 'cooked-for' ? 'bowl' : 'snow')), h('span.relation-text', note.text)),
-      h('h2.dish-h', 'Ingredients'),
-      h('ul.ingredients', dish.ingredients.map((i) => h('li', h('span.ing-name', i.name), h('span.ing-amount.num', i.amount)))),
-      h('h2.dish-h', 'Steps'),
-      h('ol.steps', dish.steps.map((s) => h('li', h('span', s)))));
+    function content(dish) {
+      if (!dish) return [h('p.dish-missing', 'This dish is not on the menu')];
+      const facts = [['Protein', dish.protein], ['Fibre', dish.fibre], ['Fat', dish.fat], ['Carbs', dish.carb]];
+      return [
+        h('p.dish-line', dish.oneLine),
+        h('div.dish-meta',
+          dish.cookMin != null && h('span.chip', icon('clock'), `${dish.cookMin} min`),
+          dish.newToYou && !dish.removed && h('span.chip.accent', 'New to you'),
+          dish.estimated && h('span.chip', 'Estimated'),
+          dish.removed && h('span.chip', 'Removed')),
+        !dish.removed && h('div.ds-actions',
+          action('primary', 'calendar', 'Add to the week', `dish-day/${id}`),
+          action('soft', 'edit', 'Edit', `dish-edit/${id}`)),
+        h('div.nut',
+          h('div.nut-kcal', h('b.num', figure(dish.kcal, '')), h('span', 'kcal')),
+          h('dl.nut-facts', facts.map(([label, v]) => h('div', h('dt', label), h('dd.num', figure(v, ' g')))))),
+        taste,
+        dish.ingredients.length > 0 && [
+          h('h2.dish-h', 'Ingredients'),
+          h('ul.ingredients', dish.ingredients.map((i) => h('li', h('span.ing-name', i.name), h('span.ing-amount.num', i.amount))))],
+        dish.steps.length > 0 && [
+          h('h2.dish-h', 'Steps'),
+          h('ol.steps', dish.steps.map((s) => h('li', h('span', s))))],
+      ];
+    }
 
-    drawTaste();
-    unsub = store.subscribe(drawTaste);
-    return push({ title: dish.name, body, route: `#dish/${id}`, onClose: () => unsub() });
+    // What did not change is left alone, so that the page keeps its place under a live update.
+    function draw() {
+      const dish = store.dishOf(id);
+      const shown = JSON.stringify(dish ?? null);
+      if (shown !== drawn) {
+        drawn = shown;
+        keepingFocus(() => body.replaceChildren(...content(dish).flat().filter(Boolean)));
+        if (page) {
+          page.title.textContent = dish?.name ?? 'Dish';
+          page.el.setAttribute('aria-label', page.title.textContent);
+        }
+      }
+      if (dish) drawTaste();
+    }
+
+    draw();
+    const unsubscribe = store.subscribe(draw);
+    page = push({ title: store.dishOf(id)?.name ?? 'Dish', body, route, onClose: unsubscribe });
+    return page;
   }
 
   /* ---------- vitamins and minerals ---------- */
 
-  function openVitamins(i) {
-    const valid = Number.isInteger(i) && i >= 0 && i < state().days.length;
-    const rows = valid ? store.vitamins(i) : null;
+  function openVitamins(date) {
+    const { snapshot } = state();
+    const valid = snapshot.days.some((d) => d.date === date);
+    const rows = valid ? store.vitamins(date) : null;
     const sources = [
       { label: 'Food', colour: 'food', of: (r) => r.food },
-      ...store.supplementsOf(state().me).map((s) => ({ label: s.name, colour: `supp-${s.colour}`, of: (r) => r.added[s.id] })),
+      ...store.supplementsOf().map((s) => ({ label: s.name, colour: `supp-${s.colour}`, of: (r) => r.added[s.id] })),
     ];
     let body;
     if (!rows) body = h('p.vit-empty', valid ? 'No meals planned' : 'That day is not in the plan');
@@ -104,16 +141,16 @@ export function mount({ store }) {
             h('span.vit-total.num', `${r.total}%`));
         })));
     }
-    const sheet = openSheet({ title: 'Vitamins and minerals', body, route: valid ? `#vitamins/${i}` : '#vitamins' });
-    const when = valid ? (i === state().todayIndex ? 'today' : state().days[i].weekday) : null;
+    const sheet = openSheet({ title: 'Vitamins and minerals', body, route: valid ? `#vitamins/${date}` : '#vitamins' });
+    const when = valid ? (date === store.today() ? 'today' : store.dayOf(date).weekday) : null;
     const head = sheet.el.querySelector('.bsheet-head');
-    const sub = when && h('p.vit-sub', `${state().profile.firstName}, ${when}`);
+    const sub = when && h('p.vit-sub', `${snapshot.me.name.trim().split(/\s+/)[0]}, ${when}`);
     if (sub) head.firstElementChild.after(sub);
     sheet.el.classList.add('vit-sheet');
     return sheet;
   }
 
   register('dish', ([id]) => openDish(id));
-  register('vitamins', ([i]) => openVitamins(i ? Number(i) : NaN));
+  register('vitamins', ([date]) => openVitamins(date));
   return { openDish, openVitamins };
 }

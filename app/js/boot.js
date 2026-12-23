@@ -4,7 +4,7 @@ import * as kit from './kit.js';
 import * as store from './store.js';
 import * as data from './data.js';
 
-export const SCREENS = ['board', 'dish', 'shop', 'kitchen', 'account'];
+export const SCREENS = ['board', 'dish', 'dishes', 'shop', 'kitchen', 'account'];
 const THEME = { light: 'light', dark: 'dark', system: 'auto' };
 
 const optional = async (name) => {

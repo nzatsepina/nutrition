@@ -20,6 +20,7 @@ in through Managed OAuth while Claude Code works, so try the connection early.
    [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/).
    Add `https://claude.ai/api/mcp/auth_callback` to its allowed redirect URIs; that is the
    [address Claude comes back to](https://claude.com/docs/connectors/building/authentication).
+   For Claude Code, which signs in through a `localhost` address instead, also switch on **Allow localhost clients**.
 4. Copy the application's
    [audience tag](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
    into `NUTRITION_AUDIENCE_MCP` in `deploy/.env`, then

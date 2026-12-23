@@ -32,18 +32,20 @@ let searching = false;
 let placeFilter = 'all';
 let ui = null;
 let drawn = []; // what the page on screen was drawn from
+let listLater = false;
 let rows = new Map(); // item id -> its row and what the row shows
 let sections = new Map(); // group key -> its section
 
 /* ---------- page ---------- */
 
-export function openKitchen() {
+export function openKitchen({ later = false } = {}) {
   if (page) return page;
   query = '';
   searching = false;
   placeFilter = 'all';
   ui = buildFrame();
   drawn = [];
+  listLater = later;
   rows = new Map();
   sections = new Map();
   page = push({
@@ -99,7 +101,7 @@ function render() {
   const soon = kitchen.filter((it) => it.useSoon).length;
   ui.figure.querySelector('.k-summary').textContent = `${store.standingCounts()['might-run-short']} might run short, ${soon} to use soon`;
   renderNotice(state);
-  renderList();
+  if (!listLater) renderList();
 }
 
 function retry() {
@@ -381,7 +383,9 @@ function openItemSheet(id, typed = '') {
 export function mount() {
   register('kitchen', () => { openKitchen(); });
   register('add', ([id]) => {
-    openKitchen();
+    // Building the list first would keep the sheet from appearing; it follows once the sheet is up.
+    openKitchen({ later: true });
     openItemSheet(id);
+    setTimeout(() => { listLater = false; renderList(); }, 500);
   });
 }

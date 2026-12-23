@@ -165,6 +165,19 @@ const row = (page, id) => $(`[data-id="${id}"]`, page);
 const ctl = (page, id, name) => $(`[data-ctl="${name}"]`, row(page, id));
 const edit = (page, id) => ctl(page, id, 'name').click();
 
+test('a link to the add form shows it first, then the kitchen behind it', async (t) => {
+  const source = fakeSource();
+  await store.start(source);
+  globalThis.addEventListener = () => {};
+  kitchen.mount();
+  location.hash = '#add';
+  kit.startRouting();
+  assert.ok(field('Name'));
+  assert.equal($$('.k-row').length, 0);
+  t.mock.timers.tick(500);
+  assert.equal($$('.k-row').length, source.next.kitchen.length);
+});
+
 test('a step says what was seen before and after, without the noise of binary fractions', async () => {
   const { source, page } = await open((s) => { s.kitchen[2].amount = 2.3; });
   ctl(page, 'k-peas', 'less').click();

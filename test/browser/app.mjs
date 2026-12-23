@@ -347,6 +347,33 @@ async function presses(home) {
   assert.equal(await page.run(scroll), before, 'the list scrolled');
 }
 
+// What is closing lets the very next press through to what it was over.
+async function pressAfterClosing(home) {
+  const page = await home.page('');
+  const door = await aim(page, '#sheet button', 'Kitchen');
+  // Home slides back from the left as a page leaves it, so the point is one the door covers all the way.
+  const width = await page.run(`${the('#sheet button', 'Kitchen')}.getBoundingClientRect().width`);
+  const under = { x: door.x - width * 0.35, y: door.y };
+  const opens = (after) => page.until(`location.hash === '#kitchen' && ${TOP}.getAttribute('aria-label') === 'Kitchen'`, `the kitchen to open after ${after}`);
+
+  await press(page, '#sheet button', 'Shopping');
+  const close = await aim(page, '#pages > .page:not(.leave) .back');
+  await page.press(close);
+  await page.press(under);
+  await opens('closing a page');
+  await back(page);
+  await page.until(`!document.querySelector('#pages > .page')`, 'home alone');
+  await still(page);
+
+  await press(page, 'button[aria-label="Account"]');
+  await sees(page, 'Your profile', 'document.querySelector(\'#layer\')');
+  await still(page);
+  // The press that closes the menu is on the way to the door, and the next one is for the door.
+  await page.press(under);
+  await page.press(under);
+  await opens('closing the menu');
+}
+
 // Where every row and button of the screen stands, by what it says.
 const LAYOUT = `[...${TOP}.querySelectorAll('button, input, li, .row, .k-row, .bd-meal')]
   .filter((el) => !el.closest('.bar-notice') && el.getClientRects().length)
@@ -430,6 +457,7 @@ const GROUPS = [
   ],
   [['a food measured in two ways is one row, bought into the kitchen', oneLineForAFood]],
   [['presses on the shopping list all land', presses]],
+  [['a press straight after closing lands on what was underneath', pressAfterClosing]],
   [['with the server gone nothing moves, and a change is saved once later', serverGoneAway, /net::ERR_/]],
   [['300 dishes are listed, searched and opened', manyDishes]],
 ];

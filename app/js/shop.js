@@ -207,9 +207,10 @@ function openRowSheet(key) {
 /* ---------- page ---------- */
 
 const bar = () => {
-  const fill = h('i');
+  // Slid into place from the left: a change of width would not run off the main thread.
+  const fill = h('i', { style: { transform: 'translateX(-100%)' } });
   const el = h('div.track', fill);
-  return { el, set: (done, total) => { fill.style.width = total ? `${(done / total) * 100}%` : '0%'; } };
+  return { el, set: (done, total) => { fill.style.transform = `translateX(${total ? (done / total) * 100 - 100 : -100}%)`; } };
 };
 
 function buildChip(list) {

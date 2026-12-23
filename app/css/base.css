@@ -38,7 +38,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .hero::before, .hero::after {
   content: ""; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none;
-  width: 130%; aspect-ratio: 1; filter: blur(8px);
+  width: 130%; aspect-ratio: 1;
 }
 .hero::before { top: -70%; right: -55%; background: radial-gradient(closest-side, var(--hero-glow), transparent); }
 .hero::after { bottom: -80%; left: -60%; background: radial-gradient(closest-side, var(--hero-glow-2), transparent); }
@@ -218,7 +218,7 @@ button.avatar { padding: 0; }
 .chip.accent { background: var(--accent-soft); color: var(--accent); }
 .tile { padding: var(--s4); border-radius: var(--r-lg); background: var(--accent-soft); }
 .track { height: 8px; border-radius: 4px; background: var(--accent-soft-2); overflow: hidden; }
-.track > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .5s var(--ease-push); }
+.track > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: transform .5s var(--ease-push); }
 .hero .track { background: var(--on-hero-fill); }
 .hero .track > i { background: var(--on-hero); }
 .bone { display: block; position: relative; overflow: hidden; border-radius: var(--r-sm); }

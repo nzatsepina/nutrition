@@ -9,8 +9,8 @@ import (
 
 var fillCommands = map[string]command{"plan.fill": fillPlan}
 
-// fillPlan gives a breakfast, a main and an other to each of the dates that has no meal. Its After
-// lists what it placed. A day with any meal is left as it is.
+// fillPlan gives a breakfast, a main and an other to each of the dates, none of them past, that has no
+// meal. Its After lists what it placed. A day with any meal is left as it is.
 func fillPlan(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
 		Dates []string `json:"dates"`
@@ -19,7 +19,7 @@ func fillPlan(ctx context.Context, t *transaction, args json.RawMessage) (change
 		return change{}, err
 	}
 	// No more than the days sent can be asked for, each once or more.
-	if len(a.Dates) > 2*daysShown+1 || slices.ContainsFunc(a.Dates, func(d string) bool { return !t.plannable(d) }) {
+	if len(a.Dates) > 2*daysShown+1 || slices.ContainsFunc(a.Dates, func(d string) bool { return d < t.today || !t.plannable(d) }) {
 		return change{}, refuse(Invalid)
 	}
 	slices.Sort(a.Dates)

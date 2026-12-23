@@ -103,3 +103,16 @@ func TestFillWithNoDishItCanUseSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestFillLeavesPastDaysAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "a", "")
+	if _, err := f.do(alex, "plan.fill", `{"dates":["2030-03-12","2030-03-14"]}`); code(err) != Invalid {
+		t.Errorf("a day that has passed: %v", err)
+	}
+	if got := f.planned(t, "2030-03-14"); len(got) != 0 {
+		t.Errorf("planned %v", got)
+	}
+	f.mustDo(t, alex, "plan.fill", `{"dates":["2030-03-13"]}`)
+}

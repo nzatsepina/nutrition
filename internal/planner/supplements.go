@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -34,6 +35,43 @@ type supplementDetails struct {
 	PerDay  float64            `json:"perDay"`
 	Takers  []string           `json:"takers"`
 	Amounts map[string]float64 `json:"amounts"`
+}
+
+// supplementFields are the parts of a supplement an edit may give.
+type supplementFields struct {
+	Name    given[string]             `json:"name"`
+	Serving given[string]             `json:"serving"`
+	PerDay  given[float64]            `json:"perDay"`
+	Takers  given[[]string]           `json:"takers"`
+	Amounts given[map[string]float64] `json:"amounts"`
+}
+
+func (a supplementFields) applyTo(d *supplementDetails) {
+	a.Name.apply(&d.Name)
+	a.Serving.apply(&d.Serving)
+	a.PerDay.apply(&d.PerDay)
+	a.Takers.apply(&d.Takers)
+	a.Amounts.apply(&d.Amounts)
+}
+
+// stillHolds refuses with Changed when the supplement no longer has what a form opened on,
+// tidied as the saved value was, its takers in any order.
+func (a supplementFields) stillHolds(s Supplement) error {
+	then := s.details()
+	a.applyTo(&then)
+	name, _ := cleanName(then.Name, longestName)
+	serving, _ := cleanName(then.Serving, longestServing)
+	if name != s.Name || serving != s.Serving || then.PerDay != s.PerDay ||
+		!maps.Equal(then.Amounts, s.Amounts) || !slices.Equal(sortedSet(then.Takers), sortedSet(s.Takers)) {
+		return refuse(Changed)
+	}
+	return nil
+}
+
+func sortedSet(some []string) []string { return slices.Compact(slices.Sorted(slices.Values(some))) }
+
+func (s Supplement) details() supplementDetails {
+	return supplementDetails{Name: s.Name, Serving: s.Serving, PerDay: s.PerDay, Takers: s.Takers, Amounts: s.Amounts}
 }
 
 // check refuses what makes no sense and tidies the rest, the takers into the order they joined.
@@ -157,32 +195,43 @@ func (d supplementDetails) supplement(id string, colour int) Supplement {
 func updateSupplement(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
 		ID string `json:"id"`
-		supplementDetails
+		supplementFields
+		Was *supplementFields `json:"was"`
 	}](args)
 	if err != nil {
 		return change{}, err
 	}
-	was, removed, err := readSupplement(ctx, t, a.ID)
+	if err := wasOnlyOfSent(args); err != nil {
+		return change{}, err
+	}
+	saved, removed, err := readSupplement(ctx, t, a.ID)
 	if err != nil {
 		return change{}, err
 	}
 	if removed {
 		return change{}, refuse(NotFound)
 	}
-	if err := a.check(ctx, t); err != nil {
+	if a.Was != nil {
+		if err := a.Was.stillHolds(saved); err != nil {
+			return change{}, err
+		}
+	}
+	d := saved.details()
+	a.applyTo(&d)
+	if err := d.check(ctx, t); err != nil {
 		return change{}, err
 	}
-	amounts, takers, err := a.encoded()
+	amounts, takers, err := d.encoded()
 	if err != nil {
 		return change{}, err
 	}
 	_, err = t.ExecContext(ctx, `UPDATE supplement SET name = ?, serving = ?, per_day = ?, amounts = ?, takers = ?
-		WHERE id = ?`, a.Name, a.Serving, a.PerDay, amounts, takers, a.ID)
+		WHERE id = ?`, d.Name, d.Serving, d.PerDay, amounts, takers, a.ID)
 	if err != nil {
 		return change{}, err
 	}
-	now := a.supplement(a.ID, was.Colour)
-	return change{before: was, after: now, changed: !reflect.DeepEqual(was, now)}, nil
+	now := d.supplement(a.ID, saved.Colour)
+	return change{before: saved, after: now, changed: !reflect.DeepEqual(saved, now)}, nil
 }
 
 func removeSupplement(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {

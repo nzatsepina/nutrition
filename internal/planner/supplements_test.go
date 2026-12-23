@@ -3,6 +3,7 @@ package planner
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -151,6 +152,96 @@ func TestSupplementThatMakesNoSenseIsRefused(t *testing.T) {
 	for _, typ := range []string{"supplement.remove", "supplement.restore"} {
 		if _, err := f.do(alex, typ, `{"id":"nothing"}`); code(err) != NotFound {
 			t.Errorf("%s: %v", typ, err)
+		}
+	}
+}
+
+func TestSupplementUpdateKeepsWhatItDoesNotName(t *testing.T) {
+	t.Parallel()
+	f, alexID, _ := pair(t)
+	f.must(t, alex, "supplement.create", supplementArgs("zinc", "Zinc", alexID))
+
+	f.must(t, alex, "supplement.update", `{"id":"zinc","name":"Zink"}`)
+
+	got := f.see(t, context.Background(), alex).Supplements[0]
+	if got.Name != "Zink" || got.Serving != "tablet" || got.PerDay != 2 || got.Amounts["vitaminD"] != 3.75 ||
+		!slices.Equal(got.Takers, []string{alexID}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestSupplementEditOverANewerChangeOfTheSameFieldIsRefusedAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	f, alexID, samID := pair(t)
+	f.must(t, alex, "supplement.create", supplementArgs("zinc", "Zinc", alexID))
+	f.must(t, sam, "supplement.update", `{"id":"zinc","takers":["`+alexID+`","`+samID+`"],
+		"amounts":{"zinc":5},"perDay":3,"serving":"drop","name":"Zink"}`)
+	saved := f.see(t, context.Background(), alex).Supplements[0]
+
+	for field, was := range map[string]string{
+		"name": `"Zinc"`, "serving": `"tablet"`, "perDay": `2`,
+		"takers": `["` + alexID + `"]`, "amounts": `{"vitaminD":3.75}`,
+	} {
+		// The other field still matches, and must not be written either.
+		other, kept := "serving", `"drop"`
+		if field == other {
+			other, kept = "name", `"Zink"`
+		}
+		_, err := f.do(alex, "supplement.update", `{"id":"zinc","`+field+`":`+was+`,"`+other+`":"mine",
+			"was":{"`+field+`":`+was+`,"`+other+`":`+kept+`}}`)
+		if code(err) != Changed {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	if now := f.see(t, context.Background(), alex).Supplements[0]; !reflect.DeepEqual(now, saved) {
+		t.Errorf("written: %+v", now)
+	}
+}
+
+func TestSupplementEditOfAnotherFieldKeepsTheNewerChange(t *testing.T) {
+	t.Parallel()
+	f, alexID, samID := pair(t)
+	f.must(t, alex, "supplement.create", supplementArgs("zinc", "Zinc", alexID))
+	f.must(t, sam, "supplement.update", `{"id":"zinc","takers":["`+samID+`"]}`)
+
+	f.must(t, alex, "supplement.update", `{"id":"zinc","perDay":1,"was":{"perDay":2}}`)
+
+	got := f.see(t, context.Background(), alex).Supplements[0]
+	if got.PerDay != 1 || !slices.Equal(got.Takers, []string{samID}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestSupplementFormOpenedOnTheSnapshotMatchesWhateverTheOrderOfItsTakers(t *testing.T) {
+	t.Parallel()
+	f, alexID, samID := pair(t)
+	f.must(t, alex, "supplement.create", `{"id":"zinc","name":" Zinc ","serving":"tablet","perDay":2,
+		"takers":["`+samID+`","`+alexID+`"],"amounts":{"zinc":5,"vitaminD":3.75}}`)
+	opened := f.see(t, context.Background(), alex).Supplements[0]
+	slices.Reverse(opened.Takers)
+	was := supplementDetails{opened.Name + " ", opened.Serving, opened.PerDay, opened.Takers, opened.Amounts}
+	args, err := json.Marshal(struct {
+		ID string `json:"id"`
+		supplementDetails
+		Was supplementDetails `json:"was"`
+	}{"zinc", was, was})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.must(t, alex, "supplement.update", string(args))
+}
+
+func TestSupplementWasMayOnlyNameWhatIsSent(t *testing.T) {
+	t.Parallel()
+	f, alexID, _ := pair(t)
+	f.must(t, alex, "supplement.create", supplementArgs("zinc", "Zinc", alexID))
+	for name, args := range map[string]string{
+		"a field not sent": `{"id":"zinc","name":"a","was":{"serving":"tablet"}}`,
+		"an unknown field": `{"id":"zinc","name":"a","was":{"colour":0}}`,
+	} {
+		if _, err := f.do(alex, "supplement.update", args); code(err) != Invalid {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

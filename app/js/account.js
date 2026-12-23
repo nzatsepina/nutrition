@@ -92,6 +92,14 @@ function showTargets(s) {
 const section = (title, ...kids) => h('div.ac-section', h('h2.ac-head', title), ...kids);
 const row = (label, value) => h('div.ac-row', h('span.ac-label', label), value);
 
+// What is typed in a number box, with a point or a comma: null when empty, NaN when it is no number.
+export function numberOf(text) {
+  const typed = text.trim();
+  if (!typed) return null;
+  const n = /^(\d+([.,]\d*)?|[.,]\d+)$/.test(typed) ? Number(typed.replace(',', '.')) : NaN;
+  return Number.isFinite(n) ? n : NaN;
+}
+
 // Puts a value into a field, unless someone is in the middle of typing another there.
 function show(input, value) {
   if (input === document.activeElement && input.value !== input.dataset.shown) return;
@@ -99,10 +107,11 @@ function show(input, value) {
 }
 
 function numberField({ min, max, unit, label, oninput, onchange }) {
-  const input = h('input.ac-num', { type: 'number', inputmode: 'decimal', min, max, 'aria-label': label });
+  // A text box: a number box drops the comma of "12,5" as it is typed.
+  const input = h('input.ac-num', { type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': label });
   const read = () => {
-    const v = Number(input.value);
-    return input.value !== '' && v >= min && v <= max ? v : null;
+    const v = numberOf(input.value);
+    return v != null && v >= min && v <= max ? v : null;
   };
   input.addEventListener('input', () => oninput?.(read()));
   input.addEventListener('change', () => {
@@ -462,7 +471,8 @@ function supplementPage(seed) {
   const overtaken = new Set();
   let said = '';
   const save = h('button.btn.primary.small', { type: 'button', onclick: submit }, 'Save');
-  const check = () => { save.disabled = sending || !draft.name.trim() || !draft.serving.trim() || !draft.takers.length; };
+  const unreadable = new Set(); // amounts typed that are no number
+  const check = () => { save.disabled = sending || !draft.name.trim() || !draft.serving.trim() || !draft.takers.length || unreadable.size > 0; };
   const text = (key, label, maxlength) => {
     const input = h('input.input', { type: 'text', value: draft[key], 'aria-label': label, autocomplete: 'off', maxlength });
     input.addEventListener('input', () => { draft[key] = input.value; check(); });
@@ -498,15 +508,19 @@ function supplementPage(seed) {
 
   const amount = ({ key, label, unit, need }) => {
     const pct = h('span.ac-pct');
-    const input = h('input.ac-num', { type: 'number', inputmode: 'decimal', min: 0, step: 'any', value: draft.amounts[key] ?? '', 'aria-label': `${label}, ${unit}` });
+    const input = h('input.ac-num', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: draft.amounts[key] ?? '', 'aria-label': `${label}, ${unit}` });
     const read = () => {
-      const v = Number(input.value);
+      const v = numberOf(input.value);
+      const bad = Number.isNaN(v);
+      input.setAttribute('aria-invalid', bad);
+      if (bad) unreadable.add(key); else unreadable.delete(key);
+      check();
       if (v > 0) draft.amounts[key] = v; else delete draft.amounts[key];
       pct.textContent = v > 0 ? `${fmt((v / need) * 100)}%` : '';
     };
     input.addEventListener('input', read);
-    input.addEventListener('change', () => { if (!(Number(input.value) > 0)) input.value = ''; });
-    paints.push(() => { input.value = draft.amounts[key] ?? ''; read(); });
+    input.addEventListener('change', () => { if (numberOf(input.value) === 0) input.value = ''; });
+    paints.push(() => { if (!unreadable.has(key)) input.value = draft.amounts[key] ?? ''; read(); });
     read();
     return h('div.ac-amount', h('span.ac-label', label), h('span.ac-num-wrap', input, h('span.ac-unit', unit)), pct);
   };

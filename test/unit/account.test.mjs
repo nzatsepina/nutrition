@@ -259,6 +259,29 @@ test('one target of one\'s own is sent with the other two as they are, and going
   assert.deepEqual(p.sent()[1], { type: 'me.targets', args: { kcal: null, protein: null, fibre: null } });
 });
 
+test('a target and a weight typed with a decimal comma keep their fraction', async (t) => {
+  const p = await open(t, '#goals', (s) => { s.me.overrides = { kcal: 1800, protein: null, fibre: null }; });
+  p.enter('Fibre', '30,4');
+  assert.deepEqual(p.sent()[0], { type: 'me.targets', args: { kcal: 1800, protein: null, fibre: 30 } });
+  await p.answer();
+  for (const value of ['6', '65', '65,', '65,5']) p.type('Weight', value);
+  p.named('Weight').fire('change');
+  assert.equal(p.sent()[1].args.weightKg, 65.5);
+});
+
+test('a supplement amount takes a decimal comma, and what is not a number holds back Save', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  const { save } = form(p);
+  p.type('Iron, mg', '8x');
+  p.enter('Iron, mg', '8x');
+  assert.equal(p.named('Iron, mg').attrs['aria-invalid'], 'true');
+  assert.equal(p.named('Iron, mg').value, '8x');
+  assert.equal(save.disabled, true);
+  p.enter('Iron, mg', '8,5');
+  save.fire('click');
+  assert.equal(p.sent()[0].args.amounts.iron, 8.5);
+});
+
 test('a change that is not saved says so, and says saved only once it is', async (t) => {
   const p = await open(t, '#settings');
   p.button('Dark').fire('click');

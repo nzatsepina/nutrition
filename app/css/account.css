@@ -22,6 +22,7 @@
 }
 .ac-num::-webkit-outer-spin-button, .ac-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .ac-num:focus { border-color: var(--accent); }
+.ac-page [aria-invalid="true"] { border: 1.5px dashed var(--ink); }
 .ac-unit { min-width: 44px; color: var(--ink-2); font-size: var(--fs-md); }
 
 /* Profile */

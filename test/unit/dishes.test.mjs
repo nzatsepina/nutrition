@@ -295,6 +295,27 @@ test('adding to the week says what the meal held', async () => {
   assert.deepEqual(sent(source), [['meal.put', { date: example.today, slot: 'main', dish: porridge.id, was: 'd-borscht' }]]);
 });
 
+test('a figure typed key by key with a decimal comma is saved as typed', async () => {
+  const { source, form } = await editing();
+  const [protein] = inputs('Protein, g', form);
+  for (const value of ['1', '12', '12,', '12,5']) protein.type(value);
+  button('Save', form).click();
+  assert.equal(sent(source)[0][1].protein, 12.5);
+});
+
+test('what is not a number is marked, and the dish is not saved with something else in its place', async () => {
+  const { form } = await editing();
+  const [protein] = inputs('Protein, g', form);
+  for (const value of ['12x', '-3', '1,2,3', '1e3', '2000000']) {
+    protein.type(value);
+    assert.equal(protein.getAttribute('aria-invalid'), 'true', value);
+    assert.equal(button('Save', form).disabled, true, value);
+  }
+  protein.type('');
+  assert.equal(protein.getAttribute('aria-invalid'), 'false');
+  assert.equal(button('Save', form).disabled, false);
+});
+
 test('a taste mark is sent, and after the sign-in ran out asks for a reload', async () => {
   const source = await open();
   kit.open(`dish/${porridge.id}`);

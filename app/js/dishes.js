@@ -1,6 +1,7 @@
 // The list of dishes, adding or editing one, and putting one on a day.
 import { back, h, icon, open, push, openSheet, register, toast, segmented, topRoute } from './kit.js';
 import * as store from './store.js';
+import { numberOf } from './account.js';
 
 const SLOTS = [{ value: 'breakfast', label: 'Breakfast' }, { value: 'main', label: 'Main' }, { value: 'other', label: 'Small' }];
 const FIGURES = [['kcal', 'Calories', 'kcal'], ['protein', 'Protein', 'g'], ['fibre', 'Fibre', 'g'], ['fat', 'Fat', 'g'], ['carb', 'Carbs', 'g']];
@@ -32,7 +33,7 @@ export function draftOf(dish) {
 
 // The draft in the server's shape.
 export function fieldsOf(draft) {
-  const number = (v) => (v === '' ? null : Number(v));
+  const number = numberOf;
   const minutes = number(draft.cookMin);
   return {
     name: draft.name.trim().replace(/\s+/g, ' '),
@@ -221,7 +222,12 @@ function openForm(dish, name = '') {
   let left = false;
 
   const save = h('button.btn.primary.small', { type: 'button', onclick: submit }, 'Save');
-  const check = () => { save.disabled = sending || !draft.name.trim(); };
+  // Empty is no figure; anything that is not a number up to `max` is not accepted.
+  const wrong = (text, max) => { const n = numberOf(text); return n != null && !(n <= max); };
+  const check = () => {
+    save.disabled = sending || !draft.name.trim()
+      || wrong(draft.cookMin, LIMITS.cookMin) || FIGURES.some(([key]) => wrong(draft[key], LIMITS.figure));
+  };
   const nameInput = h('input.input', { type: 'text', value: draft.name, 'aria-label': 'Name', maxlength: LIMITS.name, autocomplete: 'off', oninput: () => { draft.name = nameInput.value; check(); } });
 
   const count = h('b.num');
@@ -236,10 +242,10 @@ function openForm(dish, name = '') {
   showCount();
 
   const numberInput = (key, label, max, className, attrs = {}) => {
+    // A text box: a number box drops the comma of "12,5" as it is typed.
     const el = h(`input.${className}`, {
-      type: 'number', min: 0, max, value: draft[key], 'aria-label': label, ...attrs,
-      oninput: () => { draft[key] = el.value === '' ? '' : String(Math.min(max, Math.max(0, Number(el.value)))); },
-      onchange: () => { el.value = draft[key]; },
+      type: 'text', value: draft[key], 'aria-label': label, autocomplete: 'off', ...attrs,
+      oninput: () => { draft[key] = el.value; el.setAttribute('aria-invalid', wrong(el.value, max)); check(); },
     });
     return el;
   };

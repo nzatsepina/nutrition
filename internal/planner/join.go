@@ -40,7 +40,7 @@ func join(ctx context.Context, t *transaction, email string) (bool, error) {
 		Scan(&t.actor.id, &t.actor.role, &had)
 	if errors.Is(err, sql.ErrNoRows) {
 		joined = true
-		err = add(ctx, t, email)
+		err = addPerson(ctx, t, email)
 	}
 	if err != nil {
 		return false, err
@@ -66,7 +66,7 @@ func join(ctx context.Context, t *transaction, email string) (bool, error) {
 	return joined || zone != "", nil
 }
 
-func add(ctx context.Context, t *transaction, email string) error {
+func addPerson(ctx context.Context, t *transaction, email string) error {
 	var others int
 	if err := t.QueryRowContext(ctx, "SELECT count(*) FROM person").Scan(&others); err != nil {
 		return err

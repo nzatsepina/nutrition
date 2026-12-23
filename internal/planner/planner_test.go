@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -56,6 +57,11 @@ func newFixture(t *testing.T) *fixture {
 		return change{before: was, after: a.Zone, changed: was != a.Zone}, nil
 	}
 	return f
+}
+
+// do sends a command under an id of its own.
+func (f *fixture) do(email, typ, args string) (Result, error) {
+	return f.Do(context.Background(), email, Command{ID: rand.Text(), Type: typ, Args: json.RawMessage(args)})
 }
 
 func (f *fixture) set(id, args string) (Result, error) {
@@ -227,6 +233,9 @@ func TestCommandThatCannotBeReadIsRefused(t *testing.T) {
 		if _, err := f.Do(context.Background(), alex, c); code(err) != Invalid {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	if _, err := f.do(alex, "test.set", `{}`); err != nil {
+		t.Errorf("one that can be read: %v", err)
 	}
 }
 

@@ -87,8 +87,25 @@ test('a change is shown at once and stays shown over a newer snapshot that does 
   const { store, source, st } = await open();
   store.toggleTick('r-beef');
   assert.equal(row(st, 'r-beef').ticked, true);
+  await arrive(source, snapshot(43, (s) => { s.shop[0].list = 'topup'; }));
+  assert.deepEqual([row(st, 'r-beef').list, row(st, 'r-beef').ticked], ['topup', true]);
+});
+
+test('a tick does not show a row as bought once it asks for another amount', async () => {
+  const { store, source, st } = await open();
+  store.toggleTick('r-beef');
   await arrive(source, snapshot(43, (s) => { s.shop[0].amount = '2'; }));
-  assert.deepEqual([row(st, 'r-beef').amount, row(st, 'r-beef').ticked], ['2', true]);
+  assert.deepEqual([row(st, 'r-beef').amount, row(st, 'r-beef').ticked], ['2', false]);
+});
+
+test('how an item kept by level stands is left to the server', async () => {
+  const { store, source, st } = await open();
+  const rice = () => st.snapshot.kitchen.find((i) => i.id === 'k-rice');
+  store.send('kitchen.update', { id: 'k-rice', level: 'plenty' });
+  assert.deepEqual([rice().level, rice().standing], ['plenty', 'might-run-short']);
+  source.sends[0].resolve(snapshot(43, (s) => { Object.assign(s.kitchen.find((i) => i.id === 'k-rice'), { level: 'plenty', standing: 'enough' }); }));
+  await settle();
+  assert.equal(rice().standing, 'enough');
 });
 
 test('a tick says how much was seen, with its unit', async () => {
@@ -1096,6 +1113,18 @@ test('the preview of a first run has no dishes and plans none', async () => {
   const { first, send } = await preview('empty');
   assert.deepEqual(first.dishes, []);
   await assert.rejects(send('plan.fill', { dates: [first.today] }), refusal('no-dishes'));
+});
+
+test('the preview works out how an item kept by level stands, and says enough only when the list asks for none', async () => {
+  const { first, send } = await preview();
+  assert.deepEqual(first.kitchen.filter((i) => !i.standing), []);
+  const set = async (id, level) => (await send('kitchen.update', { id, level })).kitchen.find((i) => i.id === id).standing;
+  assert.equal(await set('k-oats', 'almost-none'), 'buy-more');
+  assert.equal(await set('k-oats', 'plenty'), 'enough');
+  assert.equal(await set('k-rice', 'plenty'), 'might-run-short', 'the list still asks for rice');
+  const rice = first.shop.find((r) => r.name === 'Long-grain rice');
+  const after = await send('shop.tick', { row: rice.row, amount: `${rice.amount} ${rice.unit}` });
+  assert.equal(after.kitchen.find((i) => i.id === 'k-rice').standing, 'enough');
 });
 
 test('the preview can show one estimated dish and a person with no targets', async () => {

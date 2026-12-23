@@ -18,22 +18,17 @@ export const LEVELS = [
   { id: 'plenty', label: 'Plenty' },
 ];
 
-const levelIndex = (id) => LEVELS.findIndex((l) => l.id === id);
-
 // How a kitchen item stands against its need, for a change not yet answered. The server's word is
-// kept where the need is shown with a unit, which only the server can compare.
+// kept where only it can tell: a need shown with a unit, and an item kept by level, which is enough
+// only while the shopping list asks for no more of it.
 export function standingOf(item) {
   if (item.need == null) return 'not-in-plan';
-  if (item.kind === 'count') {
-    const need = Number(item.need);
-    if (Number.isNaN(need)) return item.standing;
-    if (need === 0) return 'not-in-plan';
-    if (item.amount >= need) return 'enough';
-    return item.amount > 0 ? 'might-run-short' : 'buy-more';
-  }
-  const gap = levelIndex(item.need) - levelIndex(item.level);
-  if (gap <= 0) return 'enough';
-  return gap === 1 ? 'might-run-short' : 'buy-more';
+  if (item.kind !== 'count') return item.standing;
+  const need = Number(item.need);
+  if (Number.isNaN(need)) return item.standing;
+  if (need === 0) return 'not-in-plan';
+  if (item.amount >= need) return 'enough';
+  return item.amount > 0 ? 'might-run-short' : 'buy-more';
 }
 
 // ---- vitamins and minerals

@@ -1,6 +1,7 @@
 // Shopping page: three lists, viewed one, several or all together, with ticking, adding and moving.
 import { h, icon, push, openSheet, register, segmented, stepOnly, toast } from './kit.js';
 import * as store from './store.js';
+import { amountText } from './store.js';
 
 const picked = new Set(); // list ids in view; empty means "not chosen yet", which shows all
 let page = null;
@@ -44,7 +45,6 @@ export function guardMoves(list, selector) {
 
 const snap = () => store.getState().snapshot;
 const findRow = (key) => snap().shop.find((r) => r.row === key);
-const amountText = (row) => [row.amount, row.unit].filter(Boolean).join(' ');
 
 const selection = () => {
   const ids = snap().lists.map((l) => l.id);

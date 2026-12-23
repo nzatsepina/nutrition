@@ -2,7 +2,7 @@
 // what is done to it only until the page is reloaded, and copies only the rules on whose change it is
 // and whether it was made against what is still saved.
 import { applyCommand, nameKey } from '../app/js/store.js';
-import { nutrients, standingOf } from '../app/js/data.js';
+import { LEVELS, nutrients, standingOf } from '../app/js/data.js';
 import {
   FOOD, MONDAY, TODAY, PLAN, SHOP, DONE_AT_START, people, goals, supplements, settings, dishes, initialTaste, shopLists, buildStock,
 } from './data.js';
@@ -62,6 +62,19 @@ function shopRows() {
   }));
 }
 
+const levelIndex = (id) => LEVELS.findIndex((l) => l.id === id);
+
+// The page leaves how an item kept by level stands to the server, which here is this.
+function standLevels({ kitchen, shop }) {
+  for (const item of kitchen.filter((i) => i.kind === 'level')) {
+    const gap = levelIndex(item.need) - levelIndex(item.level);
+    const asked = () => shop.some((r) => !r.ticked && r.needs.length && nameKey(r.name) === nameKey(item.name));
+    if (item.need == null) item.standing = 'not-in-plan';
+    else if (gap <= 0 && !asked()) item.standing = 'enough';
+    else item.standing = gap <= 1 ? 'might-run-short' : 'buy-more';
+  }
+}
+
 const kitchenItems = () => buildStock().map(({ count, unit, level, need, ...item }) => {
   const full = { ...item, amount: count ?? null, unit: unit ?? '', level: level ?? null, need: need ? String(need) : null };
   return { ...full, standing: standingOf(full) };
@@ -84,7 +97,7 @@ export function previewSnapshot(flag) {
   const { override, ...body } = goals[first.id];
   const bare = flag === 'nogoals';
   if (bare) members[0].targets = { kcal: null, protein: null, fibre: null };
-  return {
+  const snapshot = {
     epoch: 'preview', revision: 1, today: TODAY, daysFrom: days[0].date, daysTo: days.at(-1).date, days,
     me: {
       id: first.id, name: first.name, email: first.email, timeZone: first.timeZone, role: first.role,
@@ -98,6 +111,8 @@ export function previewSnapshot(flag) {
     shop: empty || flag === 'noshopping' ? [] : shopRows(),
     kitchen: empty ? [] : kitchenItems(),
   };
+  standLevels(snapshot);
+  return snapshot;
 }
 
 export function previewSource(flag) {
@@ -222,6 +237,7 @@ export function previewSource(flag) {
         for (const day of snapshot.days) if (command.args.dates.includes(day.date) && !day.meals.length) day.meals = planned(day.date);
         if (!snapshot.shop.length && flag !== 'noshopping') snapshot.shop = shopRows();
       }
+      standLevels(snapshot);
       changed();
       return current();
     },

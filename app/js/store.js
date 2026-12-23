@@ -376,6 +376,8 @@ export function reload() {
 // ---- commands
 
 export const nameKey = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+// A row's amount and unit as the person sees them, which a tick names.
+export const amountText = (row) => [row.amount, row.unit].filter(Boolean).join(' ');
 
 // What a command changes, on a snapshot it may write to. It is also run on snapshots that already
 // hold the change, so every branch sets a value and none adds to one.
@@ -400,9 +402,12 @@ export function applyCommand(s, { type, args, as }) {
       if (a.mark) s.taste.push({ dish: a.dish, mark: a.mark });
       s.taste.sort((x, y) => (x.dish < y.dish ? -1 : 1));
       break;
-    case 'shop.tick':
-      if (row()) row().ticked = true;
+    case 'shop.tick': {
+      // A row that asks for another amount by now is only bought in part: how much is left is for the server.
+      const seen = row();
+      if (seen && amountText(seen) === a.amount) seen.ticked = true;
       break;
+    }
     case 'shop.untick':
       if (row()) row().ticked = false;
       // With nothing planned or added to ask for, an unticked row is off the list.
@@ -771,7 +776,7 @@ export function toggleTick(rowKey) {
   if (!row) return { ok: false, missing: true };
   return row.ticked
     ? send('shop.untick', { row: row.row }, { label: row.name })
-    : send('shop.tick', { row: row.row, amount: [row.amount, row.unit].filter(Boolean).join(' ') }, { label: row.name });
+    : send('shop.tick', { row: row.row, amount: amountText(row) }, { label: row.name });
 }
 
 export function setTaste(dish, mark) {

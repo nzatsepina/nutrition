@@ -43,14 +43,13 @@ export function mount({ store }) {
         type: 'button', dataset: { mark: m.value, keep: m.value }, class: m.value, disabled: offline,
         'aria-pressed': String(current === m.value), onclick: () => choose(m.value),
       }, h('span.mark-ico', icon(m.icon)), m.label));
-      keepingFocus(() => taste.replaceChildren(
-        h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons),
-        ...(offline ? [h('p.mark-note', 'Offline')] : [])));
+      keepingFocus(() => taste.replaceChildren(h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons)));
       // In the page's bar, where it takes no room from what can be pressed.
-      notice.replaceChildren(...(unsaved ? [h('div.save-fail.bar-notice', { role: 'alert' },
-        icon('alert'),
-        h('span', 'Not saved yet'),
-        h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))] : []));
+      const word = [offline && 'Offline', unsaved && 'Not saved yet'].filter(Boolean).join(' · ');
+      notice.replaceChildren(...(word ? [h('div.save-fail.bar-notice', { role: unsaved ? 'alert' : 'status' },
+        icon(offline ? 'offline' : 'alert'),
+        h('span', word),
+        unsaved && h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))] : []));
     }
 
     function retry() {

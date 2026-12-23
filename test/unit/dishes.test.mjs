@@ -207,7 +207,7 @@ async function open(change) {
     keeps: false,
     load: async () => snapshot(42, change),
     send: (command) => new Promise((resolve, reject) => source.sends.push({ command, resolve, reject })),
-    listen: () => () => {},
+    listen: (revision, online) => { source.online = online; return () => {}; },
   };
   await store.start(source);
   return source;
@@ -319,4 +319,20 @@ test('word of what is not saved goes in the page bar, above nothing that can be 
     assert.match(said, /[Nn]ot saved/, route);
     assert.doesNotMatch(page.querySelector('.page-body').textContent, /[Nn]ot saved/, route);
   }
+});
+
+test('losing the connection moves nothing on the dish page: the word goes in its bar', async () => {
+  const source = await open();
+  kit.open(`dish/${porridge.id}`);
+  const page = last('.page');
+  const [body, bar] = [page.querySelector('.page-body'), page.querySelector('.page-bar')];
+  const before = body.textContent;
+  source.online(false);
+  await settle();
+  assert.equal(body.textContent, before);
+  assert.match(bar.textContent, /Offline/);
+  assert.ok(!button('Retry', bar), 'there is nothing to send');
+  source.online(true);
+  await settle();
+  assert.doesNotMatch(bar.textContent, /Offline/);
 });

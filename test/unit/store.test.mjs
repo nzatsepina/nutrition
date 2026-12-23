@@ -168,7 +168,7 @@ test('a revision already held or older changes nothing', async () => {
   assert.equal(source.loads.length, 1);
   await arrive(source, snapshot(43, (s) => { s.shop = []; }));
   emitted.count = 0;
-  source.online(true);
+  source.revision();
   source.loads.at(-1).resolve(snapshot(41));
   await settle();
   assert.equal(st.snapshot.shop.length, 0);
@@ -352,7 +352,7 @@ test('a server started afresh is taken at a lower revision, and the old one\'s l
   const { source, st } = await open();
   await arrive(source, snapshot(5, (s) => { s.epoch = 'another'; s.shop = []; }));
   assert.equal(st.snapshot.shop.length, 0);
-  source.online(true);
+  source.revision();
   source.loads.at(-1).resolve(snapshot(99));
   await settle();
   assert.equal(st.snapshot.shop.length, 0);
@@ -629,4 +629,23 @@ test('a shopping or kitchen change is given up after a day, and any other is sti
   const next = await open(snapshot(), first.storage);
   assert.deepEqual(next.source.sends.map((s) => s.command.type), ['taste.set']);
   assert.equal(next.notices.length, 2);
+});
+
+test('word that the server is still gone does not hurry the next load', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { source } = await open();
+  source.online(false);
+  t.mock.timers.tick(1000);
+  assert.equal(source.loads.length, 2, 'one load still tells a lost connection from a sign-in that ran out');
+  source.loads[1].reject(unreachable());
+  await settle();
+  source.online(false);
+  source.online(false);
+  assert.equal(source.loads.length, 2);
+  t.mock.timers.tick(2000);
+  assert.equal(source.loads.length, 3);
+  source.loads[2].reject(unreachable());
+  await settle();
+  source.online(true);
+  assert.equal(source.loads.length, 4, 'back again, it loads at once');
 });

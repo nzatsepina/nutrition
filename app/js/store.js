@@ -156,16 +156,17 @@ export function start(from) {
 }
 
 function connection(online) {
-  const back = online && !state.online;
-  if (state.online !== online) {
-    state.online = online;
-    emit();
-  }
-  // Also when it goes: the answer tells a lost connection from a sign-in that ran out.
-  refresh();
-  if (back) {
+  // A server that is down says so at every attempt to reopen the stream.
+  if (state.online === online) return;
+  state.online = online;
+  emit();
+  if (online) {
+    refresh();
     sendAgain.reset();
     resend();
+  } else {
+    // A load still tells a lost connection from a sign-in that ran out.
+    loadAgain.schedule();
   }
 }
 

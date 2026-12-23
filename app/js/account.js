@@ -3,6 +3,16 @@ import { h, icon, avatar, segmented, push, popover, toast, register, setTheme, s
 import * as store from './store.js';
 import { goalOptions, nutrients } from './data.js';
 
+// Browsers still give some cities their old names, which a server's time zone data may not hold.
+const RENAMED = Object.fromEntries(Object.entries({
+  'Africa/Asmera': 'Africa/Asmara', 'America/Godthab': 'America/Nuuk', 'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Indianapolis': 'America/Indiana/Indianapolis', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca', 'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Jujuy': 'America/Argentina/Jujuy', 'America/Mendoza': 'America/Argentina/Mendoza', 'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Rangoon': 'Asia/Yangon', 'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe', 'Europe/Kiev': 'Europe/Kyiv', 'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei', 'Pacific/Truk': 'Pacific/Chuuk',
+}));
 const ACTIVITY_FACTOR = [1.0, 1.15, 1.3, 1.45, 1.6];
 const PACE_KCAL = { 0.25: 275, 0.5: 550 };
 const BODY = ['sex', 'age', 'heightCm', 'weightKg', 'activity', 'aim'];
@@ -233,7 +243,7 @@ function zonePage(fromProfile) {
   const query = h('input.input', { type: 'search', placeholder: 'Search cities', 'aria-label': 'Search time zones', autocomplete: 'off' });
   // "new york" finds America/New_York.
   const plain = (text) => text.trim().toLowerCase().replaceAll('_', ' ');
-  const known = [...Intl.supportedValuesOf('timeZone'), 'UTC'];
+  const known = [...Intl.supportedValuesOf('timeZone').map((z) => RENAMED[z] ?? z), 'UTC'];
   const draw = () => {
     const q = plain(query.value);
     const now = me().timeZone;

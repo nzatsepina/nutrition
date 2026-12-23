@@ -649,3 +649,26 @@ test('word that the server is still gone does not hurry the next load', async (t
   source.online(true);
   assert.equal(source.loads.length, 4, 'back again, it loads at once');
 });
+
+test('a change made before the first load goes after the ones kept from before', async () => {
+  const first = await open();
+  first.store.send('me.settings', { appearance: 'light' });
+  first.source.sends[0].reject(unreachable());
+  await settle();
+
+  const next = await open(null, first.storage);
+  next.source.loads[0].reject(unreachable());
+  await settle();
+  next.store.send('me.settings', { appearance: 'dark' });
+  await next.store.retry().done;
+  assert.equal(next.source.sends.length, 0, 'nothing goes before the person is known');
+
+  next.store.reload();
+  next.source.loads[1].resolve(snapshot());
+  await settle();
+  assert.equal(next.source.sends[0].command.args.appearance, 'light');
+  next.source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.equal(next.source.sends[1].command.args.appearance, 'dark');
+  assert.equal(next.st.snapshot.me.settings.appearance, 'dark');
+});

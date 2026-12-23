@@ -574,8 +574,9 @@ function enqueue(changes) {
 function pump() {
   if (sending) return sending;
   dropStale();
-  // Telling of one given up may have started the loop.
-  if (sending) return sending;
+  // Telling of one given up may have started the loop. Until a snapshot names the person, what
+  // they kept from before is not yet in front of the queue.
+  if (sending || !owner) return sending ?? Promise.resolve();
   // A loop with nothing to wait for would finish before `sending` is set, and leave it set for good.
   if (!queue.some((c) => !c.done)) return Promise.resolve();
   const mine = generation;
@@ -624,7 +625,7 @@ function pump() {
 // the other fields are what is known at once.
 export function retry() {
   const waiting = queue.filter((c) => c.failed && !c.done);
-  const reachable = state.online;
+  const reachable = state.online && !!owner;
   if (reachable) for (const c of waiting) c.failed = false;
   if (recompute()) emit();
   const done = pump().then(() => {

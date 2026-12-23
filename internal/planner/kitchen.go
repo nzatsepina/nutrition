@@ -245,7 +245,14 @@ func kitchenCreate(ctx context.Context, t *transaction, args json.RawMessage) (c
 	if taken {
 		return change{}, refuse(Exists)
 	}
-	return kitchenChange(ctx, t, s.id, func() (bool, error) { return true, saveStock(ctx, t, s) })
+	return kitchenChange(ctx, t, s.id, func() (bool, error) {
+		if s.kind == KindCount {
+			if _, err := clearTicked(ctx, t, s.countedFor()); err != nil {
+				return false, err
+			}
+		}
+		return true, saveStock(ctx, t, s)
+	})
 }
 
 // findStock gives an item that has not been removed.
@@ -292,7 +299,16 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 		return change{}, err
 	}
 	now.byTick = false
-	return kitchenChange(ctx, t, a.ID, func() (bool, error) { return now != was, saveStock(ctx, t, now) })
+	return kitchenChange(ctx, t, a.ID, func() (bool, error) {
+		cleared := false
+		// Counted food brought to another row, by a new name or kind, is as good as typed there.
+		if row := now.countedFor(); now.kind == KindCount && (a.Amount != nil || a.Unit != nil || row != was.row) {
+			if cleared, err = clearTicked(ctx, t, row); err != nil {
+				return false, err
+			}
+		}
+		return cleared || now != was, saveStock(ctx, t, now)
+	})
 }
 
 // replaces refuses a change to how much there is that would undo what somebody else did

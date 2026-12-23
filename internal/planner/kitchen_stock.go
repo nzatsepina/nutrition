@@ -89,6 +89,13 @@ func (s *stock) setTickedRows(rows map[string]ticks) {
 	s.ticked = strings.Join(lines, "\n")
 }
 
+func (s stock) countedFor() string {
+	if s.kind == KindLevel {
+		return ""
+	}
+	return rowKey(s.name, inUnit(s.milli, s.unit), true)
+}
+
 func (s stock) shownLevel() string {
 	for _, of := range s.tickedRows() {
 		if of.whole > 0 {
@@ -100,6 +107,29 @@ func (s stock) shownLevel() string {
 
 // covers reports whether a person's word is that there is enough.
 func (s stock) covers() bool { return s.level == LevelSome || s.level == LevelPlenty }
+
+// clearTicked forgets what ticks bought for a row, once a person has said how much of it there is,
+// and reports whether there was any. An item of another name or a removed one may come back.
+func clearTicked(ctx context.Context, t *transaction, row string) (bool, error) {
+	byLevel, err := readStock(ctx, t, "kind = ?", KindLevel)
+	if err != nil {
+		return false, err
+	}
+	cleared := false
+	for _, s := range byLevel {
+		rows := s.tickedRows()
+		if _, ok := rows[row]; !ok {
+			continue
+		}
+		delete(rows, row)
+		s.setTickedRows(rows)
+		if err := saveStock(ctx, t, s); err != nil {
+			return false, err
+		}
+		cleared = true
+	}
+	return cleared, nil
+}
 
 // inKitchen are the items that have not been removed.
 const inKitchen = "removed_at IS NULL"
@@ -121,9 +151,7 @@ func readStock(ctx context.Context, t *transaction, where string, args ...any) (
 			return nil, err
 		}
 		s.key = amount.Key(s.name)
-		if s.kind == KindCount {
-			s.row = rowKey(s.name, inUnit(s.milli, s.unit), true)
-		}
+		s.row = s.countedFor()
 		all = append(all, s)
 	}
 	return all, rows.Err()

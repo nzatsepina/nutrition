@@ -553,13 +553,49 @@ func (h *randomHome) checkTaken(row string, was, now scene) {
 func (h *randomHome) send(typ, row string, args map[string]any) {
 	h.t.Helper()
 	h.trail = append(h.trail, fmt.Sprint(typ, " ", args))
-	if err := h.command(typ, args); err != nil && code(err) == "" {
+	err := h.command(typ, args)
+	if err != nil && code(err) == "" {
 		h.fail("%v", err)
 	} else if err != nil {
 		h.trail = append(h.trail, "  "+err.Error())
 	}
 	_, did, _ := strings.Cut(typ, ".")
+	was := h.now
 	h.check(did, row)
+	if err == nil && strings.HasPrefix(typ, "kitchen.") {
+		h.checkTyped(did, args, was)
+	}
+}
+
+// checkTyped sees that an amount somebody types, or brings to a name, takes the place of what was
+// ticked for its row, and that nothing else done to the kitchen touches what was ticked.
+func (h *randomHome) checkTyped(did string, args map[string]any, was scene) {
+	h.t.Helper()
+	id := args["id"].(string)
+	rowOf := func(i heldItem) string {
+		if i.kind != KindCount {
+			return ""
+		}
+		return kindOfUnit[i.unit] + ":" + amount.Key(i.name)
+	}
+	row := rowOf(h.now.items[id])
+	_, amounted := args["amount"]
+	_, united := args["unit"]
+	typed := row != "" && (did == "create" || did == "update" && (amounted || united || row != rowOf(was.items[id])))
+	for other, i := range was.items {
+		_, levelled := args["level"]
+		if other == id && (levelled || i.kind != h.now.items[id].kind) {
+			continue
+		}
+		ticked, whole := maps.Clone(i.ticked), maps.Clone(i.whole)
+		if typed {
+			delete(ticked, row)
+			delete(whole, row)
+		}
+		if n := h.now.items[other]; !maps.Equal(n.ticked, ticked) || !maps.Equal(n.whole, whole) {
+			h.fail("%s of %s left %s ticked for %v, not %v", did, id, other, n.ticked, ticked)
+		}
+	}
 }
 
 func (h *randomHome) one(of []string) string { return of[h.r.IntN(len(of))] }
@@ -771,6 +807,13 @@ func (h *randomHome) tidyKitchen() {
 	units := []string{"", "g", "kg", "ml", "l", "scoops", "cups", "packs"}
 	level := h.one([]string{LevelNone, LevelLittle, LevelSome, LevelPlenty})
 	ids := slices.Sorted(maps.Keys(h.now.items))
+	for _, id := range ids {
+		if i := h.now.items[id]; strings.HasPrefix(id, "item-") && len(i.ticked) > 0 && h.r.IntN(4) == 0 {
+			h.send("kitchen.create", "", map[string]any{"id": fmt.Sprint("item-", len(h.trail)), "name": i.name, "place": PlacePantry,
+				"kind": KindCount, "amount": 100, "unit": h.one([]string{"g", "ml", "packs"})})
+			return
+		}
+	}
 	if len(ids) < 3 || h.r.IntN(12) == 0 {
 		args := map[string]any{"id": fmt.Sprint("item-", len(h.trail)), "name": name, "place": h.one([]string{PlaceFridge, PlacePantry})}
 		if h.r.IntN(3) == 0 {

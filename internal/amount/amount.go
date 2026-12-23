@@ -182,7 +182,8 @@ func Singular(unit string) string {
 		{"ches", "ch"}, {"shes", "sh"}, {"sses", "ss"}, {"xes", "x"},
 		{"ss", "ss"}, {"s", ""},
 	} {
-		if stem, ok := strings.CutSuffix(u, ending[0]); ok {
+		// A unit of one letter is not a plural: without it the unit would be no word at all.
+		if stem, ok := strings.CutSuffix(u, ending[0]); ok && stem+ending[1] != "" {
 			return stem + ending[1]
 		}
 	}

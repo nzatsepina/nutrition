@@ -552,6 +552,15 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "set Oil level some", kitchen: "Milk fridge 1 packs; Oil pantry some; Salt pantry some"},
 			},
 		},
+		"a unit of one letter keeps a row of its own": {
+			func(h *home) {
+				h.dish("Stew", 0, "Eggs:6 S")
+				h.dish("Cake", 0, "Eggs:some")
+				h.meal(1, "Stew")
+				h.meal(2, "Cake")
+			},
+			[]step{{do: "look", list: "- Eggs some delivery; - Eggs 6 S delivery"}},
+		},
 		"a row the list no longer has cannot be moved": {
 			func(*home) {},
 			[]step{

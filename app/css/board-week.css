@@ -1,0 +1,7 @@
+/* The arrow to the next week, and the spacing below the Dishes row. */
+.bd-weekstep {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -6px 0 -6px var(--s3);
+  vertical-align: middle; border-radius: 50%; background: var(--on-hero-fill); color: var(--on-hero);
+}
+.bd-weekstep:active { background: var(--on-hero-fill-strong); }
+.bd-link + .bd-meals { margin-top: var(--s7); }

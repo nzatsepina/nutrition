@@ -3,6 +3,7 @@ package planner
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -52,6 +53,7 @@ type Planner struct {
 	db       *sql.DB
 	now      func() time.Time
 	commands map[string]command
+	epoch    string
 
 	mu          sync.Mutex
 	subscribers map[chan int64]struct{}
@@ -59,7 +61,8 @@ type Planner struct {
 
 // New takes a database opened by the store package and the clock to go by.
 func New(db *sql.DB, now func() time.Time) *Planner {
-	return &Planner{db: db, now: now, commands: maps.Clone(areaCommands), subscribers: map[chan int64]struct{}{}}
+	return &Planner{db: db, now: now, commands: maps.Clone(areaCommands), epoch: rand.Text(),
+		subscribers: map[chan int64]struct{}{}}
 }
 
 // Do carries out a command. A *Refusal as the error means the rules refuse it.
@@ -107,7 +110,7 @@ func (p *Planner) Snapshot(ctx context.Context, email string) (Snapshot, error) 
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s.Revision = revision
+	s.Epoch, s.Revision = p.epoch, revision
 	return s, nil
 }
 

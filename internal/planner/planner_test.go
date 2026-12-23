@@ -202,6 +202,19 @@ func TestJoinSettlesFromTheHouseholdsFirstZoneWhileNothingHasBeenSettled(t *test
 	}
 }
 
+func TestSnapshotEpochIsNewEachTimeThePlannerStarts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	first := f.see(t, context.Background(), alex).Epoch
+	again := f.see(t, context.Background(), alex).Epoch
+	f.Planner = New(f.db, func() time.Time { return f.clock })
+	restarted := f.see(t, context.Background(), alex).Epoch
+
+	if first == "" || again != first || restarted == first {
+		t.Errorf("epochs %q, %q, then %q", first, again, restarted)
+	}
+}
+
 func TestCommandIsDoneOnceHoweverOftenItIsSent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

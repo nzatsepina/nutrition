@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -178,18 +177,26 @@ func (s stream) line(t *testing.T) string {
 	}
 }
 
-// revision is the next one told, past any heartbeats.
-func (s stream) revision(t *testing.T) int64 {
+type event struct {
+	Epoch    string `json:"epoch"`
+	Revision int64  `json:"revision"`
+}
+
+// event is the next change told, past any heartbeats.
+func (s stream) event(t *testing.T) (told event) {
 	t.Helper()
 	line := s.line(t)
-	for line == ":" {
+	for line == "event: beat" {
+		if data := s.line(t); data != "data: {}" {
+			t.Fatalf("a beat carried %q", data)
+		}
 		line = s.line(t)
 	}
-	n, err := strconv.ParseInt(strings.TrimPrefix(line, "data: "), 10, 64)
-	if err != nil {
+	data, found := strings.CutPrefix(line, "data: ")
+	if err := json.Unmarshal([]byte(data), &told); !found || err != nil {
 		t.Fatalf("the stream said %q", line)
 	}
-	return n
+	return told
 }
 
 func TestEachPersonIsSentTheirOwnSnapshotInTheirBrowsersTimeZone(t *testing.T) {
@@ -214,16 +221,17 @@ func TestAChangeByOnePersonIsToldToAnothersOpenStream(t *testing.T) {
 		open.Header.Get("X-Accel-Buffering") != "no" {
 		t.Errorf("headers %v", open.Header)
 	}
-	at := open.revision(t)
-	if at != s.state(t, alex).Revision {
-		t.Fatalf("began at %d", at)
+	began, state := open.event(t), s.state(t, alex)
+	if began != (event{state.Epoch, state.Revision}) || state.Epoch == "" {
+		t.Fatalf("began with %+v at %q %d", began, state.Epoch, state.Revision)
 	}
 	status, got := s.command(t, sam, "one", "me.settings", `{"appearance":"dark","weekStart":"sunday"}`)
 	if status != http.StatusOK || got.Snapshot.Me.Settings.Appearance != "dark" {
 		t.Fatalf("%d %+v", status, got.Snapshot.Me.Settings)
 	}
-	if told := open.revision(t); told != got.Snapshot.Revision || told <= at {
-		t.Errorf("told %d after %d, the change made %d", told, at, got.Snapshot.Revision)
+	told := open.event(t)
+	if told != (event{began.Epoch, got.Snapshot.Revision}) || told.Revision <= began.Revision {
+		t.Errorf("told %+v after %+v, the change made %d", told, began, got.Snapshot.Revision)
 	}
 }
 
@@ -253,11 +261,13 @@ func TestACommandThePageMayNotSendIsMalformed(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	for name, c := range map[string]struct{ contentType, body string }{
-		"a form's type": {"text/plain", `{"id":"1","type":"shop.add","args":{}}`},
-		"not JSON":      {"application/json", `{`},
-		"two of them":   {"application/json", `{"id":"1","type":"shop.add"}{}`},
-		"no id":         {"application/json", `{"type":"shop.add","args":{}}`},
-		"unknown type":  {"application/json", `{"id":"1","type":"dish.estimated","args":{}}`},
+		"a form's type":        {"text/plain", `{"id":"1","type":"shop.add","args":{}}`},
+		"not JSON":             {"application/json", `{`},
+		"two of them":          {"application/json", `{"id":"1","type":"shop.add"}{}`},
+		"no id":                {"application/json", `{"type":"shop.add","args":{}}`},
+		"unknown type":         {"application/json", `{"id":"1","type":"dish.estimated","args":{}}`},
+		"Claude's new dish":    {"application/json", `{"id":"2","type":"claude.dish.create","args":{"name":"Stew"}}`},
+		"Claude's dish change": {"application/json", `{"id":"3","type":"claude.dish.update","args":{"id":"x"}}`},
 	} {
 		status, _, body := s.ask(t, alex, "POST", "/api/commands", c.contentType, c.body)
 		if status != http.StatusBadRequest || string(body) != `{"code":"invalid"}` {
@@ -336,10 +346,10 @@ func TestAStreamBeatsAndOutlivesTheServersWriteLimit(t *testing.T) {
 	})
 	began := time.Now()
 	open := s.events(t, alex)
-	open.revision(t)
+	open.event(t)
 	for time.Since(began) < 2*limit {
-		if line := open.line(t); line != ":" {
-			t.Fatalf("the stream said %q", line)
+		if name, data := open.line(t), open.line(t); name != "event: beat" || data != "data: {}" {
+			t.Fatalf("the stream said %q, %q", name, data)
 		}
 	}
 }
@@ -352,7 +362,7 @@ func TestShuttingDownEndsAnOpenStream(t *testing.T) {
 		srv.RegisterOnShutdown(a.EndStreams)
 	})
 	open := s.events(t, alex)
-	open.revision(t)
+	open.event(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {

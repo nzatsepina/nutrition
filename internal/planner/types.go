@@ -39,6 +39,9 @@ const (
 // Snapshot is the whole household as one person may see it. Dates are written 2006-01-02.
 // No list in it is ever null.
 type Snapshot struct {
+	// Epoch is new each time the program starts. Only within one do revisions compare: a
+	// restored database counts from where its backup did.
+	Epoch    string `json:"epoch"`
 	Revision int64  `json:"revision"`
 	Today    string `json:"today"`
 	DaysFrom string `json:"daysFrom"`

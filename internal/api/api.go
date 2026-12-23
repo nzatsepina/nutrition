@@ -123,7 +123,7 @@ func (a *API) changed(w http.ResponseWriter, r *http.Request, err error) {
 	a.send(w, r, status, out)
 }
 
-// events streams the revision: the current one at once, then each newer one.
+// events streams the revision: the current one at once, then each newer one, with beats between.
 func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	// Subscribing first leaves no gap between the current revision and the next.
 	revisions, stop := a.planner.Subscribe()
@@ -154,7 +154,10 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		return stream.SetWriteDeadline(time.Time{}) == nil
 	}
 	sent := now.Revision
-	tell := func(revision int64) bool { return write("data: " + strconv.FormatInt(revision, 10) + "\n\n") }
+	// The epoch is letters and digits, so it needs no escaping.
+	tell := func(revision int64) bool {
+		return write(`data: {"epoch":"` + now.Epoch + `","revision":` + strconv.FormatInt(revision, 10) + "}\n\n")
+	}
 	if !tell(sent) {
 		return
 	}
@@ -169,7 +172,8 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		case <-a.ending:
 			return
 		case <-beats.C:
-			ok = write(":\n\n")
+			// Not a comment line, which the page could not see.
+			ok = write("event: beat\ndata: {}\n\n")
 		case revision := <-revisions:
 			if revision > sent {
 				sent = revision

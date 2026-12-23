@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { previewSource } from '../../preview/source.js';
 
 const example = JSON.parse(readFileSync(new URL('../../internal/planner/testdata/snapshot.json', import.meta.url), 'utf8'));
 const snapshot = (revision = example.revision, change) => {
@@ -1014,4 +1015,72 @@ test('a change to a row whose add was refused counts as refused after a retry, n
   const { done } = store.retry();
   source.sends[1].reject(failure('refused', { code: 'invalid', snapshot: snapshot(42) }));
   assert.deepEqual(await done, { ok: false, saved: 0, refused: 2, pending: 0 });
+});
+
+// The development preview stands in for the server, so it has to turn down what the server turns down.
+async function preview(flag = 'ready') {
+  const source = previewSource(flag);
+  const first = await source.load();
+  let n = 0;
+  const send = (type, args, more) => source.send({ id: `c${++n}`, type, for: first.me.id, args, ...more });
+  return { source, first, send };
+}
+const refusal = (code) => (err) => err.kind === 'refused' && err.code === code && !!err.snapshot;
+
+test('the preview turns down a change or a picture made for somebody else', async () => {
+  const { source, first, send } = await preview();
+  await assert.rejects(send('me.settings', { appearance: 'dark' }, { for: 'sam' }), refusal('other_person'));
+  await assert.rejects(source.upload(new Blob(['x']), 'sam'), refusal('other_person'));
+  assert.deepEqual((await source.load()).me, first.me);
+});
+
+test('the preview applies a command sent twice only once', async () => {
+  const { first, send } = await preview();
+  const item = first.kitchen.find((i) => i.kind === 'count');
+  const step = () => send('kitchen.step', { id: item.id, was: item.amount, now: item.amount + 1 }, { id: 'again' });
+  await step();
+  assert.equal((await step()).kitchen.find((i) => i.id === item.id).amount, item.amount + 1);
+});
+
+test('the preview adds a counted step to what the kitchen holds by now', async () => {
+  const { first, send } = await preview();
+  const item = first.kitchen.find((i) => i.kind === 'count');
+  await send('kitchen.update', { id: item.id, amount: 7 });
+  const after = await send('kitchen.step', { id: item.id, was: item.amount, now: item.amount + 1 });
+  assert.equal(after.kitchen.find((i) => i.id === item.id).amount, 8);
+});
+
+test('the preview refuses an edit made against what is no longer saved', async () => {
+  const { first, send } = await preview();
+  const [dish] = first.dishes;
+  const [supplement] = first.supplements;
+  const counted = first.kitchen.find((i) => i.kind === 'count');
+  const { date, meals: [meal] } = first.days.find((d) => d.meals.length);
+  const stale = [
+    ['dish.update', { id: dish.id, name: 'Soup', was: { name: 'Stew' } }],
+    ['supplement.update', { id: supplement.id, name: 'Zinc', was: { name: 'Iron' } }],
+    ['kitchen.update', { id: counted.id, amount: 9, was: counted.amount + 1 }],
+    ['meal.put', { date, slot: meal.slot, dish: null, was: 'd-other' }],
+  ];
+  for (const [type, args] of stale) await assert.rejects(send(type, args), refusal('changed'), type);
+  await assert.rejects(send('dish.update', { id: dish.id, name: 'Soup', was: { oneLine: 'x' } }), refusal('invalid'));
+});
+
+test('the preview takes an edit that changes one field, and takers in any order', async () => {
+  const { first, send } = await preview();
+  const supplement = first.supplements.find((s) => s.takers.length > 1);
+  const after = await send('supplement.update', { id: supplement.id, perDay: 2, takers: supplement.takers, was: { perDay: 1, takers: [...supplement.takers].reverse() } });
+  assert.deepEqual(after.supplements.find((s) => s.id === supplement.id), { ...supplement, perDay: 2 });
+});
+
+test('the preview of a first run has no dishes and plans none', async () => {
+  const { first, send } = await preview('empty');
+  assert.deepEqual(first.dishes, []);
+  await assert.rejects(send('plan.fill', { dates: [first.today] }), refusal('no-dishes'));
+});
+
+test('the preview can show one estimated dish and a person with no targets', async () => {
+  const { first } = await preview('nogoals');
+  assert.equal(first.dishes.filter((d) => d.estimated).length, 1);
+  assert.deepEqual([first.me.body, first.people[0].targets], [null, { kcal: null, protein: null, fibre: null }]);
 });

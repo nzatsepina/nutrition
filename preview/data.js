@@ -96,7 +96,7 @@ export const dishes = [
     [1000, 44, 9, 38],
     [['Minced beef', '200 g'], ['Wheat flour', '150 g'], ['Onions', '2'], ['Pumpkin, diced', '60 g'], ['Yoghurt', '100 g'], ['Garlic', '1 clove'], ['Black pepper', '1 pinch'], ['Butter', '10 g']],
     ['Knead flour, water and salt into a firm dough and rest it for 30 minutes.', 'Mix the mince with finely diced onion, pumpkin and pepper.', 'Roll the dough thin and cut into squares.', 'Place a spoon of filling in each and pinch the corners to the middle.', 'Oil the steamer and arrange the manti without touching.', 'Steam for 40 minutes.', 'Stir crushed garlic into the yoghurt and serve alongside.'],
-    { newToYou: true }),
+    { newToYou: true, estimated: true }),
   D('pizza', 'Homemade pizza with vegetables and mozzarella', 'Thin crust, tomato sauce, peppers and mozzarella, with a green salad', 60,
     [1060, 40, 8, 36],
     [['Wheat flour', '180 g'], ['Dry yeast', '1 sachet'], ['Mozzarella', '125 g'], ['Tomato passata', '80 ml'], ['Bell pepper', '1'], ['Mushrooms', '60 g'], ['Olive oil', '1 tbsp'], ['Lettuce', '1 handful'], ['Parmesan', '15 g']],

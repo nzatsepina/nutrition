@@ -1,5 +1,6 @@
 // The invented household behind the development preview, standing in for the server. It keeps
-// what is done to it only until the page is reloaded, and copies none of the server's rules.
+// what is done to it only until the page is reloaded, and copies only the rules on whose change it is
+// and whether it was made against what is still saved.
 import { applyCommand, nameKey } from '../app/js/store.js';
 import { nutrients, standingOf } from '../app/js/data.js';
 import {
@@ -17,6 +18,15 @@ const addDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString(
 const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
 const targetsOf = (t) => ({ kcal: t.kcal, protein: t.proteinG, fibre: t.fibreG });
 const unreachable = () => Object.assign(new Error('not reached'), { kind: 'unreachable' });
+
+// The same value whatever order its fields are in, and its takers or suits.
+const settled = (value, key) => {
+  if (Array.isArray(value)) return key === 'takers' || key === 'suits' ? [...value].sort() : value.map((v) => settled(v));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map((k) => [k, settled(value[k], k)]));
+};
+const same = (a, b, key) => JSON.stringify(settled(a, key)) === JSON.stringify(settled(b, key));
+const SAVED_IN = { 'dish.update': 'dishes', 'supplement.update': 'supplements', 'kitchen.update': 'kitchen' };
 
 function mealsOn(date) {
   const i = weekdayOf(date);
@@ -36,7 +46,7 @@ function dishesFor(flag) {
     const vitamins = Object.fromEntries(nutrients.map(({ key, need }, i) => [key, (need * FOOD[key] * (0.85 + 0.03 * ((at * 7 + i * 13) % 11))) / 300]));
     return {
       ...d, serves: 2, kcal: figure('kcal'), protein: figure('proteinG'), fibre: figure('fibreG'), fat: n.fatG, carb: n.carbG,
-      estimated: false, vitamins, suits: [], removed: false,
+      estimated: d.estimated ?? false, vitamins, suits: [], removed: false,
     };
   });
 }
@@ -72,14 +82,16 @@ export function previewSnapshot(flag) {
   if (flag === 'notarget') members[0].targets.fibre = null;
   const [first] = people;
   const { override, ...body } = goals[first.id];
+  const bare = flag === 'nogoals';
+  if (bare) members[0].targets = { kcal: null, protein: null, fibre: null };
   return {
     epoch: 'preview', revision: 1, today: TODAY, daysFrom: days[0].date, daysTo: days.at(-1).date, days,
     me: {
       id: first.id, name: first.name, email: first.email, timeZone: first.timeZone, role: first.role,
-      settings: { ...settings }, body, overrides: { kcal: null, protein: null, fibre: null },
+      settings: { ...settings }, body: bare ? null : body, overrides: { kcal: null, protein: null, fibre: null },
     },
     people: members,
-    dishes: dishesFor(flag),
+    dishes: empty ? [] : dishesFor(flag),
     taste: empty ? [] : Object.entries(initialTaste).map(([dish, mark]) => ({ dish, mark })),
     supplements: empty || flag === 'nosupplements' ? [] : structuredClone(supplements),
     lists: shopLists.map((l) => ({ ...l })),
@@ -94,6 +106,7 @@ export function previewSource(flag) {
   let mended = flag !== 'unsaved';
   let loads = 0;
   const failed = new Set();
+  const done = new Set();
   const arriving = new Set(flag === 'loading' ? Object.keys(ARRIVAL_MS) : []);
   let onRevision = () => {};
   let onStatus = () => {};
@@ -106,6 +119,45 @@ export function previewSource(flag) {
   };
   const changed = () => { snapshot.revision++; };
   const announce = () => { changed(); onRevision(snapshot.revision, snapshot.epoch); };
+
+  const refuse = (code) => Object.assign(new Error(code), { kind: 'refused', code, snapshot: current() });
+
+  // Turns down what the server would: a change made against something no longer saved, and a plan with
+  // nothing to plan from.
+  function check({ type, args }) {
+    const { was } = args;
+    if (type.endsWith('.create') && was !== undefined) throw refuse('invalid');
+    if (type === 'plan.fill' && !snapshot.dishes.some((d) => !d.removed)) throw refuse('no-dishes');
+    if (type === 'meal.put') {
+      const day = snapshot.days.find((d) => d.date === args.date);
+      if ((day?.meals.find((m) => m.slot === args.slot)?.dish ?? null) !== (was ?? null)) throw refuse('changed');
+    }
+    if (!SAVED_IN[type] && type !== 'kitchen.step') return;
+    const saved = snapshot[SAVED_IN[type] ?? 'kitchen'].find((x) => x.id === args.id);
+    if (!saved) throw refuse('not-found');
+    if (type === 'kitchen.step' && saved.kind !== 'count') throw refuse('changed');
+    if (type === 'kitchen.update' && was != null && args.amount != null && (saved.kind !== 'count' || saved.amount !== was)) throw refuse('changed');
+    if (type === 'dish.update' || type === 'supplement.update') {
+      for (const [field, value] of Object.entries(was ?? {})) {
+        if (!(field in args)) throw refuse('invalid');
+        if (!same(value, saved[field], field)) throw refuse('changed');
+      }
+    }
+  }
+
+  // The server adds the difference to what is held by now.
+  function asHeld(command) {
+    if (command.type !== 'kitchen.step') return command;
+    const { id, was, now } = command.args;
+    const { amount } = snapshot.kitchen.find((i) => i.id === id);
+    return { ...command, args: { id, was: amount, now: Math.max(0, amount + now - was) } };
+  }
+
+  // Meals of a dish that is not there get the first one that is.
+  function planned(date) {
+    const there = snapshot.dishes.filter((d) => !d.removed).map((d) => d.id);
+    return mealsOn(date).map((m) => (there.includes(m.dish) ? m : { ...m, dish: there[0] }));
+  }
 
   // Another writer swaps two meals while the plan is open.
   function replacePlan() {
@@ -145,17 +197,22 @@ export function previewSource(flag) {
         }
         mended = true;
       }
-      applyCommand(snapshot, command);
+      if (command.for && command.for !== snapshot.me.id) throw refuse('other_person');
+      if (done.has(command.id)) return current();
+      check(command);
+      done.add(command.id);
+      applyCommand(snapshot, asHeld(command));
       patch?.(snapshot);
       for (const r of snapshot.shop) if (r.row.startsWith('new:')) r.row = `added:${nameKey(r.name)}`;
       if (command.type === 'plan.fill') {
-        for (const day of snapshot.days) if (command.args.dates.includes(day.date) && !day.meals.length) day.meals = mealsOn(day.date);
+        for (const day of snapshot.days) if (command.args.dates.includes(day.date) && !day.meals.length) day.meals = planned(day.date);
         if (!snapshot.shop.length && flag !== 'noshopping') snapshot.shop = shopRows();
       }
       changed();
       return current();
     },
-    async upload(file) {
+    async upload(file, person) {
+      if (person && person !== snapshot.me.id) throw refuse('other_person');
       const picture = URL.createObjectURL(file);
       applyCommand(snapshot, { type: 'me.profile', args: { picture } });
       changed();

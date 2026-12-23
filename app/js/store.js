@@ -17,7 +17,7 @@ import { LEVELS, WEEKDAYS, WEEKDAYS_SHORT, nutrients, standingOf } from './data.
 //   #offline                        state flag only (the bare name)
 //   #day/2030-03-13?state=offline   route plus state flag (also #state=offline, #day/2030-03-13&state=offline)
 // A flag changes only what the development preview makes up.
-export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'emptyday', 'halfplanned', 'nosupplements', 'ready'];
+export const FLAGS = ['loading', 'empty', 'offline', 'unsaved', 'error', 'replacing', 'noshopping', 'far', 'notarget', 'nogoals', 'emptyday', 'halfplanned', 'nosupplements', 'ready'];
 
 export function parseHash(hash = '') {
   let raw = hash.replace(/^#/, '');

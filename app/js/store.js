@@ -3,8 +3,10 @@
 // A source gives the store its data:
 //   load()                  a promise of a snapshot
 //   send(command, patch)    a promise of the snapshot after {id, type, args}; patch is for a source with no server
-//   listen(revision, online) calls revision(n) on a newer one and online(bool) as the connection goes and comes
+//   listen(revision, online) calls revision(n, epoch) on a change, revision() when word may have been missed,
+//                           and online(bool) as the connection goes and comes
 //   upload(file)            a promise of the snapshot with the person's new picture
+//   keeps, resends          false for a source whose unsent commands must not outlive the page, or wait for a press
 // A failed call rejects with an error whose kind is 'refused' (final, with code and maybe snapshot),
 // 'expired' (the sign-in ran out) or anything else (not reached, so worth sending again).
 import { LEVELS, WEEKDAYS, WEEKDAYS_SHORT, nutrients, standingOf } from './data.js';
@@ -39,9 +41,15 @@ const COLOURS = 4;
 const HOLD_MS = 2000;
 // How long after a press lets go to wait for its click.
 const CLICK_MS = 350;
+const FIRST_WAIT_MS = 1000;
+const LONGEST_WAIT_MS = 60000;
+// The server forgets a command's id after 30 days; sent later than that it would be applied again.
+const KEPT_MS = 29 * 864e5;
+// Body details are private and the device may be shared.
+const NEVER_KEPT = ['me.body', 'me.targets'];
 
 const EMPTY = {
-  revision: 0, today: '', daysFrom: '', daysTo: '', days: [],
+  epoch: '', revision: 0, today: '', daysFrom: '', daysTo: '', days: [],
   me: { id: '', name: '', email: '', timeZone: '', role: 'member', settings: { appearance: 'system', weekStart: 'monday' }, body: null, overrides: { kcal: null, protein: null, fibre: null } },
   people: [], dishes: [], taste: [], supplements: [], lists: [], shop: [], kitchen: [],
 };
@@ -62,6 +70,9 @@ let sending = null;
 let fetching = null;
 let fetchAgain = false;
 let loadFailed = false;
+let owner = ''; // the person whose unsent commands are in the browser's storage
+const renamed = new Map(); // the made-up key of an added row → the key the server gave it
+const pastEpochs = new Set();
 let holds = 0;
 let holdTimer = 0;
 let listening = false;
@@ -81,6 +92,31 @@ export function onNotice(fn) {
 }
 const notice = (n) => { for (const fn of [...noticeListeners]) fn(n); };
 
+// Calls `again` after a wait that doubles from a second to a minute until reset.
+function backoff(again) {
+  let timer = 0;
+  let wait = FIRST_WAIT_MS;
+  return {
+    schedule() {
+      if (timer) return;
+      timer = setTimeout(() => { timer = 0; again(); }, wait);
+      wait = Math.min(wait * 2, LONGEST_WAIT_MS);
+    },
+    reset() {
+      clearTimeout(timer);
+      timer = 0;
+      wait = FIRST_WAIT_MS;
+    },
+  };
+}
+const loadAgain = backoff(() => refresh());
+const sendAgain = backoff(() => resend());
+
+// Sends what is waiting without a press.
+function resend() {
+  if (state.online && !state.expired && queue.some((c) => c.failed && !c.done)) retry();
+}
+
 // Starts again from this source; the promise settles when the first load has, well or not.
 export function start(from) {
   generation++;
@@ -94,6 +130,11 @@ export function start(from) {
   fetching = null;
   fetchAgain = false;
   loadFailed = false;
+  owner = '';
+  renamed.clear();
+  pastEpochs.clear();
+  loadAgain.reset();
+  sendAgain.reset();
   holds = 0;
   clearTimeout(holdTimer);
   holdTimer = 0;
@@ -104,19 +145,27 @@ export function start(from) {
   emit();
   const mine = generation;
   stopListening = source.listen(
-    (revision) => { if (mine === generation && revision > (incoming ?? server)?.revision) refresh(); },
+    (revision, epoch) => {
+      const latest = incoming ?? server;
+      if (mine === generation && (revision === undefined || (latest && (epoch !== latest.epoch || revision > latest.revision)))) refresh();
+    },
     (online) => { if (mine === generation) connection(online); },
   );
   return refresh();
 }
 
 function connection(online) {
+  const back = online && !state.online;
   if (state.online !== online) {
     state.online = online;
     emit();
   }
   // Also when it goes: the answer tells a lost connection from a sign-in that ran out.
   refresh();
+  if (back) {
+    sendAgain.reset();
+    resend();
+  }
 }
 
 // ---- snapshots
@@ -129,15 +178,19 @@ export function refresh() {
   const mine = generation;
   const from = source;
   fetching = (async () => {
+    let failed;
     do {
       fetchAgain = false;
+      failed = false;
       try {
         const snapshot = await from.load();
         if (mine !== generation) return;
         loadFailed = false;
+        loadAgain.reset();
         receive(snapshot, true);
       } catch (err) {
         if (mine !== generation) return;
+        failed = true;
         if (err.kind === 'expired') expire();
         if (!server) {
           loadFailed = true;
@@ -146,6 +199,7 @@ export function refresh() {
       }
     } while (fetchAgain);
     fetching = null;
+    if (failed && !state.expired) loadAgain.schedule();
   })();
   return fetching;
 }
@@ -153,6 +207,8 @@ export function refresh() {
 function expire() {
   if (state.expired) return;
   state.expired = true;
+  loadAgain.reset();
+  sendAgain.reset();
   // Only a reload signs in again, so nothing is left to listen for.
   stopListening?.();
   stopListening = null;
@@ -161,8 +217,12 @@ function expire() {
 }
 
 function receive(snapshot, byOthers) {
-  const latest = (incoming ?? server)?.revision ?? -Infinity;
-  if (snapshot && snapshot.revision > latest) {
+  const latest = incoming ?? server;
+  // The server starts a new epoch, with revisions of its own, each time it starts.
+  const fresh = snapshot && !pastEpochs.has(snapshot.epoch)
+    && (!latest || snapshot.epoch !== latest.epoch || snapshot.revision > latest.revision);
+  if (fresh) {
+    if (latest && snapshot.epoch !== latest.epoch) pastEpochs.add(latest.epoch);
     incoming = snapshot;
     incomingByOthers = byOthers;
   }
@@ -179,9 +239,12 @@ function flush() {
   if (incoming) server = incoming;
   incoming = null;
   queue = queue.filter((c) => !c.done);
+  const adopted = server?.me?.id && server.me.id !== owner;
+  if (adopted) adopt(server.me.id);
   let changed = recompute();
   if (mark) changed = markChanged(before) || changed;
   if (changed) emit();
+  if (adopted && !state.expired) pump();
 }
 
 // A page or sheet that is moving holds updates back, so that they do not stutter it.
@@ -208,6 +271,16 @@ function listenToWindow() {
   target.addEventListener('pointercancel', (e) => { if (pressed.delete(e.pointerId)) release(); }, true);
   // In a task of its own, so that everything listening for the click has had it.
   target.addEventListener('click', () => { if (waiting.length) setTimeout(letGo, 0); }, true);
+  target.addEventListener('beforeunload', (e) => {
+    if (!queue.some((c) => c.unkept && !c.done)) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+  globalThis.document?.addEventListener('visibilitychange', () => {
+    if (globalThis.document.visibilityState !== 'visible' || !source || state.expired) return;
+    refresh();
+    resend();
+  });
   // A move between pages changes no data, so it redraws nothing.
   target.addEventListener('hashchange', () => Object.assign(state, parseHash(globalThis.location.hash)));
 }
@@ -241,9 +314,11 @@ export function reload() {
 
 // ---- commands
 
+export const nameKey = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
 // What a command changes, on a snapshot it may write to. It is also run on snapshots that already
 // hold the change, so every branch sets a value and none adds to one.
-export function applyCommand(s, { type, args: a }) {
+export function applyCommand(s, { type, args: a, as }) {
   const find = (list, id) => list.find((x) => x.id === id);
   const row = () => s.shop.find((r) => r.row === a.row);
   const put = (list, item) => { if (!find(list, item.id)) list.push(item); };
@@ -274,8 +349,8 @@ export function applyCommand(s, { type, args: a }) {
       if (row()) row().added = false;
       break;
     case 'shop.add':
-      if (s.shop && !s.shop.some((r) => r.name.trim().toLowerCase() === a.name.trim().toLowerCase())) {
-        s.shop.push({ row: `new:${a.name}`, name: a.name, amount: a.amount, unit: '', list: a.list, ticked: false, added: true, needs: [] });
+      if (s.shop && !s.shop.some((r) => nameKey(r.name) === nameKey(a.name))) {
+        s.shop.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', list: a.list, ticked: false, added: true, needs: [] });
       }
       break;
     case 'dish.create':
@@ -368,12 +443,91 @@ export function send(type, args, { label = '', patch, offline = false } = {}) {
   return enqueue([{ type, args, label, patch }]);
 }
 
+// ---- unsent commands, kept in the browser so that they outlive the page
+
+const storageKey = (person) => `nutrition.unsent.${person}`;
+const isEntry = (c) => typeof c?.id === 'string' && typeof c.type === 'string' && typeof c.args === 'object' && c.args !== null;
+
+function kept(person) {
+  try {
+    const list = JSON.parse(localStorage.getItem(storageKey(person)));
+    return Array.isArray(list) ? list.filter((c) => isEntry(c) && c.at > Date.now() - KEPT_MS) : [];
+  } catch {
+    return [];
+  }
+}
+
+// Read and written in one go, so that another tab's entries stay. False when the browser would not.
+function rewrite(change) {
+  if (!owner || source.keeps === false) return false;
+  try {
+    const list = change(kept(owner));
+    if (list.length) localStorage.setItem(storageKey(owner), JSON.stringify(list));
+    else localStorage.removeItem(storageKey(owner));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function keep(command) {
+  const { id, type, args, label, at } = command;
+  const written = !NEVER_KEPT.includes(type) && rewrite((list) => (list.some((c) => c.id === id) ? list : [...list, { id, type, args, label, at }]));
+  command.unkept = !written && source.keeps !== false;
+}
+
+const forget = (command) => rewrite((list) => list.filter((c) => c.id !== command.id));
+
+function entry({ id, type, args, label, patch, at }) {
+  const command = { id, type, args, label, patch, at, key: keyOf(type, args), kind: type, failed: false, done: false };
+  command.saved = new Promise((resolve) => { command.tell = resolve; });
+  return command;
+}
+
+// The first snapshot says who is signed in, and so whose commands to take up again.
+function adopt(person) {
+  if (owner) queue = [];
+  owner = person;
+  const early = queue;
+  queue = kept(person).filter((c) => !early.some((e) => e.id === c.id)).map(entry);
+  early.forEach(keep);
+  queue.push(...early);
+}
+
+// An added row is shown under a made-up key until the answer names the real one; what was done to it
+// meanwhile goes there. With no such row, as after a refusal, there is nothing to do it to.
+function settleRow(add, snapshot) {
+  const from = `new:${add.args.name}`;
+  const named = snapshot?.shop?.filter((r) => nameKey(r.name) === nameKey(add.args.name)) ?? [];
+  const to = (named.find((r) => r.added) ?? named[0])?.row;
+  if (to) {
+    add.as = to;
+    renamed.set(from, to);
+    for (const c of queue) {
+      if (c.args.row !== from) continue;
+      c.args.row = to;
+      c.key = keyOf(c.type, c.args);
+    }
+    rewrite((list) => list.map((c) => (c.args.row === from ? { ...c, args: { ...c.args, row: to } } : c)));
+  } else {
+    for (const c of queue) if (c.args.row === from) c.tell(false);
+    queue = queue.filter((c) => c.args.row !== from);
+    rewrite((list) => list.filter((c) => c.args.row !== from));
+  }
+}
+
+// ---- sending
+
 function enqueue(changes) {
   // Behind a command that is waiting to be sent again, or with no connection, a new one is not saved either.
   const stuck = !state.online || queue.some((c) => c.failed);
   const added = changes.map((c) => {
-    const command = { ...c, args: structuredClone(c.args), id: newId(), key: keyOf(c.type, c.args), kind: c.type, failed: stuck, done: false };
-    command.saved = new Promise((resolve) => { command.tell = resolve; });
+    const args = structuredClone(c.args);
+    if (renamed.has(args.row)) args.row = renamed.get(args.row);
+    if (c.type === 'shop.add') renamed.delete(`new:${args.name}`);
+    const command = entry({ ...c, args, id: newId(), at: Date.now() });
+    command.failed = stuck;
+    keep(command);
     if (stuck) command.tell(false);
     return command;
   });
@@ -388,6 +542,8 @@ function enqueue(changes) {
 
 function pump() {
   if (sending) return sending;
+  // A loop with nothing to wait for would finish before `sending` is set, and leave it set for good.
+  if (!queue.some((c) => !c.done)) return Promise.resolve();
   const mine = generation;
   const to = source;
   sending = (async () => {
@@ -399,18 +555,24 @@ function pump() {
         command.done = true;
         command.failed = false;
         command.tell(true);
+        sendAgain.reset();
+        forget(command);
+        if (type === 'shop.add') settleRow(command, snapshot);
         receive(snapshot, false);
       } catch (err) {
         if (mine !== generation) return;
         if (err.kind === 'refused') {
           command.tell(false);
           queue = queue.filter((c) => c !== command);
+          forget(command);
+          if (type === 'shop.add') settleRow(command, null);
           notice({ kind: 'refused', code: err.code, message: command.label ? `${command.label} was not saved` : 'Not saved' });
           if (recompute()) emit();
           if (err.snapshot) receive(err.snapshot, false); else refresh();
           continue;
         }
         if (err.kind === 'expired') expire();
+        else if (to.resends !== false) sendAgain.schedule();
         for (const c of queue) {
           if (c.done) continue;
           c.failed = true;
@@ -454,16 +616,20 @@ export async function uploadPicture(file) {
 }
 
 export function toggleTick(rowKey) {
-  const row = state.snapshot.shop.find((r) => r.row === rowKey);
+  const find = (key) => state.snapshot.shop.find((r) => r.row === key);
+  const row = find(renamed.get(rowKey)) ?? find(rowKey);
   if (!row) return { ok: false, missing: true };
   return row.ticked
-    ? send('shop.untick', { row: rowKey }, { label: row.name })
-    : send('shop.tick', { row: rowKey, amount: [row.amount, row.unit].filter(Boolean).join(' ') }, { label: row.name });
+    ? send('shop.untick', { row: row.row }, { label: row.name })
+    : send('shop.tick', { row: row.row, amount: [row.amount, row.unit].filter(Boolean).join(' ') }, { label: row.name });
 }
 
 const kitchenItem = (id) => state.snapshot.kitchen.find((i) => i.id === id);
 // What kitchen.create and kitchen.update take: the whole item as the person may set it.
 const itemArgs = ({ id, name, place, useSoon, kind, amount, unit, level }) => ({ id, name, place, useSoon, kind, amount, unit, level });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Only what differs is sent: a page holding an old copy must not undo what somebody else changed.
+const differing = (was, is) => Object.fromEntries(Object.entries(is).filter(([key, value]) => !same(was?.[key], value)));
 
 export function changeCount(id, delta) {
   const item = kitchenItem(id);
@@ -475,7 +641,8 @@ export function changeCount(id, delta) {
 export function setLevel(id, level) {
   const item = kitchenItem(id);
   if (!item) return { ok: false, missing: true };
-  return send('kitchen.update', itemArgs({ ...item, level }), { label: item.name, offline: true });
+  if (item.level === level) return { ok: true };
+  return send('kitchen.update', { id, level }, { label: item.name, offline: true });
 }
 
 export function setTaste(dish, mark) {
@@ -598,8 +765,14 @@ function view() {
   const ready = { plan, shop: !!server && !!s.shop, stock: !!server && !!s.kitchen };
   for (const [key, value] of Object.entries(EMPTY)) s[key] ??= structuredClone(value);
   for (const command of queue) {
-    applyCommand(s, command);
-    command.patch?.(s);
+    try {
+      applyCommand(s, command);
+      command.patch?.(s);
+    } catch {
+      // Stored text may be anything, and one command that cannot be replayed must not stop the page drawing.
+      queue = queue.filter((c) => c !== command);
+      forget(command);
+    }
   }
   const unsaved = new Map(queue.filter((c) => c.failed && !c.done).map((c) => [c.key, { id: c.id, kind: c.kind, key: c.key, label: c.label }]));
   return { snapshot: s, ready, unsaved: [...unsaved.values()] };
@@ -680,10 +853,9 @@ export function save({ kind, label }, apply) {
   const before = read();
   apply();
   const after = read();
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const changes = [];
   const add = (type, args, patch) => changes.push({ type, args, label, patch });
-  if (!same(before.settings, after.settings)) add('me.settings', after.settings);
+  if (!same(before.settings, after.settings)) add('me.settings', differing(before.settings, after.settings));
   if (before.goals && after.goals) {
     const { override: was, ...bodyWas } = before.goals;
     const { override: is, ...body } = after.goals;
@@ -700,7 +872,12 @@ export function save({ kind, label }, apply) {
     const old = before.stock.find((i) => i.id === item.id);
     if (same(old, item)) continue;
     const counted = item.kind === 'count';
-    add(old ? 'kitchen.update' : 'kitchen.create', itemArgs({ ...item, amount: counted ? item.count : null, unit: counted ? item.unit : '', level: counted ? null : item.level }));
+    const whole = itemArgs({ ...item, amount: counted ? item.count : null, unit: counted ? item.unit : '', level: counted ? null : item.level });
+    if (!old) add('kitchen.create', whole);
+    else {
+      const changed = differing(itemArgs(old), whole);
+      if (Object.keys(changed).length) add('kitchen.update', { id: item.id, ...changed });
+    }
   }
   if (!changes.length) return { ok: true };
   const result = enqueue(changes);
@@ -717,12 +894,18 @@ function sayIfUnsaved(result) {
 }
 
 export function saveProfile({ firstName, ...patch }) {
-  return sayIfUnsaved(send('me.profile', patch, { label: 'Profile' }));
+  const changed = differing(state.profile, patch);
+  if (!Object.keys(changed).length) return { ok: true };
+  return sayIfUnsaved(send('me.profile', changed, { label: 'Profile' }));
 }
 
 export function saveSupplement({ id, ...fields }) {
   const known = state.supplements.find((s) => s.id === id);
-  if (known) return sayIfUnsaved(send('supplement.update', { id, ...fields }, { label: fields.name }));
+  if (known) {
+    const changed = differing(known, fields);
+    if (!Object.keys(changed).length) return { ok: true };
+    return sayIfUnsaved(send('supplement.update', { id, ...changed }, { label: fields.name ?? known.name }));
+  }
   const used = state.supplements.map((s) => s.colour);
   let colour = 0;
   while (colour < COLOURS && used.includes(colour)) colour++;

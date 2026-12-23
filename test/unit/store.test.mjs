@@ -29,11 +29,24 @@ function fakeSource() {
   return source;
 }
 
+// What the browser keeps between loads of the page.
+function fakeStorage() {
+  const kept = new Map();
+  return {
+    kept,
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => { kept.set(k, String(v)); },
+    removeItem: (k) => { kept.delete(k); },
+  };
+}
+
 let copies = 0;
 // A store of its own, with its first snapshot in unless there is none to give.
-async function open(first = snapshot()) {
+async function open(first = snapshot(), storage = fakeStorage()) {
   globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   globalThis.location = { hash: '' };
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
   const store = await import(`../../app/js/store.js?${++copies}`);
   const source = fakeSource();
   const emitted = { count: 0 };
@@ -46,13 +59,13 @@ async function open(first = snapshot()) {
     await loaded;
   }
   emitted.count = 0;
-  return { store, source, emitted, notices, st: store.getState() };
+  return { store, source, emitted, notices, storage, window: globalThis.window, document: globalThis.document, st: store.getState() };
 }
 
 // A newer snapshot announced and fetched.
 async function arrive(source, next) {
   const at = source.loads.length;
-  source.revision(next.revision);
+  source.revision(next.revision, next.epoch);
   source.loads[at].resolve(next);
   await settle();
 }
@@ -149,7 +162,7 @@ test('a sign-in that ran out asks for a reload and stops listening', async () =>
 
 test('a revision already held or older changes nothing', async () => {
   const { source, st, emitted } = await open();
-  source.revision(42);
+  source.revision(42, example.epoch);
   assert.equal(source.loads.length, 1);
   await arrive(source, snapshot(43, (s) => { s.shop = []; }));
   emitted.count = 0;
@@ -266,9 +279,7 @@ test('a person with no targets and a dish with no figures break no calculation',
 test('a screen that changes a kitchen item in place sends what differs', async () => {
   const { store, source, st } = await open();
   store.save({ kind: 'stock', label: 'Rice' }, () => { st.stock.find((i) => i.id === 'k-rice').level = 'plenty'; });
-  assert.deepEqual(source.sends[0].command.args, {
-    id: 'k-rice', name: 'Rice', place: 'pantry', useSoon: false, kind: 'level', amount: null, unit: '', level: 'plenty',
-  });
+  assert.deepEqual(source.sends[0].command.args, { id: 'k-rice', level: 'plenty' });
   assert.equal(source.sends[0].command.type, 'kitchen.update');
 });
 
@@ -291,4 +302,268 @@ test('a failed first load says so, and trying again loads', async () => {
   source.loads[1].resolve(snapshot());
   await settle();
   assert.equal(st.ready.plan, true);
+});
+
+const unreachable = () => failure('unreachable');
+// The entries kept for the person of the example household, as the next load would read them.
+const kept = (storage) => [...storage.kept.values()].flatMap((v) => JSON.parse(v));
+const leaving = (page) => {
+  const e = new Event('beforeunload', { cancelable: true });
+  page.dispatchEvent(e);
+  return e.defaultPrevented;
+};
+
+test('a load that failed is tried again, ever more slowly, until it succeeds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { source, st } = await open();
+  source.revision(43, example.epoch);
+  source.loads[1].reject(unreachable());
+  await settle();
+  for (const [i, wait] of [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000].entries()) {
+    t.mock.timers.tick(wait - 1);
+    assert.equal(source.loads.length, i + 2, `no sooner than ${wait} ms`);
+    t.mock.timers.tick(1);
+    assert.equal(source.loads.length, i + 3, `again after ${wait} ms`);
+    source.loads.at(-1).reject(unreachable());
+    await settle();
+  }
+  t.mock.timers.tick(60000);
+  source.loads.at(-1).resolve(snapshot(43, (s) => { s.shop = []; }));
+  await settle();
+  assert.equal(st.snapshot.shop.length, 0);
+  const done = source.loads.length;
+  t.mock.timers.tick(600000);
+  assert.equal(source.loads.length, done);
+});
+
+test('a page that comes back into view loads again', async () => {
+  const page = await open();
+  page.document.visibilityState = 'hidden';
+  page.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(page.source.loads.length, 1);
+  page.document.visibilityState = 'visible';
+  page.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(page.source.loads.length, 2);
+});
+
+test('a server started afresh is taken at a lower revision, and the old one\'s late answer is not', async () => {
+  const { source, st } = await open();
+  await arrive(source, snapshot(5, (s) => { s.epoch = 'another'; s.shop = []; }));
+  assert.equal(st.snapshot.shop.length, 0);
+  source.online(true);
+  source.loads.at(-1).resolve(snapshot(99));
+  await settle();
+  assert.equal(st.snapshot.shop.length, 0);
+});
+
+test('a command is kept before it is sent and goes again after the next load as it was', async () => {
+  const first = await open();
+  first.store.toggleTick('r-beef');
+  first.store.setTaste('d-plov', 'love');
+  assert.deepEqual(kept(first.storage).map((c) => c.type), ['shop.tick', 'taste.set']);
+  const sent = structuredClone(first.source.sends[0].command);
+  first.source.sends[0].reject(unreachable());
+  await settle();
+
+  const next = await open(snapshot(), first.storage);
+  assert.deepEqual(next.source.sends[0].command, sent);
+  assert.equal(row(next.st, 'r-beef').ticked, true);
+  next.source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.equal(next.source.sends[1].command.type, 'taste.set');
+  next.source.sends[1].reject(failure('refused', { code: 'invalid' }));
+  await settle();
+  assert.deepEqual(kept(first.storage), [], 'answered, well or not, is forgotten');
+});
+
+test('a command older than the server remembers is not sent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 2, 13, 12) });
+  const first = await open();
+  first.store.toggleTick('r-beef');
+  t.mock.timers.setTime(Date.UTC(2030, 3, 12, 12));
+  const next = await open(snapshot(), first.storage);
+  assert.equal(next.source.sends.length, 0);
+});
+
+test('body details and targets are never kept, and leaving with them unsent warns', async () => {
+  const page = await open();
+  page.store.setTaste('d-plov', 'love');
+  assert.equal(leaving(page.window), false, 'what is kept needs no warning');
+  page.store.send('me.body', { weight: 61 });
+  page.store.send('me.targets', { kcal: 1800, protein: null, fibre: null });
+  assert.deepEqual(kept(page.storage).map((c) => c.type), ['taste.set']);
+  assert.equal(leaving(page.window), true);
+  for (let n = 0; n < 3; n++) {
+    page.source.sends[n].resolve(snapshot(43 + n));
+    await settle();
+  }
+  assert.equal(leaving(page.window), false);
+});
+
+test('another person on the device neither sees nor sends what the first one left', async () => {
+  const first = await open();
+  first.store.toggleTick('r-beef');
+  const other = await open(snapshot(42, (s) => { s.me.id = 'p-robin'; }), first.storage);
+  assert.equal(other.source.sends.length, 0);
+  assert.equal(row(other.st, 'r-beef').ticked, false);
+  other.store.setTaste('d-plov', 'love');
+  assert.deepEqual(kept(first.storage).map((c) => c.type).sort(), ['shop.tick', 'taste.set']);
+  assert.equal(first.storage.kept.size, 2);
+});
+
+test('nonsense in the browser\'s storage is passed over', async () => {
+  const first = await open();
+  first.store.toggleTick('r-beef');
+  const [key] = first.storage.kept.keys();
+  for (const nonsense of ['{', '"text"', '[null,7,{"id":"a"},{"id":"b","type":"shop.add","args":{},"at":9e15}]']) {
+    first.storage.kept.set(key, nonsense);
+    const next = await open(snapshot(), first.storage);
+    assert.equal(next.source.sends.length, 0, nonsense);
+    next.store.toggleTick('r-beef');
+    assert.equal(next.source.sends.length, 1, nonsense);
+    assert.deepEqual(kept(first.storage).filter((c) => c?.id === next.source.sends[0].command.id).length, 1, nonsense);
+  }
+});
+
+test('with storage full or blocked a change is still sent, and leaving warns', async () => {
+  const no = () => { throw new Error('QuotaExceededError'); };
+  for (const storage of [{ ...fakeStorage(), setItem: no }, { getItem: no, setItem: no, removeItem: no }]) {
+    const page = await open(snapshot(), storage);
+    page.store.toggleTick('r-beef');
+    assert.equal(page.source.sends.length, 1);
+    assert.equal(leaving(page.window), true);
+    page.source.sends[0].resolve(snapshot(43));
+    await settle();
+    assert.equal(leaving(page.window), false);
+  }
+});
+
+test('two open tabs keep each other\'s unsent changes', async () => {
+  const one = await open();
+  const two = await open(snapshot(), one.storage);
+  Object.defineProperty(globalThis, 'localStorage', { value: one.storage, configurable: true, writable: true });
+  one.store.toggleTick('r-beef');
+  two.store.setTaste('d-plov', 'love');
+  assert.deepEqual(kept(one.storage).map((c) => c.type), ['shop.tick', 'taste.set']);
+  two.source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.deepEqual(kept(one.storage).map((c) => c.type), ['shop.tick']);
+});
+
+test('a retry with nothing waiting does not stop later changes being sent', async () => {
+  const { store, source } = await open();
+  await store.retry().done;
+  store.toggleTick('r-beef');
+  assert.equal(source.sends.length, 1);
+});
+
+test('what is waiting goes by itself when the connection returns', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, source, st } = await open();
+  source.online(false);
+  store.toggleTick('r-beef');
+  store.toggleTick('r-beef');
+  source.sends[0].reject(unreachable());
+  await settle();
+  assert.equal(source.sends.length, 1);
+  source.online(true);
+  assert.equal(source.sends[1].command.id, source.sends[0].command.id);
+  source.sends[1].resolve(snapshot(43));
+  await settle();
+  source.sends[2].resolve(snapshot(44));
+  await settle();
+  assert.deepEqual([source.sends[2].command.type, st.unsaved.length], ['shop.untick', 0]);
+});
+
+test('a server that keeps failing is asked again ever more slowly', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, source } = await open();
+  store.toggleTick('r-beef');
+  for (const [i, wait] of [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000].entries()) {
+    source.sends.at(-1).reject(unreachable());
+    await settle();
+    t.mock.timers.tick(wait - 1);
+    assert.equal(source.sends.length, i + 1, `no sooner than ${wait} ms`);
+    t.mock.timers.tick(1);
+    assert.equal(source.sends.length, i + 2, `again after ${wait} ms`);
+  }
+  source.sends.at(-1).resolve(snapshot(43));
+  await settle();
+  store.setTaste('d-plov', 'love');
+  source.sends.at(-1).reject(unreachable());
+  await settle();
+  const sent = source.sends.length;
+  t.mock.timers.tick(1000);
+  assert.equal(source.sends.length, sent + 1, 'a success starts the delay over');
+});
+
+// The server's answer to an added item: the row under its real key.
+const withMilk = (revision) => snapshot(revision, (s) => {
+  s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', list: 'market', ticked: false, added: true, needs: [] });
+});
+const addMilk = (store) => store.send('shop.add', { name: 'Oat  milk', amount: '1 l', list: 'market' });
+
+test('a tick on a row just added waits for the add and names the real row', async () => {
+  const { store, source, st } = await open();
+  addMilk(store);
+  store.toggleTick('new:Oat  milk');
+  assert.equal(source.sends.length, 1);
+  source.sends[0].resolve(withMilk(43));
+  await settle();
+  assert.deepEqual(source.sends[1].command.args, { row: 'volume::oat milk', amount: '1 l' });
+  assert.equal(row(st, 'volume::oat milk').ticked, true);
+  assert.equal(store.isUnsaved('tick:volume::oat milk'), false);
+});
+
+test('a tick pressed on the made-up row after the add is answered still finds the real one', async () => {
+  const { store, source, st } = await open();
+  addMilk(store);
+  store.hold();
+  source.sends[0].resolve(withMilk(43));
+  await settle();
+  store.toggleTick('new:Oat  milk');
+  assert.equal(source.sends[1].command.args.row, 'volume::oat milk');
+  assert.equal(row(st, 'volume::oat milk').ticked, true);
+  store.release();
+});
+
+test('a tick held for an add is kept with the real row once the add is answered', async () => {
+  const first = await open();
+  addMilk(first.store);
+  first.store.toggleTick('new:Oat  milk');
+  first.source.sends[0].resolve(withMilk(43));
+  await settle();
+  assert.deepEqual(kept(first.storage).map((c) => c.args.row), ['volume::oat milk']);
+});
+
+test('a refused add takes the ticks on its row with it', async () => {
+  const { store, source, storage } = await open();
+  addMilk(store);
+  store.toggleTick('new:Oat  milk');
+  source.sends[0].reject(failure('refused', { code: 'invalid', snapshot: snapshot(42) }));
+  await settle();
+  assert.equal(source.sends.length, 1);
+  assert.deepEqual(kept(storage), []);
+});
+
+test('a change of one thing sends that thing alone', async () => {
+  const { store, source, st } = await open();
+  const next = async () => {
+    const { command } = source.sends.at(-1);
+    source.sends.at(-1).resolve(snapshot(43));
+    await settle();
+    return command.args;
+  };
+  store.setLevel('k-rice', 'out');
+  assert.deepEqual(await next(), { id: 'k-rice', level: 'out' });
+  store.save({ kind: 'settings', label: 'Settings' }, () => { st.settings.weekStart = 'sunday'; });
+  assert.deepEqual(await next(), { weekStart: 'sunday' });
+  store.saveProfile({ name: 'Sam Other', timeZone: st.profile.timeZone });
+  assert.deepEqual(await next(), { name: 'Sam Other' });
+  const [first] = st.supplements;
+  store.saveSupplement({ ...first, serving: '2 drops' });
+  assert.deepEqual(await next(), { id: first.id, serving: '2 drops' });
+  const sent = source.sends.length;
+  store.saveSupplement({ ...st.supplements[0] });
+  assert.equal(source.sends.length, sent, 'nothing differs, so nothing is sent');
 });

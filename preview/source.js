@@ -1,6 +1,6 @@
 // The invented household behind the development preview, standing in for the server. It keeps
 // what is done to it only until the page is reloaded, and copies none of the server's rules.
-import { applyCommand } from '../app/js/store.js';
+import { applyCommand, nameKey } from '../app/js/store.js';
 import { nutrients, standingOf } from '../app/js/data.js';
 import {
   FOOD, MONDAY, TODAY, PLAN, SHOP, DONE_AT_START, people, goals, supplements, settings, dishes, initialTaste, shopLists, buildStock,
@@ -73,7 +73,7 @@ export function previewSnapshot(flag) {
   const [first] = people;
   const { override, ...body } = goals[first.id];
   return {
-    revision: 1, today: TODAY, daysFrom: days[0].date, daysTo: days.at(-1).date, days,
+    epoch: 'preview', revision: 1, today: TODAY, daysFrom: days[0].date, daysTo: days.at(-1).date, days,
     me: {
       id: first.id, name: first.name, email: first.email, timeZone: first.timeZone, role: first.role,
       settings: { ...settings }, body, overrides: { kcal: null, protein: null, fibre: null },
@@ -105,7 +105,7 @@ export function previewSource(flag) {
     return copy;
   };
   const changed = () => { snapshot.revision++; };
-  const announce = () => { changed(); onRevision(snapshot.revision); };
+  const announce = () => { changed(); onRevision(snapshot.revision, snapshot.epoch); };
 
   // Another writer swaps two meals while the plan is open.
   function replacePlan() {
@@ -117,6 +117,10 @@ export function previewSource(flag) {
   }
 
   return {
+    // The invented household starts again with the page, so nothing done to it is kept either.
+    keeps: false,
+    // Under "unsaved" the page would otherwise mend itself before the state could be seen.
+    resends: flag !== 'unsaved',
     async load() {
       loads++;
       if (flag === 'error' && loads === 2) changed();
@@ -143,6 +147,7 @@ export function previewSource(flag) {
       }
       applyCommand(snapshot, command);
       patch?.(snapshot);
+      for (const r of snapshot.shop) if (r.row.startsWith('new:')) r.row = `added:${nameKey(r.name)}`;
       if (command.type === 'plan.fill') {
         for (const day of snapshot.days) if (command.args.dates.includes(day.date) && !day.meals.length) day.meals = mealsOn(day.date);
         if (!snapshot.shop.length && flag !== 'noshopping') snapshot.shop = shopRows();

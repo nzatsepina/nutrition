@@ -4,6 +4,8 @@ const TIMEOUT_MS = 20000;
 // A stream that drops is usually back at once; only a longer gap shows as offline.
 const GRACE_MS = 3000;
 const REOPEN_MS = 5000;
+// The server sends a beat every 25 seconds, so a minute of silence means the stream is dead.
+const QUIET_MS = 60000;
 
 const failure = (kind, more) => Object.assign(new Error(kind), { kind, ...more });
 
@@ -47,21 +49,31 @@ export function apiSource() {
       let events;
       let lost = 0;
       let reopen = 0;
+      let quiet = 0;
       const gone = () => { lost = 0; online(false); };
+      const alive = () => {
+        clearTimeout(quiet);
+        quiet = setTimeout(() => { open(); revision(); }, QUIET_MS);
+      };
       const heard = (e) => {
-        const n = Number(e.data);
-        if (Number.isFinite(n)) return revision(n);
-        try { revision(JSON.parse(e.data).revision); } catch { /* not a revision */ }
+        alive();
+        let data;
+        try { data = JSON.parse(e.data); } catch { return; }
+        if (Number.isFinite(data?.revision)) revision(data.revision, data.epoch);
       };
       const open = () => {
+        clearTimeout(reopen);
+        events?.close();
         events = new EventSource('/api/events');
+        alive();
         events.onopen = () => {
           clearTimeout(lost);
           lost = 0;
+          alive();
           online(true);
         };
         events.onmessage = heard;
-        events.addEventListener('revision', heard);
+        events.addEventListener('beat', alive);
         events.onerror = () => {
           lost ||= setTimeout(gone, GRACE_MS);
           // Closed for good, as after a refusal: the browser will not try again by itself.
@@ -72,6 +84,7 @@ export function apiSource() {
       return () => {
         clearTimeout(lost);
         clearTimeout(reopen);
+        clearTimeout(quiet);
         events.close();
       };
     },

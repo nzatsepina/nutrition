@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -26,86 +27,55 @@ var kitchenCommands = map[string]command{
 // kitchenItems gives the kitchen in name order, each item with what the plan uses of it, compared
 // as the shopping list compares.
 func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
-	all, err := readStock(ctx, t)
+	all, err := readShopping(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := shopRows(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	reserve(all, rows)
-	keys := make([]string, 0, len(rows))
-	for key, r := range rows {
-		if len(r.needs) > 0 {
-			keys = append(keys, key)
+	held := map[string]int64{} // by the row it is counted for
+	for _, s := range all.kitchen {
+		if s.kind == KindCount {
+			held[s.row] += s.milli
 		}
 	}
-	slices.Sort(keys)
-	// compares reports whether any item of the row's name is counted in its unit.
-	compares := func(r *shopRow) bool {
-		return r.numbered && slices.ContainsFunc(all, func(s stock) bool {
-			return s.key == amount.Key(r.name) && s.kind == KindCount && amount.Comparable(r.quantity, s.quantity())
-		})
-	}
-	shown := func(r *shopRow) string {
-		if r.numbered {
-			return r.quantity.String()
+	// By name, the first need that no item is counted in the unit of.
+	others := map[string]*shopRow{}
+	for _, key := range slices.Sorted(maps.Keys(all.rows)) {
+		r := all.rows[key]
+		_, counted := held[key]
+		if len(r.needs) > 0 && !counted && others[amount.Key(r.name)] == nil {
+			others[amount.Key(r.name)] = r
 		}
-		return strings.Join(r.texts, ", ")
 	}
 
 	items := []KitchenItem{}
-	for _, s := range all {
-		var mine, other *shopRow
-		var total int64
-		for _, key := range keys {
-			r := rows[key]
-			if amount.Key(r.name) != s.key {
-				continue
-			}
-			if s.kind == KindCount && r.numbered && amount.Comparable(r.quantity, s.quantity()) {
-				mine = r
-			} else if other == nil && !compares(r) {
-				other = r
-			}
-		}
-		if mine != nil {
-			for _, o := range all {
-				if o.key == s.key && o.kind == KindCount && amount.Comparable(mine.quantity, o.quantity()) {
-					total += o.milli
-				}
-			}
-		}
-
+	for _, s := range all.kitchen {
 		item := KitchenItem{ID: s.id, Name: s.name, Place: s.place, UseSoon: s.useSoon, Kind: s.kind, Unit: s.unit,
 			Standing: StandingNotInPlan}
-		need := ""
-		switch {
-		case s.kind == KindLevel:
-			level := s.level
+		if s.kind == KindLevel {
+			level := s.shownLevel()
 			item.Level = &level
-			if mine != nil || other != nil {
+		}
+		r, own := all.rows[s.row], true
+		if r == nil || len(r.needs) == 0 {
+			r, own = others[s.key], false
+		}
+		if r != nil {
+			need := strings.Join(r.texts, ", ")
+			if r.numbered {
+				need = r.quantity.String()
+			}
+			item.Standing = standing(all.short(r) == 0, own && something(held[s.row]))
+			if s.kind == KindLevel {
 				need = LevelSome
-				gap := slices.Index(levels, LevelSome) - slices.Index(levels, s.level)
+				gap := slices.Index(levels, LevelSome) - slices.Index(levels, *item.Level)
 				item.Standing = standing(gap <= 0, gap == 1)
 			}
-		case mine != nil:
-			need = shown(mine)
-			_, covered := lacking(all, mine.name, mine.quantity, true)
-			item.Standing = standing(covered, atHome(total))
-		case other != nil:
-			need = shown(other)
-			_, covered := lacking(all, other.name, other.quantity, other.numbered)
-			item.Standing = standing(covered, false)
+			item.Need = &need
 		}
 		if s.kind == KindCount {
 			per, _ := perUnit(s.unit)
-			held := float64(s.milli) / float64(per)
-			item.Amount = &held
-		}
-		if item.Standing != StandingNotInPlan {
-			item.Need = &need
+			holds := float64(s.milli) / float64(per)
+			item.Amount = &holds
 		}
 		items = append(items, item)
 	}
@@ -198,7 +168,7 @@ func (a itemArgs) apply(s *stock) error {
 		s.useSoon = *a.UseSoon
 	}
 	if a.Kind != nil && *a.Kind != s.kind {
-		s.kind, s.level, s.unit, s.milli = *a.Kind, "", "", 0
+		s.kind, s.level, s.ticked, s.unit, s.milli, s.bought = *a.Kind, "", "", "", 0, 0
 		if s.kind == KindLevel {
 			s.level = LevelSome
 		}
@@ -213,7 +183,7 @@ func (a itemArgs) apply(s *stock) error {
 	switch s.kind {
 	case KindLevel:
 		if a.Level != nil {
-			s.level = *a.Level
+			s.level, s.ticked = *a.Level, ""
 		}
 		if !slices.Contains(levels, s.level) {
 			return refuse(Invalid)
@@ -226,9 +196,9 @@ func (a itemArgs) apply(s *stock) error {
 				return refuse(Invalid)
 			}
 			// Another kind of unit keeps the number; the same kind keeps the quantity.
-			if !amount.Comparable(s.quantity(), (stock{unit: unit}).quantity()) {
+			if !amount.Comparable(inUnit(0, s.unit), inUnit(0, unit)) {
 				was, _ := perUnit(s.unit)
-				s.milli = min(s.milli*per/was, mostHeld)
+				s.milli, s.bought = min(s.milli*per/was, mostHeld), 0
 			}
 			s.unit = unit
 		}
@@ -237,7 +207,7 @@ func (a itemArgs) apply(s *stock) error {
 			if err != nil {
 				return err
 			}
-			s.milli = milli
+			s.milli, s.bought = milli, 0
 		}
 	default:
 		return refuse(Invalid)
@@ -271,26 +241,27 @@ func kitchenCreate(ctx context.Context, t *transaction, args json.RawMessage) (c
 	if taken {
 		return change{}, refuse(Exists)
 	}
-	return kitchenChange(ctx, t, s.id, func() (bool, error) { return true, insertStock(ctx, t, s) })
+	return kitchenChange(ctx, t, s.id, func() (bool, error) { return true, saveStock(ctx, t, s) })
 }
 
 // findStock gives an item that has not been removed.
 func findStock(ctx context.Context, t *transaction, id string) (stock, error) {
-	all, err := readStock(ctx, t)
+	found, err := readStock(ctx, t, "id = ? AND "+inKitchen, id)
+	if err == nil && len(found) == 0 {
+		err = refuse(NotFound)
+	}
 	if err != nil {
 		return stock{}, err
 	}
-	i := slices.IndexFunc(all, func(s stock) bool { return s.id == id })
-	if i < 0 {
-		return stock{}, refuse(NotFound)
-	}
-	return all[i], nil
+	return found[0], nil
 }
 
 func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
 		itemArgs
-		Was *json.Number `json:"was"` // the amount a typed one replaces
+		// What a typed amount replaces, as it was shown.
+		Was     *json.Number `json:"was"`
+		WasUnit *string      `json:"wasUnit"`
 	}](args)
 	if err != nil {
 		return change{}, err
@@ -299,41 +270,41 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 	if err != nil {
 		return change{}, err
 	}
-	// A typed amount would undo what somebody else did meanwhile.
-	if a.Was != nil && a.Amount != nil {
-		held, err := thousandthsOf(*a.Was, was.unit)
-		if err != nil {
+	if a.Amount != nil {
+		if err := replaces(was, a.Was, a.WasUnit, a.Kind != nil); err != nil {
 			return change{}, err
-		}
-		if was.kind != KindCount || held != was.milli {
-			return change{}, refuse(Changed)
 		}
 	}
 	now := was
 	if err := a.apply(&now); err != nil {
 		return change{}, err
 	}
-	return kitchenChange(ctx, t, a.ID, func() (bool, error) {
-		if now == was {
-			return false, nil
-		}
-		// The ticks' records are amounts of the old kind of unit, so they no longer touch the item.
-		if now.kind != was.kind || now.kind == KindCount && !amount.Comparable(was.quantity(), now.quantity()) {
-			if _, err := t.ExecContext(ctx, `UPDATE purchase SET kitchen_id = NULL, kitchen_added = NULL,
-				level_before = NULL, unit_before = NULL, created_item = 0 WHERE kitchen_id = ?`, a.ID); err != nil {
-				return false, err
-			}
-		}
-		var counted, level any
-		if now.kind == KindCount {
-			counted = now.milli
-		} else {
-			level = now.level
-		}
-		_, err := t.ExecContext(ctx, `UPDATE kitchen SET name = ?, place = ?, use_soon = ?, kind = ?, amount = ?,
-			unit = ?, level = ? WHERE id = ?`, now.name, now.place, now.useSoon, now.kind, counted, now.unit, level, a.ID)
-		return true, err
-	})
+	now.byTick = false
+	return kitchenChange(ctx, t, a.ID, func() (bool, error) { return now != was, saveStock(ctx, t, now) })
+}
+
+// replaces refuses a typed amount that would undo what somebody else did meanwhile. A new kind
+// starts the item afresh, so that amount replaces none.
+func replaces(s stock, was *json.Number, unit *string, newKind bool) error {
+	switch {
+	case s.kind == KindLevel && was == nil && unit == nil:
+		return nil
+	case s.kind == KindLevel:
+		return refuse(Changed)
+	case unit == nil && newKind:
+		return refuse(Changed)
+	case unit == nil:
+		return refuse(Invalid)
+	case *unit != s.unit:
+		return refuse(Changed)
+	case was == nil:
+		return nil
+	}
+	held, err := thousandthsOf(*was, s.unit)
+	if err == nil && held != s.milli {
+		err = refuse(Changed)
+	}
+	return err
 }
 
 func kitchenStep(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
@@ -361,10 +332,9 @@ func kitchenStep(ctx context.Context, t *transaction, args json.RawMessage) (cha
 		return change{}, err
 	}
 	next := min(max(s.milli+now-was, 0), mostHeld)
-	return kitchenChange(ctx, t, a.ID, func() (bool, error) {
-		_, err := t.ExecContext(ctx, "UPDATE kitchen SET amount = ? WHERE id = ?", next, a.ID)
-		return next != s.milli, err
-	})
+	changed := next != s.milli
+	s.milli, s.bought, s.byTick = next, min(s.bought, next), false
+	return kitchenChange(ctx, t, a.ID, func() (bool, error) { return changed, saveStock(ctx, t, s) })
 }
 
 func kitchenRemove(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {

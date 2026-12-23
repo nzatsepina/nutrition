@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -44,27 +45,26 @@ type shopRow struct {
 	open      []purchase // oldest first
 }
 
-// addition is what a person put on the list. Its amount includes what has been bought of it and
-// can still be unticked.
+// addition is what a person put on the list.
 type addition struct {
-	name, amount, unit string
+	name  string
+	unit  sql.NullString // null without a number
+	words string         // the amount without a number
+	toBuy int64          // thousandths; without a number, 1 while wanted
 }
 
-// purchase is one tick that can still be undone.
+// purchase is one tick, as it was made.
 type purchase struct {
-	id                            int64
-	row, name, amount, unit, list string
-	kitchenID, levelBefore        sql.NullString
-	unitBefore                    sql.NullString
-	kitchenAdded                  sql.NullInt64
-	createdItem                   bool
-}
-
-func (p purchase) quantity() (amount.Quantity, bool) { return joined(p.amount, p.unit) }
-
-// joined reads an amount kept as its number and unit.
-func joined(number, unit string) (amount.Quantity, bool) {
-	return amount.Read(number + " " + unit)
+	id           int64
+	row, name    string
+	amount       int64          // thousandths, 0 without a number
+	unit         sql.NullString // null without a number
+	words, list  string
+	toAdded      int64 // what of it was for the addition, counted as its toBuy
+	item         string
+	kitchenAdded sql.NullInt64 // null for an item kept by level
+	tickedRow    bool          // whether it put its row among the item's ticked ones
+	madeItem     bool
 }
 
 // from is the first day whose needs are still to be bought.
@@ -87,24 +87,27 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 		return nil, err
 	}
 	all := map[string]*shopRow{}
-	row := func(key, name string, numbered bool) *shopRow {
+	row := func(key, name string, unit sql.NullString) *shopRow {
 		r, ok := all[key]
 		if !ok {
-			r = &shopRow{key: key, name: name, numbered: numbered}
+			r = &shopRow{key: key, name: name, numbered: unit.Valid}
+			if r.numbered {
+				r.quantity = inUnit(0, unit.String)
+			}
 			all[key] = r
 		}
 		return r
 	}
 	sums := map[*shopRow]*big.Rat{}
 	for _, n := range needs {
-		r := row(rowKey(n.name, n.q, n.numbered), n.name, n.numbered)
+		r := row(rowKey(n.name, n.q, n.numbered), n.name, sql.NullString{String: n.q.Unit, Valid: n.numbered})
 		switch {
 		case !n.numbered:
 			if n.text != "" && !slices.Contains(r.texts, n.text) {
 				r.texts = append(r.texts, n.text)
 			}
 		case sums[r] == nil:
-			r.quantity, sums[r] = n.q, new(big.Rat).Set(n.share)
+			sums[r] = new(big.Rat).Set(n.share)
 		default:
 			sums[r].Add(sums[r], n.share)
 		}
@@ -118,7 +121,7 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 		r.quantity.Milli = toHundredths(sum)
 	}
 
-	added, err := t.QueryContext(ctx, "SELECT row_key, name, amount, unit FROM added_item")
+	added, err := t.QueryContext(ctx, "SELECT row_key, name, unit, words, to_buy FROM added_item")
 	if err != nil {
 		return nil, err
 	}
@@ -126,45 +129,32 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 	for added.Next() {
 		var key string
 		var a addition
-		if err := added.Scan(&key, &a.name, &a.amount, &a.unit); err != nil {
+		if err := added.Scan(&key, &a.name, &a.unit, &a.words, &a.toBuy); err != nil {
 			return nil, err
 		}
-		_, numbered := joined(a.amount, a.unit)
-		row(key, a.name, numbered).added = &a
+		row(key, a.name, a.unit).added = &a
 	}
 	if err := added.Err(); err != nil {
 		return nil, err
 	}
 
-	open, err := purchases(ctx, t, "last_needed > (SELECT settled_through FROM household)")
+	open, err := t.QueryContext(ctx, `SELECT id, row_key, name, amount, unit, words, list, to_added, kitchen_id,
+		kitchen_added, ticked_row, made_item FROM purchase
+		WHERE last_needed > (SELECT settled_through FROM household) ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range open {
-		_, numbered := p.quantity()
-		r := row(p.row, p.name, numbered)
-		r.open = append(r.open, p)
-	}
-	return all, nil
-}
-
-func purchases(ctx context.Context, t *transaction, where string, args ...any) ([]purchase, error) {
-	rows, err := t.QueryContext(ctx, `SELECT id, row_key, name, amount, unit, list, kitchen_id, kitchen_added,
-		level_before, unit_before, created_item FROM purchase WHERE `+where+" ORDER BY id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var all []purchase
-	for rows.Next() {
+	defer func() { _ = open.Close() }()
+	for open.Next() {
 		var p purchase
-		if err := rows.Scan(&p.id, &p.row, &p.name, &p.amount, &p.unit, &p.list, &p.kitchenID, &p.kitchenAdded,
-			&p.levelBefore, &p.unitBefore, &p.createdItem); err != nil {
+		if err := open.Scan(&p.id, &p.row, &p.name, &p.amount, &p.unit, &p.words, &p.list, &p.toAdded, &p.item,
+			&p.kitchenAdded, &p.tickedRow, &p.madeItem); err != nil {
 			return nil, err
 		}
-		all = append(all, p)
+		r := row(p.row, p.name, p.unit)
+		r.open = append(r.open, p)
 	}
-	return all, rows.Err()
+	return all, open.Err()
 }
 
 // toHundredths rounds to the nearest hundredth of the base unit, keeping something of what is
@@ -176,71 +166,45 @@ func toHundredths(milli *big.Rat) int64 {
 	return max(nearest(milli, 10), 10)
 }
 
-// bought sums what the open purchases of a numbered row took.
-func (r *shopRow) bought() (sum amount.Quantity) {
-	for i, p := range r.open {
-		if q, ok := p.quantity(); ok && i == 0 {
-			sum = q
-		} else if ok {
-			sum, _ = amount.Add(sum, q)
-		}
+// asks is what is still to be bought of a row: what the kitchen lacks of the need, and what is
+// left of the addition.
+func (s shopping) asks(r *shopRow) (short, left int64) {
+	if r.added != nil {
+		left = r.added.toBuy
 	}
-	return sum
-}
-
-// outstanding is what is still to be bought: the larger of what the needs and the addition lack.
-// A row without numbers is wanted or not, and has no quantity.
-func (r *shopRow) outstanding(kitchen []stock) (q amount.Quantity, forNeeds, wanted bool) {
-	q = r.quantity
-	q.Milli = 0
-	if len(r.needs) > 0 {
-		short, covered := lacking(kitchen, r.name, r.quantity, r.numbered)
-		forNeeds = !covered
-		q, wanted = short, forNeeds
-	}
-	if r.added == nil {
-		return q, forNeeds, wanted
-	}
-	if !r.numbered {
-		return q, forNeeds, wanted || len(r.open) == 0
-	}
-	rest, _ := joined(r.added.amount, r.added.unit)
-	rest, _ = amount.Sub(rest, r.bought())
-	if len(r.needs) == 0 || rest.Milli > q.Milli {
-		q = rest
-	}
-	return q, forNeeds, q.Milli > 0
+	return s.short(r), left
 }
 
 // listed gives the row as the screens show it, and false when it is not on the list.
-func (r *shopRow) listed(kitchen []stock, choices map[string]string) (ShopRow, bool) {
-	q, _, wanted := r.outstanding(kitchen)
-	if !wanted && len(r.open) == 0 {
+func (s shopping) listed(r *shopRow) (ShopRow, bool) {
+	short, left := s.asks(r)
+	total := short + left
+	row := ShopRow{
+		Row: r.key, Name: r.name, List: r.list(s.kitchen, s.choices),
+		Ticked: total == 0, Added: r.added != nil, Needs: append([]Need{}, r.needs...),
+	}
+	if row.Ticked && len(r.open) == 0 {
 		return ShopRow{}, false
 	}
-	row := ShopRow{
-		Row: r.key, Name: r.name, List: r.list(kitchen, choices),
-		Ticked: !wanted, Added: r.added != nil, Needs: append([]Need{}, r.needs...),
-	}
-	switch {
-	case r.numbered:
-		if !wanted {
-			// Purchases that stand for nothing any more make no row of their own.
-			if q = r.bought(); q.Milli == 0 {
-				return ShopRow{}, false
+	if r.numbered {
+		if row.Ticked {
+			for _, p := range r.open {
+				total += p.amount
 			}
 		}
+		q := r.quantity
+		q.Milli = min(total, mostHeld)
 		row.Amount, row.Unit, _ = strings.Cut(q.String(), " ")
-	default:
-		texts := slices.Clone(r.texts)
-		if r.added != nil && r.added.amount != "" && !slices.Contains(texts, r.added.amount) {
-			texts = append(texts, r.added.amount)
-		}
-		if len(texts) == 0 && len(r.open) > 0 {
-			texts = []string{r.open[0].amount}
-		}
-		row.Amount = strings.Join(texts, ", ")
+		return row, true
 	}
+	texts := slices.Clone(r.texts)
+	if r.added != nil && r.added.words != "" && !slices.Contains(texts, r.added.words) {
+		texts = append(texts, r.added.words)
+	}
+	if len(texts) == 0 && row.Ticked {
+		texts = []string{r.open[0].words}
+	}
+	row.Amount = strings.Join(texts, ", ")
 	return row, true
 }
 
@@ -291,6 +255,8 @@ func listChoices(ctx context.Context, t *transaction) (map[string]string, error)
 type shopping struct {
 	rows    map[string]*shopRow
 	kitchen []stock
+	// spare is, by row key, what people counted in that unit beyond the needs in it.
+	spare   map[string]int64
 	choices map[string]string
 }
 
@@ -300,10 +266,16 @@ func readShopping(ctx context.Context, t *transaction) (shopping, error) {
 	if s.rows, err = shopRows(ctx, t); err != nil {
 		return s, err
 	}
-	if s.kitchen, err = readStock(ctx, t); err != nil {
+	if s.kitchen, err = readStock(ctx, t, inKitchen); err != nil {
 		return s, err
 	}
-	reserve(s.kitchen, s.rows)
+	s.spare = map[string]int64{}
+	for _, k := range s.kitchen {
+		s.spare[k.row] += k.milli - k.bought
+	}
+	for key, r := range s.rows {
+		s.spare[key] -= r.quantity.Milli
+	}
 	s.choices, err = listChoices(ctx, t)
 	return s, err
 }
@@ -311,7 +283,7 @@ func readShopping(ctx context.Context, t *transaction) (shopping, error) {
 // show is a row as a command's result tells it: nil when it is not on the list.
 func (s shopping) show(key string) any {
 	if r, ok := s.rows[key]; ok {
-		if row, listed := r.listed(s.kitchen, s.choices); listed {
+		if row, listed := s.listed(r); listed {
 			return row
 		}
 	}
@@ -326,7 +298,7 @@ func shoppingSnapshot(ctx context.Context, t *transaction, s *Snapshot) error {
 	s.Lists = slices.Clone(shoppingLists)
 	s.Shop = []ShopRow{}
 	for _, r := range all.rows {
-		if row, listed := r.listed(all.kitchen, all.choices); listed {
+		if row, listed := all.listed(r); listed {
 			s.Shop = append(s.Shop, row)
 		}
 	}
@@ -366,24 +338,31 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 		if !ok {
 			return false, nil
 		}
-		q, forNeeds, wanted := r.outstanding(s.kitchen)
-		if !wanted {
+		short, left := s.asks(r)
+		if short+left == 0 {
 			return false, nil
 		}
+		buys := short + left
 		p := purchase{row: r.key, name: r.name, list: r.list(s.kitchen, s.choices)}
 		if r.numbered {
 			seen, ok := amount.Read(a.Amount)
-			if !ok || !amount.Comparable(q, seen) {
+			if !ok || !amount.Comparable(r.quantity, seen) {
 				return false, refuse(Invalid)
 			}
-			if q.Milli = min(q.Milli, seen.Milli); q.Milli == 0 {
+			if buys = min(buys, seen.Milli); buys == 0 {
 				return false, nil
 			}
-			p.amount, p.unit = exact(q)
-		} else if listed, _ := r.listed(s.kitchen, s.choices); listed.Amount != "" {
-			p.amount = listed.Amount
+			p.amount, p.unit = buys, sql.NullString{String: r.quantity.Unit, Valid: true}
+		} else {
+			listed, _ := s.listed(r)
+			p.words = listed.Amount
 		}
-		if err := stockUp(ctx, t, s.kitchen, &p, q, r.numbered, forNeeds); err != nil {
+		p.toAdded = max(buys-short, 0)
+		if err := stockUp(ctx, t, s.kitchen, r, &p); err != nil {
+			return false, err
+		}
+		if _, err := t.ExecContext(ctx, "UPDATE added_item SET to_buy = to_buy - ? WHERE row_key = ?",
+			p.toAdded, p.row); err != nil {
 			return false, err
 		}
 		day, err := from(ctx, t)
@@ -391,13 +370,13 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 			return false, err
 		}
 		last := day
-		if forNeeds {
+		if short > 0 {
 			last = r.needs[len(r.needs)-1].Date
 		}
-		_, err = t.ExecContext(ctx, `INSERT INTO purchase (row_key, name, amount, unit, list, last_needed, ticked_on,
-			kitchen_id, kitchen_added, level_before, unit_before, created_item)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.row, p.name, p.amount, p.unit, p.list, last, day,
-			p.kitchenID, p.kitchenAdded, p.levelBefore, p.unitBefore, p.createdItem)
+		_, err = t.ExecContext(ctx, `INSERT INTO purchase (row_key, name, amount, unit, words, list, last_needed,
+			ticked_on, to_added, kitchen_id, kitchen_added, ticked_row, made_item)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.row, p.name, p.amount, p.unit, p.words, p.list, last,
+			day, p.toAdded, p.item, p.kitchenAdded, p.tickedRow, p.madeItem)
 		return true, err
 	})
 }
@@ -419,9 +398,9 @@ func shopUntick(ctx context.Context, t *transaction, args json.RawMessage) (chan
 			}
 			return false, err
 		}
-		// Newest first, so each finds the kitchen as its own tick left it.
+		// Newest first, so that the one that made an item finds it empty.
 		for _, p := range slices.Backward(r.open) {
-			if err := putBack(ctx, t, p.id); err != nil {
+			if err := putBack(ctx, t, p); err != nil {
 				return false, err
 			}
 		}
@@ -445,33 +424,31 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 		return change{}, refuse(Invalid)
 	}
 	key := rowKey(name, q, numbered)
-	return shopChange(ctx, t, key, func(s shopping) (bool, error) {
-		r, known := s.rows[key]
-		next := addition{name: name, amount: text}
-		if numbered {
-			total := q
-			// What was just typed is what is left to buy, on top of what is bought already.
-			if known {
-				if err := unclaim(ctx, t, r); err != nil {
-					return false, err
-				}
-				total, _ = amount.Add(q, r.bought())
-			}
-			next.amount, next.unit = exact(total)
-		} else if known {
-			if _, _, wanted := r.outstanding(s.kitchen); !wanted {
-				// Without numbers, only closing the purchases asks for the thing again.
-				if _, err := t.ExecContext(ctx, `UPDATE purchase SET last_needed =
-					(SELECT settled_through FROM household) WHERE row_key = ?
-					AND last_needed > (SELECT settled_through FROM household)`, key); err != nil {
-					return false, err
+	next := addition{name: name, words: text, toBuy: 1}
+	if numbered {
+		next = addition{name: name, unit: sql.NullString{String: q.Unit, Valid: true}, toBuy: q.Milli}
+	} else {
+		// Something asked for in another unit is on the list already.
+		s, err := readShopping(ctx, t)
+		if err != nil {
+			return change{}, err
+		}
+		if own, _ := s.show(key).(ShopRow); own.Row == "" || own.Ticked {
+			for _, other := range slices.Sorted(maps.Keys(s.rows)) {
+				row, listed := s.show(other).(ShopRow)
+				if listed && !row.Ticked && amount.Key(row.Name) == amount.Key(name) {
+					return change{before: row, after: row}, nil
 				}
 			}
 		}
-		changed := !known || r.added == nil || *r.added != next || (!numbered && len(r.open) > 0)
-		if _, err := t.ExecContext(ctx, `INSERT INTO added_item (row_key, name, amount, unit) VALUES (?, ?, ?, ?)
-			ON CONFLICT (row_key) DO UPDATE SET name = excluded.name, amount = excluded.amount, unit = excluded.unit`,
-			key, next.name, next.amount, next.unit); err != nil {
+	}
+	return shopChange(ctx, t, key, func(s shopping) (bool, error) {
+		r, known := s.rows[key]
+		changed := !known || r.added == nil || *r.added != next
+		if _, err := t.ExecContext(ctx, `INSERT INTO added_item (row_key, name, unit, words, to_buy)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (row_key) DO UPDATE SET name = excluded.name, unit = excluded.unit,
+			words = excluded.words, to_buy = excluded.to_buy`,
+			key, next.name, next.unit, next.words, next.toBuy); err != nil {
 			return false, err
 		}
 		if a.List == "" {
@@ -480,33 +457,6 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 		moved, err := chooseList(ctx, t, name, key, a.List, s.choices)
 		return changed || moved, err
 	})
-}
-
-// unclaim cuts what a row's purchases count as bought down to the larger of what is needed and what
-// was added. The rest was bought for meals that are gone, and would be asked for again on untick.
-func unclaim(ctx context.Context, t *transaction, r *shopRow) error {
-	var asked amount.Quantity
-	if r.added != nil {
-		asked, _ = joined(r.added.amount, r.added.unit)
-	}
-	excess := r.bought()
-	excess.Milli -= max(asked.Milli, r.quantity.Milli)
-	for i := len(r.open) - 1; i >= 0 && excess.Milli > 0; i-- {
-		p := &r.open[i]
-		q, ok := p.quantity()
-		if !ok {
-			continue
-		}
-		cut := min(q.Milli, excess.Milli)
-		q.Milli -= cut
-		excess.Milli -= cut
-		p.amount, p.unit = exact(q)
-		if _, err := t.ExecContext(ctx, "UPDATE purchase SET amount = ?, unit = ? WHERE id = ?",
-			p.amount, p.unit, p.id); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func shopRemove(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {

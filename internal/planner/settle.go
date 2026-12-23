@@ -2,11 +2,7 @@ package planner
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"math/big"
-
-	"github.com/nzatsepina/nutrition/internal/amount"
 )
 
 // closedKeptDays is how long a closed purchase is remembered, so that unticking it can be told
@@ -36,7 +32,9 @@ func settle(ctx context.Context, t *transaction) (bool, error) {
 	if err := eat(ctx, t, addDays(settled, 1), yesterday); err != nil {
 		return false, err
 	}
-	if err := closeAdditions(ctx, t, settled, yesterday); err != nil {
+	// An added item goes with the last of what was bought for it.
+	if _, err := t.ExecContext(ctx, `DELETE FROM added_item WHERE to_buy = 0 AND NOT EXISTS (SELECT 1 FROM purchase
+		WHERE purchase.row_key = added_item.row_key AND to_added > 0 AND last_needed > ?)`, yesterday); err != nil {
 		return false, err
 	}
 	if _, err := t.ExecContext(ctx, "DELETE FROM purchase WHERE last_needed <= ?",
@@ -53,16 +51,13 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 	if err != nil {
 		return err
 	}
-	kitchen, err := readStock(ctx, t)
+	kitchen, err := readStock(ctx, t, inKitchen)
 	if err != nil {
 		return err
 	}
 	// What is eaten of a row is what the list asked for it before less what it asks after, so
 	// that what was bought for it lasts exactly as long, however many days are settled at once.
-	type row struct {
-		need       ingredientNeed
-		all, later big.Rat
-	}
+	type row struct{ all, later big.Rat }
 	rows := map[string]*row{}
 	for _, n := range needs {
 		if !n.numbered {
@@ -71,7 +66,7 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 		key := rowKey(n.name, n.q, true)
 		r := rows[key]
 		if r == nil {
-			r = &row{need: n}
+			r = &row{}
 			rows[key] = r
 		}
 		r.all.Add(&r.all, n.share)
@@ -79,24 +74,24 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 			r.later.Add(&r.later, n.share)
 		}
 	}
-	for _, r := range rows {
-		left := r.need.q
-		left.Milli = whole(&r.all) - whole(&r.later)
+	for key, r := range rows {
+		left := whole(&r.all) - whole(&r.later)
 		for i := range kitchen {
 			s := &kitchen[i]
-			if s.key != amount.Key(r.need.name) || s.kind != KindCount || !amount.Comparable(left, s.quantity()) {
+			if s.row != key {
 				continue
 			}
-			taken := min(left.Milli, s.milli)
+			taken := min(left, s.milli)
 			if taken == 0 {
 				continue
 			}
 			s.milli -= taken
-			left.Milli -= taken
-			if !atHome(s.milli) {
+			left -= taken
+			if !something(s.milli) {
 				s.milli = 0
 			}
-			if _, err := t.ExecContext(ctx, "UPDATE kitchen SET amount = ? WHERE id = ?", s.milli, s.id); err != nil {
+			s.bought = min(s.bought, s.milli)
+			if err := saveStock(ctx, t, *s); err != nil {
 				return err
 			}
 		}
@@ -111,40 +106,4 @@ func whole(milli *big.Rat) int64 {
 		return mostHeld
 	}
 	return n.Int64()
-}
-
-// closeAdditions takes off the added items what was bought by the purchases that close now.
-func closeAdditions(ctx context.Context, t *transaction, settled, through string) error {
-	closing, err := purchases(ctx, t, "last_needed > ? AND last_needed <= ?", settled, through)
-	if err != nil {
-		return err
-	}
-	for _, p := range closing {
-		var a addition
-		err := t.QueryRowContext(ctx, "SELECT name, amount, unit FROM added_item WHERE row_key = ?", p.row).
-			Scan(&a.name, &a.amount, &a.unit)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		left, numbered := joined(a.amount, a.unit)
-		if bought, ok := p.quantity(); ok && numbered {
-			left, _ = amount.Sub(left, bought)
-		} else {
-			left.Milli = 0
-		}
-		if left.Milli == 0 {
-			_, err = t.ExecContext(ctx, "DELETE FROM added_item WHERE row_key = ?", p.row)
-		} else {
-			number, unit := exact(left)
-			_, err = t.ExecContext(ctx, "UPDATE added_item SET amount = ?, unit = ? WHERE row_key = ?",
-				number, unit, p.row)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }

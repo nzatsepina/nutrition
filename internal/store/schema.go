@@ -103,24 +103,29 @@ CREATE TABLE supplement (
 );
 
 CREATE TABLE kitchen (
-	id         TEXT PRIMARY KEY,
-	name       TEXT NOT NULL,
-	place      TEXT NOT NULL CHECK (place IN ('fridge', 'freezer', 'pantry')),
-	use_soon   INTEGER NOT NULL DEFAULT 0 CHECK (use_soon IN (0, 1)),
-	kind       TEXT NOT NULL CHECK (kind IN ('count', 'level')),
-	amount     INTEGER CHECK (amount >= 0), -- thousandths of g, ml, a piece or the unit
-	unit       TEXT NOT NULL DEFAULT '',    -- as typed
-	level      TEXT CHECK (level IN ('none', 'almost-none', 'little', 'some', 'plenty')),
-	removed_at TEXT,
-	CHECK ((kind = 'count' AND amount IS NOT NULL AND level IS NULL)
-		OR (kind = 'level' AND level IS NOT NULL AND amount IS NULL))
+	id          TEXT PRIMARY KEY,
+	name        TEXT NOT NULL,
+	place       TEXT NOT NULL CHECK (place IN ('fridge', 'freezer', 'pantry')),
+	use_soon    INTEGER NOT NULL DEFAULT 0 CHECK (use_soon IN (0, 1)),
+	kind        TEXT NOT NULL CHECK (kind IN ('count', 'level')),
+	amount      INTEGER CHECK (amount >= 0), -- thousandths of g, ml, a piece or the unit
+	unit        TEXT NOT NULL DEFAULT '',    -- as typed
+	level       TEXT CHECK (level IN ('none', 'almost-none', 'little', 'some', 'plenty')), -- as a person set it
+	bought      INTEGER NOT NULL DEFAULT 0,  -- of the amount, what ticks put there since a person last typed it
+	ticked_rows TEXT NOT NULL DEFAULT '',    -- the row keys whose ticks make it plenty, one on each line
+	by_tick     INTEGER NOT NULL DEFAULT 0 CHECK (by_tick IN (0, 1)), -- made by a tick and not edited since
+	removed_at  TEXT,
+	CHECK ((kind = 'count' AND amount IS NOT NULL AND level IS NULL AND ticked_rows = '' AND bought BETWEEN 0 AND amount)
+		OR (kind = 'level' AND level IS NOT NULL AND amount IS NULL AND bought = 0))
 );
 
+-- What a person put on the list. What was bought of it is no longer in it.
 CREATE TABLE added_item (
 	row_key TEXT PRIMARY KEY,
 	name    TEXT NOT NULL,
-	amount  TEXT NOT NULL DEFAULT '',
-	unit    TEXT NOT NULL DEFAULT ''
+	unit    TEXT, -- as typed; null for an amount without a number
+	words   TEXT NOT NULL DEFAULT '', -- the amount, when it has no number
+	to_buy  INTEGER NOT NULL CHECK (to_buy >= 0) -- thousandths; without a number, 1 while wanted
 );
 
 CREATE TABLE list_choice (
@@ -128,21 +133,22 @@ CREATE TABLE list_choice (
 	list     TEXT NOT NULL CHECK (list IN ('market', 'delivery', 'topup'))
 );
 
--- One tick. A row may have several open at once.
+-- One tick. A row may have several open at once. Only the list is ever changed afterwards.
 CREATE TABLE purchase (
 	id            INTEGER PRIMARY KEY AUTOINCREMENT,
 	row_key       TEXT NOT NULL,
 	name          TEXT NOT NULL, -- the row is still shown when nothing needs it any more
-	amount        TEXT NOT NULL DEFAULT '',
-	unit          TEXT NOT NULL DEFAULT '',
+	amount        INTEGER, -- thousandths; null without a number, as is the unit
+	unit          TEXT,
+	words         TEXT NOT NULL DEFAULT '', -- the amount, when it has no number
 	list          TEXT NOT NULL CHECK (list IN ('market', 'delivery', 'topup')),
 	last_needed   TEXT NOT NULL,
 	ticked_on     TEXT NOT NULL,
-	kitchen_id    TEXT REFERENCES kitchen (id) ON DELETE SET NULL,
-	kitchen_added INTEGER, -- thousandths added to a counted item
-	unit_before   TEXT, -- of an empty counted item the tick gave another unit, or made by level
-	level_before  TEXT CHECK (level_before IN ('none', 'almost-none', 'little', 'some', 'plenty')),
-	created_item  INTEGER NOT NULL DEFAULT 0 CHECK (created_item IN (0, 1))
+	to_added      INTEGER NOT NULL, -- what of it was bought for the added item, counted as its to_buy
+	kitchen_id    TEXT NOT NULL, -- the item may be gone
+	kitchen_added INTEGER, -- thousandths added to a counted item; null for one kept by level
+	ticked_row    INTEGER NOT NULL CHECK (ticked_row IN (0, 1)), -- put its row among the item's ticked_rows
+	made_item     INTEGER NOT NULL CHECK (made_item IN (0, 1))
 );
 
 CREATE TABLE command (

@@ -112,6 +112,23 @@ func TestJoinMakesTheFirstPersonAdminAndTheRestMembers(t *testing.T) {
 	}
 }
 
+func TestJoinNamesAPersonByTheStartOfTheirAddressUntilTheySay(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for email, want := range map[string]string{
+		"robin.example@example.com": "Robin",
+		"kim92@example.com":         "Kim",
+		"jo+food@example.com":       "Jo",
+		"élodie@example.com":        "Élodie",
+		"1984@example.com":          "Member",
+		".sam@example.com":          "Member",
+	} {
+		if got := f.see(t, context.Background(), email).Me.Name; got != want {
+			t.Errorf("%s: %q, want %q", email, got, want)
+		}
+	}
+}
+
 func TestJoinOfManyAtOnceMakesOneAdmin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

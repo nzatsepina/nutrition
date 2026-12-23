@@ -80,9 +80,18 @@ func addPerson(ctx context.Context, t *transaction, email string) error {
 	return err
 }
 
-// firstName is what a person is called until they say: the start of their address.
+// firstName is what a person is called until they say. Others see it, so it takes no more of
+// their address than a first name is likely to be.
 func firstName(email string) string {
-	name, _, _ := strings.Cut(email, "@")
+	name := email
+	if end := strings.IndexFunc(email, func(r rune) bool {
+		return r == '.' || r == '+' || r == '@' || unicode.IsDigit(r)
+	}); end >= 0 {
+		name = email[:end]
+	}
+	if name == "" {
+		return "Member"
+	}
 	first, size := utf8.DecodeRuneInString(name)
 	return string(unicode.ToUpper(first)) + name[size:]
 }

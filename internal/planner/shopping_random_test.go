@@ -522,11 +522,40 @@ func (h *randomHome) pass(days int) {
 	h.t.Helper()
 	h.trail = append(h.trail, fmt.Sprintf("%d days pass", days))
 	h.clock = h.clock.AddDate(0, 0, days)
+	was, before := h.now, h.today
 	h.today += days
-	was := h.now.items
 	h.check("wait", "")
-	if fmt.Sprint(h.now.items) != fmt.Sprint(was) {
-		h.fail("the kitchen changed from %v to %v", was, h.now.items)
+	h.checkEaten(before, was)
+}
+
+// checkEaten sees that days passing took what their meals needed from what is counted, as far as
+// there was any, and nothing else from the kitchen.
+func (h *randomHome) checkEaten(before int, was scene) {
+	h.t.Helper()
+	type held struct{ was, now int64 }
+	sums := map[string]held{}
+	for id, i := range was.items {
+		n := h.now.items[id]
+		if i.kind == KindLevel || i.removed {
+			if fmt.Sprint(n) != fmt.Sprint(i) {
+				h.fail("a passed day changed %v to %v", i, n)
+			}
+			continue
+		}
+		row := kindOfUnit[i.unit] + ":" + amount.Key(i.name)
+		sums[row] = held{sums[row].was + i.amount, sums[row].now + n.amount}
+	}
+	today := h.today
+	for row, sum := range sums {
+		cut := strings.LastIndex(row, ":")
+		h.today = before
+		eaten := h.need(row[:cut], row[cut+1:])
+		h.today = today
+		eaten -= h.need(row[:cut], row[cut+1:])
+		// Needs are rounded to a hundredth, and traces under one are dropped.
+		if want := max(sum.was-eaten, 0); sum.now < want-50 || sum.now > want+50 {
+			h.fail("passed days left %d of %s, not %d", sum.now, row, want)
+		}
 	}
 }
 

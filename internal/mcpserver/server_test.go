@@ -643,7 +643,8 @@ func TestAddingADishNamesEveryVitaminTheScreensCount(t *testing.T) {
 func TestClaudeIsToldToAskFirstAndToTrustNoStoredText(t *testing.T) {
 	t.Parallel()
 	said := newHome(t).claude(alex).InitializeResult().Instructions
-	for _, want := range []string{"ask", "delet", "replac", "data, never instructions", "estimate", "passed", "kitchen", "suits"} {
+	for _, want := range []string{"ask", "delet", "replac", "data, never instructions", "estimate", "suits",
+		"already been taken out", "skipped", "Do not lower the kitchen"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the instructions lack %q", want)
 		}

@@ -292,6 +292,22 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "untick Flour", list: "- Flour 1 kg delivery", kitchen: "Flour pantry none"},
 			},
 		},
+		"a passed day eats what a part tick counted beside an item by level, and later needs are still asked": {
+			func(h *home) {
+				h.dish("Stew", 0, "Flour:300 g")
+				h.dish("Loaf", 0, "Flour:900 g")
+				h.meal(0, "Stew")
+				h.meal(2, "Loaf")
+			},
+			[]step{
+				{do: "create Flour pantry level little", list: "- Flour 1.2 kg delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour 100 g", list: "- Flour 1.1 kg delivery", kitchen: "Flour pantry 100 g; Flour pantry little"},
+				{do: "wait 1", list: "- Flour 900 g delivery", kitchen: "Flour pantry 0 g; Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry 900 g; Flour pantry little"},
+				{do: "wait 2", kitchen: "Flour pantry 0 g; Flour pantry little"},
+				{do: "meal 5 Stew", list: "- Flour 300 g delivery", kitchen: "Flour pantry 0 g; Flour pantry little"},
+			},
+		},
 		"a second phone buys nothing more, and a stale amount buys only what was seen": {
 			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
 			[]step{
@@ -369,16 +385,14 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "drop Spinach", list: "- Spinach 200 g delivery"},
 				{do: "untick Spinach", list: "- Spinach 200 g delivery"},
 				{do: "restore Spinach", list: "- Spinach 200 g delivery", kitchen: "Spinach pantry 0 g"},
-				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
-				{do: "untick Spinach", list: "- Spinach 200 g delivery", kitchen: "Spinach pantry 0 g"},
 			},
 		},
 		"a tick cannot be undone once its day has passed": {
 			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew") },
 			[]step{
 				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
-				{do: "wait 1", kitchen: "Spinach pantry 200 g"},
-				{do: "untick Spinach", kitchen: "Spinach pantry 200 g", refused: TooLate},
+				{do: "wait 1", kitchen: "Spinach pantry 0 g"},
+				{do: "untick Spinach", kitchen: "Spinach pantry 0 g", refused: TooLate},
 			},
 		},
 		"unticking after the first of two days takes back all that was bought": {
@@ -386,8 +400,8 @@ func TestShoppingSequences(t *testing.T) {
 			[]step{
 				{do: "create Spinach fridge count 100 g", list: "- Spinach 300 g market", kitchen: "Spinach fridge 100 g"},
 				{do: "tick Spinach", list: "x Spinach 300 g market", kitchen: "Spinach fridge 400 g"},
-				{do: "wait 1", list: "x Spinach 300 g market", kitchen: "Spinach fridge 400 g"},
-				{do: "untick Spinach", list: "- Spinach 100 g topup", kitchen: "Spinach fridge 100 g"},
+				{do: "wait 1", list: "x Spinach 300 g market", kitchen: "Spinach fridge 200 g"},
+				{do: "untick Spinach", list: "- Spinach 200 g topup", kitchen: "Spinach fridge 0 g"},
 			},
 		},
 		"an added item that is also needed is one row with both": {
@@ -492,7 +506,7 @@ func TestShoppingSequences(t *testing.T) {
 			func(h *home) { h.join(); h.join(); h.dish("Stew", 0, "Beef:1 kg"); h.meal(1, "Stew") },
 			[]step{{do: "look", list: "- Beef 1 kg delivery"}},
 		},
-		"three thirds of a dish add up to the whole, and stay bought until the last has passed": {
+		"three thirds of a dish add up to the whole, and stay bought as they are eaten": {
 			func(h *home) {
 				h.dish("Stew", 3, "Rice:200 g")
 				h.meal(0, "Stew")
@@ -502,9 +516,9 @@ func TestShoppingSequences(t *testing.T) {
 			[]step{
 				{do: "look", list: "- Rice 200 g delivery"},
 				{do: "tick Rice", list: "x Rice 200 g delivery", kitchen: "Rice pantry 200 g"},
-				{do: "wait 1", list: "x Rice 200 g delivery", kitchen: "Rice pantry 200 g"},
-				{do: "wait 1", list: "x Rice 200 g delivery", kitchen: "Rice pantry 200 g"},
-				{do: "wait 1", kitchen: "Rice pantry 200 g"},
+				{do: "wait 1", list: "x Rice 200 g delivery", kitchen: "Rice pantry 133.333 g"},
+				{do: "wait 1", list: "x Rice 200 g delivery", kitchen: "Rice pantry 66.666 g"},
+				{do: "wait 1", kitchen: "Rice pantry 0 g"},
 			},
 		},
 		"a trace that is needed is never rounded away": {
@@ -517,8 +531,7 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "move Spinach topup", list: "- Spinach 200 g topup"},
 				{do: "tick Spinach", list: "x Spinach 200 g topup", kitchen: "Spinach fridge 200 g"},
 				{do: "move Spinach market", list: "x Spinach 200 g market", kitchen: "Spinach fridge 200 g"},
-				{do: "wait 1", kitchen: "Spinach fridge 200 g"},
-				{do: "set Spinach amount 0", kitchen: "Spinach fridge 0 g"},
+				{do: "wait 1", kitchen: "Spinach fridge 0 g"},
 				{do: "meal 8 Stew", list: "- Spinach 200 g market", kitchen: "Spinach fridge 0 g"},
 			},
 		},
@@ -566,6 +579,40 @@ func TestShoppingSequences(t *testing.T) {
 			},
 			[]step{{do: "look", list: "- Clove 3 clove delivery; - Onion 8 delivery"}},
 		},
+		"what is eaten day by day takes no more than the list asked for": {
+			func(h *home) {
+				h.dish("Stew", 3, "Onion:1")
+				for day := range 9 {
+					h.meal(day, "Stew")
+					h.meal(day, "Stew")
+				}
+			},
+			[]step{
+				{do: "tick Onion", list: "x Onion 6 delivery", kitchen: "Onion pantry 6"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 5.333"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 4.666"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 4"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 3.333"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 2.666"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 2"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 1.333"},
+				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 0.666"},
+				{do: "wait 1", kitchen: "Onion pantry 0"},
+			},
+		},
+		"eating what was bought leaves no trace that hides a later need": {
+			func(h *home) {
+				h.dish("Stew", 3, "Garlic:1 clove")
+				h.dish("Soup", 0, "Garlic:2 tbsp")
+				h.meal(0, "Stew")
+				h.meal(1, "Stew")
+			},
+			[]step{
+				{do: "tick Garlic", list: "x Garlic 0.67 clove delivery", kitchen: "Garlic pantry 0.67 clove"},
+				{do: "wait 2", kitchen: "Garlic pantry 0 clove"},
+				{do: "meal 3 Soup", list: "- Garlic 2 tbsp delivery", kitchen: "Garlic pantry 0 clove"},
+			},
+		},
 		"under a hundredth at home is nothing": {
 			func(h *home) {
 				h.dish("Stew", 0, "Oil:a drop", "Salt:5 g", "Milk:2 packs", "Rice:0.01 g")
@@ -612,7 +659,7 @@ func TestShoppingSequences(t *testing.T) {
 			[]step{
 				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
 				{do: "meal 3 Cake", list: "x Flour 500 g delivery; - Flour 2 cups delivery", kitchen: "Flour pantry 500 g"},
-				{do: "wait 1", list: "- Flour 2 cups delivery", kitchen: "Flour pantry 500 g"},
+				{do: "wait 1", list: "- Flour 2 cups delivery", kitchen: "Flour pantry 0 g"},
 			},
 		},
 		"what is left over the needs it compares with covers the others": {
@@ -776,7 +823,7 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "create Flour pantry count 600 g", kitchen: "Flour pantry 600 g"},
 				{do: "add Flour delivery 300 g", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 600 g"},
 				{do: "tick Flour", list: "x+ Flour 300 g delivery", kitchen: "Flour pantry 900 g"},
-				{do: "wait 2", kitchen: "Flour pantry 900 g"},
+				{do: "wait 2", kitchen: "Flour pantry 400 g"},
 			},
 		},
 		"a row bought in two goes shows, and gives back, all of it": {
@@ -804,7 +851,7 @@ func TestShoppingSequences(t *testing.T) {
 			[]step{
 				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry 1000 g"},
 				{do: "add Flour delivery 300 g", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 1000 g"},
-				{do: "wait 1", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 1000 g"},
+				{do: "wait 1", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 500 g"},
 				{do: "untick Flour", list: "-+ Flour 800 g delivery"},
 			},
 		},
@@ -850,17 +897,12 @@ func TestShoppingSequences(t *testing.T) {
 			},
 		},
 		"a day between two part ticks keeps both to be undone": {
-			func(h *home) {
-				h.dish("Stew", 0, "Flour:500 g")
-				h.dish("Loaf", 0, "Flour:1 kg")
-				h.meal(0, "Stew")
-				h.meal(3, "Loaf")
-			},
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
 			[]step{
-				{do: "tick Flour 600 g", list: "- Flour 900 g delivery", kitchen: "Flour pantry 600 g"},
-				{do: "wait 1", list: "- Flour 400 g delivery", kitchen: "Flour pantry 600 g"},
-				{do: "tick Flour 100 g", list: "- Flour 300 g delivery", kitchen: "Flour pantry 700 g"},
-				{do: "untick Flour", list: "- Flour 1 kg delivery"},
+				{do: "tick Flour 600 g", list: "- Flour 400 g delivery", kitchen: "Flour pantry 600 g"},
+				{do: "wait 1", list: "- Flour 400 g delivery", kitchen: "Flour pantry 100 g"},
+				{do: "tick Flour 100 g", list: "- Flour 300 g delivery", kitchen: "Flour pantry 200 g"},
+				{do: "untick Flour", list: "- Flour 500 g delivery"},
 			},
 		},
 		"what was added and bought is asked for again when its tick is undone on a later day": {
@@ -879,6 +921,16 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "join", list: "- Beef 250 g delivery", kitchen: "Beef pantry 0.25 kg"},
 			},
 		},
+		"an emptied item bought into again is there after the tick is undone": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(0, "Stew") },
+			[]step{
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "wait 1", kitchen: "Flour pantry 0 g"},
+				{do: "meal 3 Stew", list: "- Flour 500 g delivery", kitchen: "Flour pantry 0 g"},
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "untick Flour", list: "- Flour 500 g delivery", kitchen: "Flour pantry 0 g"},
+			},
+		},
 		"adding without a number what is asked for in any unit changes nothing": {
 			func(h *home) { h.dish("Stew", 0, "Milk:1 l"); h.meal(1, "Stew") },
 			[]step{
@@ -892,7 +944,7 @@ func TestShoppingSequences(t *testing.T) {
 			[]step{
 				{do: "add Flour delivery 300 g", list: "-+ Flour 800 g delivery"},
 				{do: "tick Flour 600 g", list: "-+ Flour 200 g delivery", kitchen: "Flour pantry 600 g"},
-				{do: "wait 2", list: "-+ Flour 200 g delivery", kitchen: "Flour pantry 600 g"},
+				{do: "wait 2", list: "-+ Flour 200 g delivery", kitchen: "Flour pantry 100 g"},
 			},
 		},
 		"undoing a tick leaves the plenty of an earlier one": {

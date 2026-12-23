@@ -157,7 +157,7 @@ export function start(from) {
   owed = false;
   leaving = false;
   const { route, flag } = parseHash(globalThis.location?.hash);
-  Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [] });
+  Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [], heard: 0 });
   listenToWindow();
   recompute();
   emit();
@@ -242,6 +242,8 @@ function expire() {
 
 function receive(snapshot, byOthers) {
   if (leaving) return;
+  // When the server last said how things stand, which is how old the figures are with no connection.
+  state.heard = Date.now();
   const latest = incoming ?? server;
   // Another person's snapshot is always taken, and at once.
   const other = !!latest && !!snapshot && snapshot.me.id !== latest.me.id;

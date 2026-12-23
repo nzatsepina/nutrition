@@ -230,6 +230,14 @@ function renderHero(st, v) {
 
 /* ---------- notices ---------- */
 
+// The time of day, or the date for what was not heard today.
+function clock(at) {
+  const then = new Date(at);
+  return then.toDateString() === new Date().toDateString()
+    ? then.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
 // It floats over the edge of the sheet, so that nothing under it moves when it comes or goes.
 function banner(st) {
   const count = st.unsaved.length;
@@ -243,7 +251,7 @@ function banner(st) {
   });
   // Changed in place: a press on Retry is lost if the button is replaced.
   const [says, again] = node.firstChild.children;
-  says.textContent = [!st.online && 'Offline', count > 0 && `${count} not saved`].filter(Boolean).join(' · ');
+  says.textContent = [!st.online && 'Offline', !st.online && st.heard && `Updated ${clock(st.heard)}`, count > 0 && `${count} not saved`].filter(Boolean).join(' · ');
   again.hidden = !count;
   return node;
 }

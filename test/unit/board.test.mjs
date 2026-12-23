@@ -301,3 +301,14 @@ test('a first load that failed is said on the two tiles, which fill in once it w
   await open();
   assert.doesNotMatch(tiles(), /Did not load/);
 });
+
+test('with no connection the sign says when the figures were last heard of', async () => {
+  await open();
+  let online;
+  source.listen = (revision, heard) => { online = heard; return () => {}; };
+  await store.start(source);
+  assert.doesNotMatch(sheet.textContent, /Updated/);
+  online(false);
+  await settle();
+  assert.match(sheet.textContent, /Offline · Updated \d\d:\d\d/);
+});

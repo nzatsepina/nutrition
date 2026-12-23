@@ -90,6 +90,10 @@ func firstName(email string) string {
 // giveTimeZone gives the actor a time zone, and the household too if it has none or the actor is
 // its longest-standing admin, then dates the transaction anew.
 func giveTimeZone(ctx context.Context, t *transaction, zone string) error {
+	var had string
+	if err := t.QueryRowContext(ctx, "SELECT time_zone FROM household").Scan(&had); err != nil {
+		return err
+	}
 	if _, err := t.ExecContext(ctx, "UPDATE person SET time_zone = ? WHERE id = ?", zone, t.actor.id); err != nil {
 		return err
 	}
@@ -98,5 +102,13 @@ func giveTimeZone(ctx context.Context, t *transaction, zone string) error {
 	if err != nil {
 		return err
 	}
-	return t.readToday(ctx)
+	if err := t.readToday(ctx); err != nil || had != "" {
+		return err
+	}
+	// The first join dated its mark in UTC. Where this zone is still on an earlier date, that
+	// would skip its today. A mark that settling has since moved is left alone.
+	yesterday := addDays(t.today, -1)
+	_, err = t.ExecContext(ctx, `UPDATE household SET settled_through = ? WHERE settled_through > ? AND
+		settled_through = (SELECT date(substr(min(joined_at), 1, 10), '-1 day') FROM person)`, yesterday, yesterday)
+	return err
 }

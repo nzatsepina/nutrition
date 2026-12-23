@@ -175,11 +175,30 @@ func TestJoinOfTheFirstPersonStartsSettlingAtYesterday(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.see(t, WithTimeZone(context.Background(), "Pacific/Kiritimati"), alex)
-	f.clock = f.clock.Add(72 * time.Hour)
-	f.see(t, context.Background(), sam)
 
 	if got := f.text(t, "SELECT settled_through FROM household"); got != "2030-03-13" {
 		t.Errorf("settled through %s", got)
+	}
+}
+
+func TestJoinSettlesFromTheHouseholdsFirstZoneWhileNothingHasBeenSettled(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		later time.Duration // between joining without a zone and naming one
+		want  string
+	}{
+		"at once":                 {0, "2030-03-11"},
+		"after a day was settled": {48 * time.Hour, "2030-03-14"},
+	} {
+		f := newFixture(t)
+		f.clock = time.Date(2030, 3, 13, 2, 0, 0, 0, time.UTC)
+		f.see(t, context.Background(), alex)
+		f.clock = f.clock.Add(c.later)
+		f.see(t, WithTimeZone(context.Background(), "America/Lima"), alex)
+
+		if got := f.text(t, "SELECT settled_through FROM household"); got != c.want {
+			t.Errorf("%s: settled through %s, want %s", name, got, c.want)
+		}
 	}
 }
 

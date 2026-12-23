@@ -84,9 +84,7 @@ func addPerson(ctx context.Context, t *transaction, email string) error {
 // their address than a first name is likely to be.
 func firstName(email string) string {
 	name := email
-	if end := strings.IndexFunc(email, func(r rune) bool {
-		return r == '.' || r == '+' || r == '@' || unicode.IsDigit(r)
-	}); end >= 0 {
+	if end := strings.IndexFunc(email, func(r rune) bool { return !unicode.IsLetter(r) }); end >= 0 {
 		name = email[:end]
 	}
 	if name == "" {

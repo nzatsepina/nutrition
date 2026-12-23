@@ -120,6 +120,9 @@ func TestJoinNamesAPersonByTheStartOfTheirAddressUntilTheySay(t *testing.T) {
 		"kim92@example.com":         "Kim",
 		"jo+food@example.com":       "Jo",
 		"élodie@example.com":        "Élodie",
+		"anna_smith@example.com":    "Anna",
+		"anna-smith@example.com":    "Anna",
+		"жанна@example.com":         "Жанна",
 		"1984@example.com":          "Member",
 		".sam@example.com":          "Member",
 	} {

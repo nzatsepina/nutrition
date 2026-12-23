@@ -4,10 +4,10 @@
 
 .shop-banner[hidden], .shop-list[hidden], .shop-empty[hidden], .shop-tags[hidden], .shop-banner .btn[hidden] { display: none; }
 
-.shop-item { min-height: 80px; }
-.shop-qty { min-width: 44px; max-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; }
-/* Under the amount, so the names keep their width. */
-.shop-more { position: absolute; top: 36px; right: -12px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--ink-3); }
+.shop-row { display: flex; align-items: flex-start; }
+.shop-item { flex: 1; min-width: 0; }
+.shop-qty { max-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; }
+.shop-more { flex: none; display: grid; place-items: center; width: 32px; height: 44px; margin: var(--s2) -8px 0 0; border-radius: var(--r-sm); color: var(--ink-3); }
 
 /* What holds a tick mark takes no room of its own. */
 .shop-chip-day > span, .shop-all > span { display: inline-flex; }
@@ -18,5 +18,8 @@
 /* Kitchen: the quantity, typed between the two step buttons, over its unit. */
 .k-qty-input { width: 100%; min-width: 0; height: 26px; padding: 0; border: 0; background: none; text-align: center; font: 700 var(--fs-md) var(--font-display); }
 .k-pair .k-qty { flex: 1; min-width: 0; align-self: stretch; justify-content: center; }
+/* The whole control shows the focus, as a text field does: a ring round the number would cross its unit. */
+.k-qty-input:focus-visible { outline: none; }
+.k-pair .k-step:has(.k-qty-input:focus) { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .k-present { margin: var(--s3) var(--s4) 0; color: var(--warn); font-weight: 600; font-size: var(--fs-sm); }
 .k-present[hidden] { display: none; }

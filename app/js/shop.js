@@ -172,6 +172,7 @@ function chooseAll() {
 }
 
 let ticking = false; // the person's own press is being drawn
+const own = new Map(); // row -> the person's tick or untick of it that is not answered yet
 
 function tick(key, box) {
   box.classList.remove('shop-box-pop');
@@ -180,6 +181,8 @@ function tick(key, box) {
   ticking = false;
   if (result.blocked) return store.blocked();
   if (result.missing) return;
+  own.set(key, result.id);
+  result.saved.then(() => { if (own.get(key) === result.id) own.delete(key); });
   void box.offsetWidth; // so that a pop still running starts again
   box.classList.add('shop-box-pop');
 }
@@ -275,16 +278,16 @@ function openRowSheet(key) {
     const sent = store.send('shop.remove', { row: key }, { label: now.name });
     if (sent.blocked) return store.blocked();
     sheet.close();
-    const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) store.blocked(); };
-    // A row that stays is where it was without being told a list.
-    if (stays) again.list = '';
-    toast(stays ? `Addition removed, ${again.name} stays on the list` : `${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
     // Whether the row stays is the server's to say: the kitchen may cover what the plan needs.
     const saved = await sent.saved;
     const at = store.rowNow(key);
     // A refusal has its own message.
     if (!saved && !store.isUnsaved(`row:${at}`)) return;
     const stays = !!findRow(at);
+    const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) store.blocked(); };
+    // A row that stays is where it was without being told a list.
+    if (stays) again.list = '';
+    toast(stays ? `Addition removed, ${again.name} stays on the list` : `${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
   }
 }
 
@@ -375,7 +378,8 @@ function buildRow(key) {
       if (next === seen) return;
       seen = next;
       const shows = JSON.stringify([row.ticked, row.buy]);
-      if (!ticking && el.dataset.shows && el.dataset.shows !== shows) el.dataset.theirs = performance.now();
+      // The answer to one's own tick may change it back, and a changed amount alone leaves the box as it was.
+      if (!ticking && !own.has(key) && el.dataset.shows && JSON.parse(el.dataset.shows)[0] !== row.ticked) el.dataset.theirs = performance.now();
       el.dataset.shows = shows;
       el.classList.remove('gone');
       item.setAttribute('aria-disabled', false);

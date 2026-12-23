@@ -554,6 +554,17 @@ test("a person's own tick can be taken back at once", async (t) => {
   assert.equal(checked(page, order[last]), 'false');
 });
 
+test("a press just after one's own tick was answered with another amount is taken", async (t) => {
+  const { clock, source, order, places, pressAt } = await still(t);
+  const last = order.length - 1;
+  pressAt(places[last]);
+  source.sends[0].resolve(snapshot(++revision, (s) => { s.shop.find((r) => r.row === order[last]).buy = '750 g'; }));
+  await settle();
+  clock.now += 100;
+  pressAt(places[last]);
+  assert.deepEqual(commands(source).map(([type]) => type), ['shop.tick', 'shop.tick']);
+});
+
 test('a press just after the amount of the row that stood there changed does nothing', async (t) => {
   const { clock, source, places, pressAt } = await still(t);
   await arrive(source, (s) => {

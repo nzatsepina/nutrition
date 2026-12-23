@@ -413,3 +413,85 @@ test('losing the connection moves nothing on the dish page: the word goes in its
   await settle();
   assert.doesNotMatch(bar.textContent, /Offline/);
 });
+
+/* ---------- what was typed and is not saved ---------- */
+
+const back = () => last('.page .back').click();
+const page = () => last('.page');
+const nameBox = () => inputs('Name', page())[0];
+const addNew = () => { kit.open('dish-new'); return page(); };
+
+test('a new dish left with no connection is still in the form, which says it is offline, until thrown away', async (t) => {
+  const source = await open();
+  addNew();
+  source.online(false);
+  nameBox().type('Beet soup');
+  button('Save', page()).click();
+  back();
+  t.mock.timers.tick(1000);
+  addNew();
+  assert.equal(nameBox().value, 'Beet soup');
+  assert.match(page().querySelector('.page-bar').textContent, /Offline/);
+  button('Discard', page()).click();
+  t.mock.timers.tick(1000);
+  addNew();
+  assert.equal(nameBox().value, '');
+});
+
+test('an edit left unsent is still in the edit form, beside what has changed elsewhere since', async (t) => {
+  const { source } = await editing();
+  nameBox().type('Oats');
+  back();
+  t.mock.timers.tick(1000);
+  source.load = async () => snapshot(43, (s) => { s.dishes[0].cookMin = 99; });
+  await store.refresh();
+  kit.open(`dish-edit/${porridge.id}`);
+  assert.equal(nameBox().value, 'Oats');
+  assert.equal(inputs('Minutes to cook', page())[0].value, '99');
+  button('Save', page()).click();
+  assert.deepEqual(sent(source), [['dish.update', { id: porridge.id, name: 'Oats', was: { name: porridge.name } }]]);
+});
+
+// The server answers reads and fails every write, until the store stops sending.
+async function giveUp(t, source) {
+  for (let n = 0; n < 5; n++) {
+    source.sends[n].reject(failure('failed'));
+    await settle();
+    await settle();
+    t.mock.timers.tick(60000);
+  }
+  assert.equal(source.sends.length, 5);
+  await settle();
+}
+
+test('a new dish the server gave up on comes back in the form, and can be saved again', async (t) => {
+  const source = await open();
+  kit.open('dishes');
+  addNew();
+  nameBox().type('Beet soup');
+  button('Save', page()).click();
+  await giveUp(t, source);
+  const id = source.sends[0].command.args.id;
+  assert.equal(nameBox().value, 'Beet soup');
+  assert.match(page().querySelector('.page-bar').textContent, /Not saved/);
+  back();
+  t.mock.timers.tick(1000);
+  const row = document.body.querySelectorAll('button.row').find((b) => /Beet soup/.test(b.textContent));
+  assert.match(row.textContent, /Not saved/);
+  kit.open(`dish-edit/${id}`);
+  assert.equal(nameBox().value, 'Beet soup');
+  button('Save', page()).click();
+  assert.deepEqual([source.sends[5].command.type, source.sends[5].command.args.name, source.sends[5].command.args.id], ['dish.create', 'Beet soup', id]);
+});
+
+test('an edit the server gave up on comes back over the dish page, to be saved again', async (t) => {
+  const source = await open();
+  kit.open(`dish/${porridge.id}`);
+  kit.open(`dish-edit/${porridge.id}`);
+  nameBox().type('Oats');
+  button('Save', page()).click();
+  await giveUp(t, source);
+  assert.equal(nameBox().value, 'Oats');
+  button('Save', page()).click();
+  assert.deepEqual(sent(source).at(-1), ['dish.update', { id: porridge.id, name: 'Oats', was: { name: porridge.name } }]);
+});

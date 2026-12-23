@@ -141,12 +141,12 @@ function openDishes() {
       const title = h('div.row-title');
       const sub = h('div.row-sub');
       const kcal = h('span');
-      const el = h('button.row.flush.is-link', { type: 'button', onclick: () => go(`dish/${dish.id}`) },
+      const el = h('button.row.flush.is-link', { type: 'button', onclick: () => go(`${drafts.get(dish.id)?.lost ? 'dish-edit' : 'dish'}/${dish.id}`) },
         h('div.row-body', title, sub), h('div.row-trail', kcal, h('small', 'kcal')));
       row = { el, title, sub, kcal, shown: '' };
       rows.set(dish.id, row);
     }
-    const sub = [dish.cookMin != null && `${dish.cookMin} min`, dish.estimated && 'Estimated'].filter(Boolean).join(' · ');
+    const sub = [drafts.get(dish.id)?.lost && 'Not saved', dish.cookMin != null && `${dish.cookMin} min`, dish.estimated && 'Estimated'].filter(Boolean).join(' · ');
     const kcal = dish.kcal == null ? '–' : String(Math.round(dish.kcal));
     const shown = JSON.stringify([dish.name, sub, kcal]);
     if (row.shown !== shown) {
@@ -176,7 +176,8 @@ function openDishes() {
 
   function draw() {
     const { snapshot } = store.getState();
-    const all = snapshot.dishes.filter((d) => !d.removed);
+    const unmade = [...drafts].filter(([id, d]) => d.lost && !d.opened && !store.dishOf(id)).map(([id, d]) => ({ id, name: d.draft.name }));
+    const all = [...unmade, ...snapshot.dishes.filter((d) => !d.removed)];
     const shown = matching(all, query);
     bar.hidden = !all.length;
     note.update();
@@ -187,6 +188,35 @@ function openDishes() {
   const unsubscribe = store.subscribe(draw);
   draw();
   push({ title: 'Dishes', route: 'dishes', right: note, body: [bar, list, blank], onClose: unsubscribe });
+}
+
+/* ---------- what was typed and is not saved ---------- */
+
+// By dish id, or 'new' for a dish never sent: what a form held when it was left, or what the server
+// gave up on (`lost`). `opened` is the dish the form showed, null where there was none.
+const drafts = new Map();
+
+function keepRefused(notice) {
+  if (notice.kind !== 'refused' || (notice.type !== 'dish.create' && notice.type !== 'dish.update')) return;
+  const { id, was, ...typed } = notice.args;
+  let held = drafts.get(id);
+  if (!held) {
+    const dish = notice.type === 'dish.update' && store.dishOf(id);
+    if (notice.type === 'dish.update' && !dish) return;
+    // The store still shows what was typed here, so what it covered is put back.
+    const opened = dish ? structuredClone({ ...dish, ...was }) : null;
+    held = { opened, draft: draftOf({ ...opened, ...typed }) };
+  } else {
+    const text = draftOf(typed);
+    for (const key of Object.keys(typed)) held.draft[key] = text[key];
+  }
+  drafts.set(id, { ...held, lost: true });
+  // A page of that dish would show it without what was typed, or not at all.
+  queueMicrotask(() => {
+    if (topRoute() !== `dish/${id}`) return;
+    if (!held.opened) back();
+    open(`dish-edit/${id}`);
+  });
 }
 
 /* ---------- add and edit ---------- */
@@ -215,16 +245,30 @@ const textInput = (object, key, label, maxlength) => {
 };
 
 // `dish` is the one being edited, or null for a new one, which may start from a typed name.
-function openForm(dish, name = '') {
+// `lostId` is a new one the server gave up on.
+function openForm(dish, name = '', lostId) {
+  const key = dish?.id ?? lostId ?? 'new';
+  const held = drafts.get(key);
   // What the form opened on: what was typed is told from `original`, and the server is told `opened`,
   // so that it refuses to write over a change made meanwhile.
-  let opened = dish && structuredClone(dish);
-  const original = dish && draftOf(dish);
+  let opened = dish && structuredClone(held?.opened ?? dish);
+  const original = dish && draftOf(opened);
   const present = h('div', { role: 'status' });
   let unwatch = null;
-  const draft = draftOf(dish);
-  if (name) draft.name = name.slice(0, LIMITS.name);
-  const id = dish?.id ?? store.newId();
+  const draft = held ? structuredClone(held.draft) : draftOf(dish);
+  if (held && dish) {
+    // What was left alone shows the dish as it is now.
+    const now = draftOf(dish);
+    for (const field of Object.keys(now)) {
+      if (JSON.stringify(draft[field]) !== JSON.stringify(original[field])) continue;
+      draft[field] = original[field] = now[field];
+      opened[field] = structuredClone(dish[field]);
+    }
+  }
+  if (name && !draft.name) draft.name = name.slice(0, LIMITS.name);
+  const initial = JSON.stringify(draft);
+  const id = dish?.id ?? lostId ?? store.newId();
+  let settled = false; // sent, or thrown away: nothing to keep on leaving
   let sending = false;
   let left = false;
 
@@ -281,19 +325,47 @@ function openForm(dish, name = '') {
     section('Ingredients', ...ingredients.parts),
     section('In one portion', ...figures),
     section('Steps', ...steps.parts),
-    dish && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove'));
+    dish && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove'),
+    held && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: discard }, icon('undo'), 'Discard'));
 
+  const note = connectionNote();
+  const unsubscribe = store.subscribe(note.update);
+  note.update();
+  const mark = held?.lost && h('span.k-unsaved.ac-unsaved', { role: 'status' }, icon('alert', 14), h('span', 'Not saved'));
   const page = push({
-    title: dish ? 'Edit dish' : 'Add a dish', route: dish ? `dish-edit/${id}` : 'dish-new', right: save, body: content,
-    onClose: () => { left = true; unwatch?.(); },
+    title: dish ? 'Edit dish' : 'Add a dish', route: dish || lostId ? `dish-edit/${id}` : 'dish-new', body: content,
+    right: h('span.ac-bar-end', mark, note, save),
+    onClose: () => { left = true; unwatch?.(); unsubscribe(); keepTyped(); },
   });
   check();
+
+  function keepTyped() {
+    if (settled) return;
+    const typed = JSON.stringify(draft);
+    if (typed === JSON.stringify(original ?? draftOf(null)) || (!held && typed === initial)) drafts.delete(key);
+    else drafts.set(key, { draft, opened, lost: held?.lost });
+  }
+
+  function forget() {
+    settled = true;
+    drafts.delete(key);
+  }
+
+  function discard() {
+    forget();
+    page.close();
+    // The list drops its row.
+    store.emit();
+  }
 
   async function submit() {
     const missing = unnamedIngredient(draft);
     if (missing >= 0) return ingredients.box.children[missing].querySelector('input').focus();
     const changes = original ? changesOf(original, draft) : fieldsOf(draft);
-    if (original && !Object.keys(changes).length) return page.close();
+    if (original && !Object.keys(changes).length) {
+      forget();
+      return page.close();
+    }
     const was = original && Object.fromEntries(Object.keys(changes).map((key) => [key, opened[key]]));
     const figuresChanged = original && FIGURES.some(([key]) => key in changes);
     unwatch?.();
@@ -310,6 +382,7 @@ function openForm(dish, name = '') {
       stop();
       return store.blocked();
     }
+    forget();
     // Nothing typed while the answer is on its way could be sent.
     sending = true;
     content.inert = true;
@@ -320,6 +393,9 @@ function openForm(dish, name = '') {
     content.inert = false;
     check();
     if (how === 'refused') {
+      // The form still holds it.
+      settled = false;
+      if (!left) drafts.delete(id);
       if (original && code === 'changed' && !left) showPresent(Object.keys(changes));
       return;
     }
@@ -360,6 +436,7 @@ function openForm(dish, name = '') {
     const label = original.name;
     const result = store.send('dish.remove', { id }, { label });
     if (result.blocked) return store.blocked();
+    forget();
     page.close();
     // The page of the dish lies under its form, and goes with it.
     if (topRoute() === `dish/${id}`) back();
@@ -456,8 +533,25 @@ export function mount() {
     const dish = store.dishOf(id);
     return dish && !dish.removed ? dish : null;
   };
+  store.onNotice(keepRefused);
+  let person = '';
+  store.subscribe((st) => {
+    const { id } = st.snapshot.me;
+    // What one person typed is never shown to another.
+    if (person && id !== person) drafts.clear();
+    person = id;
+  });
+  // It is never stored, so leaving the page would lose it.
+  globalThis.window?.addEventListener('beforeunload', (e) => {
+    if (!drafts.size || store.isLeaving()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   register('dishes', openDishes);
   register('dish-new', () => openForm(null));
-  register('dish-edit', ([id]) => (current(id) ? openForm(current(id)) : missingPage(`dish-edit/${id}`)));
+  register('dish-edit', ([id]) => {
+    if (current(id)) return openForm(current(id));
+    return drafts.get(id)?.opened === null ? openForm(null, '', id) : missingPage(`dish-edit/${id}`);
+  });
   register('dish-day', ([id]) => (current(id) && store.week(0) ? openPlace(id) : missingPage(`dish-day/${id}`)));
 }

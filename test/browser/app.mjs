@@ -321,6 +321,7 @@ async function presses(home) {
   for (let i = 0; i < 6; i++) {
     await sleep(1850);
     const [row] = await open();
+    assert.ok(row, 'no unticked row in view');
     await page.press(row);
     aimed.push(row.id);
   }

@@ -529,7 +529,7 @@ export function mealNutrition(meal) {
   return { kcal: round(n.kcal), proteinG: round(n.proteinG), fibreG: round(n.fibreG), fatG: round(n.fatG), carbG: round(n.carbG) };
 }
 
-// A day is named by its date; a number is a position in the Monday-first week of state.days.
+// A day is named by its date. A number is a position in state.days: that branch goes with state.days.
 const mealsOn = (day) => dayOf(typeof day === 'number' ? state.days[day].date : day).meals;
 
 export function dayTotals(day) {
@@ -555,16 +555,6 @@ export function vitamins(day) {
   });
 }
 
-// "Cook Tuesday, reheat Thursday" on the cooking day, "Uses leftover from Tuesday" on the other.
-export function batchNote(dishId, dayIndex) {
-  const b = dishOf(dishId)?.batch;
-  if (!b) return null;
-  const name = (i) => state.days[i].weekday;
-  if (dayIndex === b.cookDay) return { relation: 'cooked-for', day: b.eatDay, text: `Cook ${name(b.cookDay)}, reheat ${name(b.eatDay)}` };
-  if (dayIndex === b.eatDay) return { relation: 'uses-leftover-from', day: b.cookDay, text: `Uses leftover from ${name(b.cookDay)}` };
-  return null;
-}
-
 export function shopProgress(listIds = state.snapshot.lists.map((l) => l.id)) {
   const rows = state.snapshot.shop.filter((r) => listIds.includes(r.list));
   return { done: rows.filter((r) => r.ticked).length, total: rows.length };
@@ -581,16 +571,20 @@ export function standingCounts() {
 export const missingCount = () => standingCounts()['buy-more'];
 
 // A use-soon item sits in the use-soon group only; its place stays on the item.
-export function stockGroups() {
+const grouped = (items) => {
   const groups = { useSoon: [], fridge: [], freezer: [], pantry: [] };
-  for (const item of state.stock) groups[item.useSoon ? 'useSoon' : item.place].push(item);
+  for (const item of items) groups[item.useSoon ? 'useSoon' : item.place].push(item);
   return groups;
-}
+};
+export const kitchenGroups = () => grouped(state.snapshot.kitchen);
 
-export const person = (id = state.me) => state.people.find((p) => p.id === id);
-export const household = () => state.people.map(({ id, name, firstName, role, picture, targets: t }) => ({ id, name, firstName, role, picture, targets: { ...t } }));
-export const supplementsOf = (id = state.me) => state.supplements.filter((s) => s.takers.includes(id));
-export const targets = (id) => ({ kcal: null, proteinG: null, fibreG: null, ...person(id)?.targets });
+export const supplementsOf = (id = state.snapshot.me.id) => state.snapshot.supplements.filter((s) => s.takers.includes(id));
+
+// A member's daily targets, in the names mealNutrition and dayTotals use; each null until known.
+export function targets(id = state.snapshot.me.id) {
+  const t = state.snapshot.people.find((p) => p.id === id)?.targets;
+  return t ? targetsOf(t) : { kcal: null, proteinG: null, fibreG: null };
+}
 
 // ---- the state
 
@@ -660,6 +654,20 @@ function adapt(keep) {
   const override = Object.fromEntries(Object.entries(targetsOf(s.me.overrides)).filter(([, v]) => v != null));
   const body = s.me.body && { ...s.me.body, override: Object.keys(override).length ? override : null };
   if (JSON.stringify(body) !== JSON.stringify(goals.value ?? null)) goals.value = body && Object.assign(goals.value ?? {}, body);
+}
+
+export const person = (id = state.me) => state.people.find((p) => p.id === id);
+export const household = () => state.people.map(({ id, name, firstName, role, picture, targets: t }) => ({ id, name, firstName, role, picture, targets: { ...t } }));
+export const stockGroups = () => grouped(state.stock);
+
+// "Cook Tuesday, reheat Thursday" on the cooking day, "Uses leftover from Tuesday" on the other.
+export function batchNote(dishId, dayIndex) {
+  const b = dishOf(dishId)?.batch;
+  if (!b) return null;
+  const name = (i) => state.days[i].weekday;
+  if (dayIndex === b.cookDay) return { relation: 'cooked-for', day: b.eatDay, text: `Cook ${name(b.cookDay)}, reheat ${name(b.eatDay)}` };
+  if (dayIndex === b.eatDay) return { relation: 'uses-leftover-from', day: b.cookDay, text: `Uses leftover from ${name(b.cookDay)}` };
+  return null;
 }
 
 export const goalsOf = (id = state.me) => (id === state.me && goals.value) || undefined;

@@ -86,11 +86,12 @@ function buildFrame() {
   filter.classList.add('k-filter');
   const figure = h('div.k-figure', h('div.k-figure-row', h('span.k-fig.num'), h('span.k-fig-unit', 'to buy')), h('p.k-summary'));
   // The banner stays the same nodes while its words change, so that a press on Retry is not lost.
-  const mark = h('span');
+  const alert = icon('alert');
+  const off = icon('offline');
   const says = h('span');
   const again = h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry');
   const banner = h('div.k-banner', { role: 'status' });
-  return { bar, add, figure, filter, input, pill, banner, mark, says, again, notice: h('div.k-notice'), list: h('div.k-list') };
+  return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list: h('div.k-list') };
 }
 
 function render() {
@@ -121,8 +122,7 @@ function renderNotice(state) {
   const shown = !!n || !state.online;
   if (shown) {
     ui.says.textContent = [!state.online && 'Offline', n > 0 && `${n} not saved`].filter(Boolean).join(' · ');
-    arrange(ui.banner, [ui.mark, ui.says, ui.again]);
-    ui.mark.replaceChildren(icon(state.online ? 'alert' : 'offline'));
+    arrange(ui.banner, [state.online ? ui.alert : ui.off, ui.says, ui.again]);
   }
   arrange(ui.notice, shown ? [ui.banner] : []);
 }

@@ -37,6 +37,12 @@ func TestKitchenSequences(t *testing.T) {
 			{do: "set Flour unit g", kitchen: "Flour pantry 1500 g"},
 			{do: "set Flour name Rye", kitchen: "Rye pantry 1500 g"},
 		},
+		"a typed amount over one the kitchen no longer holds is refused": {
+			{do: "create Flour pantry count 2 kg", kitchen: "Flour pantry 2 kg"},
+			{do: "step Flour 2 1.5", kitchen: "Flour pantry 1.5 kg"},
+			{do: "type Flour 2 3", kitchen: "Flour pantry 1.5 kg", refused: Changed},
+			{do: "type Flour 1.5000000000000002 3", kitchen: "Flour pantry 3 kg"},
+		},
 		"an item changes between counted and by level": {
 			{do: "create Rice pantry level little", kitchen: "Rice pantry little"},
 			{do: "step Rice 1 2", kitchen: "Rice pantry little", refused: Changed},

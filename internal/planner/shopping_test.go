@@ -141,6 +141,9 @@ func (h *home) run(line string) error {
 			item[rest[0]] = strings.Join(rest[1:], " ")
 		}
 		return h.command("kitchen.update", item)
+	case "type": // type Name was amount
+		item["was"], item["amount"] = json.Number(rest[0]), json.Number(rest[1])
+		return h.command("kitchen.update", item)
 	case "drop":
 		return h.command("kitchen.remove", item)
 	case "restore":

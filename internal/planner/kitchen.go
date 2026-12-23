@@ -288,13 +288,26 @@ func findStock(ctx context.Context, t *transaction, id string) (stock, error) {
 }
 
 func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
-	a, err := decode[itemArgs](args)
+	a, err := decode[struct {
+		itemArgs
+		Was *json.Number `json:"was"` // the amount a typed one replaces
+	}](args)
 	if err != nil {
 		return change{}, err
 	}
 	was, err := findStock(ctx, t, a.ID)
 	if err != nil {
 		return change{}, err
+	}
+	// A typed amount would undo what somebody else did meanwhile.
+	if a.Was != nil && a.Amount != nil {
+		held, err := thousandthsOf(*a.Was, was.unit)
+		if err != nil {
+			return change{}, err
+		}
+		if was.kind != KindCount || held != was.milli {
+			return change{}, refuse(Changed)
+		}
 	}
 	now := was
 	if err := a.apply(&now); err != nil {

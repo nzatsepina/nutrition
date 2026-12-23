@@ -46,6 +46,7 @@ You need a server with Docker, and a domain on Cloudflare with a `cloudflared` t
        server_name meals.example.com;
        location / {
            proxy_pass http://127.0.0.1:8090;
+           proxy_set_header Host $host;
        }
    }
    ```

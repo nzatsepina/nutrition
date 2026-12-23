@@ -45,7 +45,8 @@ function retry() {
     off();
     // A refusal has already been told.
     if (refused) return;
-    if (ok) toast('Saved');
+    // The store sends again by itself too, so what waits is asked, not only what this press sent.
+    if (ok && !store.getState().unsaved.length) toast('Saved');
     else toast('Still not saved', { action: { label: 'Retry', onclick: retry } });
   });
 }
@@ -240,49 +241,46 @@ function zonePage(fromProfile) {
 
 /* ---------- goals ---------- */
 
-// What was typed and is not saved yet. The body details are sent only once all of them are there.
-const unsent = { body: {}, targets: {} };
+// Body details typed and not saved: they are sent only once all of them are there.
+let unsent = {};
 
-const details = () => ({ ...me().body, ...unsent.body });
-const overrides = () => ({ ...me().overrides, ...unsent.targets });
+const details = () => ({ ...me().body, ...unsent });
 
-function saveBody() {
+function saveBody(redraw) {
   const g = details();
   if (!complete(g)) return;
   const args = { ...Object.fromEntries(BODY.map((k) => [k, g[k]])), pace: g.aim === 'maintain' ? null : g.pace ?? 0.25 };
-  const sent = { ...unsent.body };
-  const forget = () => {
-    for (const k of Object.keys(sent)) if (unsent.body[k] === sent[k]) delete unsent.body[k];
-  };
   const before = me().body;
-  if (before && Object.entries(args).every(([k, v]) => before[k] === v)) return forget();
-  const result = store.send('me.body', args, { label: 'Goals', patch: showTargets });
-  // With nothing saved yet, what was typed is all there is, so it stays.
-  if (!report(result, 'goals')) {
-    if (before) unsent.body = {};
+  if (before && Object.entries(args).every(([k, v]) => before[k] === v)) {
+    unsent = {};
     return;
   }
-  result.saved.then((ok) => { if (ok) forget(); });
+  const result = store.send('me.body', args, { label: 'Goals', patch: showTargets });
+  if (!report(result, 'goals')) {
+    // With nothing saved yet, what was typed is all there is, so it stays.
+    if (before) unsent = {};
+    return;
+  }
+  // The store holds it from here; only a refusal would lose it.
+  const sent = unsent;
+  unsent = {};
+  result.saved.then((ok) => {
+    if (ok || store.isUnsaved('goals')) return;
+    unsent = { ...sent, ...unsent };
+    redraw();
+  });
 }
 
-function saveTargets(next) {
-  unsent.targets = next;
-  const result = store.send('me.targets', next, { label: 'Goals', patch: showTargets });
-  if (!report(result, 'goals')) {
-    unsent.targets = {};
-    return;
-  }
-  result.saved.then((ok) => { if (ok && unsent.targets === next) unsent.targets = {}; });
-}
+const saveTargets = (next) => report(store.send('me.targets', next, { label: 'Goals', patch: showTargets }), 'goals');
 
 function goalsPage() {
   // "My own" with no target of one's own yet is a choice of this page only.
   let own = false;
-  const isOwn = () => own || Object.values(overrides()).some((v) => v != null);
+  const isOwn = () => own || Object.values(me().overrides).some((v) => v != null);
   const set = (key, v) => {
-    if (v == null) delete unsent.body[key]; else unsent.body[key] = v;
+    if (v == null) delete unsent[key]; else unsent[key] = v;
   };
-  const choose = (key, v) => { set(key, v); saveBody(); refresh(); };
+  const choose = (key, v) => { set(key, v); saveBody(refresh); refresh(); };
 
   const mode = segmented({ options: [{ value: 'suggested', label: 'Suggested' }, { value: 'own', label: 'My own' }], value: isOwn() ? 'own' : 'suggested',
     onchange: (v) => {
@@ -299,13 +297,13 @@ function goalsPage() {
     const small = h('small', unit);
     const big = h('span.ac-big', unset, amount, small);
     const field = numberField({ min, max: 9999, unit, label, onchange: (v) => {
-      if (v != null) saveTargets({ ...overrides(), [key]: Math.round(v) });
+      if (v != null) saveTargets({ ...me().overrides, [key]: Math.round(v) });
       refresh();
     } });
     const back = h('span');
     const reset = h('button.ac-reset', { type: 'button', onclick: () => {
       own = true;
-      saveTargets({ ...overrides(), [key]: null });
+      saveTargets({ ...me().overrides, [key]: null });
       refresh();
     } }, icon('undo'), back);
     return { key, unit, amount, unset, small, big, field, reset, back, el: h('div.ac-target', h('span.ac-label', label), big, field.el, reset) };
@@ -321,7 +319,7 @@ function goalsPage() {
       const read = (v) => (v == null || !whole ? v : Math.round(v));
       const field = numberField({ min, max, unit, label,
         oninput: (v) => { set(key, read(v)); refresh(); },
-        onchange: (v) => { if (v == null) { delete unsent.body[key]; refresh(); } else choose(key, read(v)); } });
+        onchange: (v) => { if (v == null) { delete unsent[key]; refresh(); } else choose(key, read(v)); } });
       return { key, label, field };
     });
 
@@ -355,7 +353,7 @@ function goalsPage() {
 
   function refresh() {
     const g = details();
-    const mine = overrides();
+    const mine = me().overrides;
     const suggested = complete(g) ? suggest(g) : {};
     const owned = isOwn();
     mode.value = owned ? 'own' : 'suggested';

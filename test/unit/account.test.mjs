@@ -95,7 +95,7 @@ async function open(t, route, change, { storage = {}, first = true } = {}) {
     history: { pushState() {}, replaceState() {} },
     requestAnimationFrame() {},
     addEventListener() {},
-    localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = v; } },
+    localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = v; }, removeItem: (k) => { delete storage[k]; } },
     createImageBitmap: async (file) => {
       if (!file.width) throw new Error('not a picture');
       return { width: file.width, height: file.height, close() {} };
@@ -103,6 +103,7 @@ async function open(t, route, change, { storage = {}, first = true } = {}) {
     document: {
       body,
       activeElement: body,
+      addEventListener() {},
       documentElement: new El('html'),
       createElement: (tag) => new El(tag),
       createTextNode: (text) => new Text(text),
@@ -203,6 +204,32 @@ test('the first activity level can be chosen by pressing where the slider stands
   assert.equal(p.sent()[0].args.activity, 0);
 });
 
+test('a refused first entry of body details keeps what was typed', async (t) => {
+  const p = await open(t, '#goals', newcomer);
+  p.button('Female').fire('click');
+  p.button('Maintain').fire('click');
+  p.named('Activity level').value = '2';
+  p.named('Activity level').fire('change');
+  p.enter('Age', '38');
+  p.enter('Height', '168');
+  p.enter('Weight', '65');
+  p.source.sends[0].reject(failure('refused', { code: 'invalid', snapshot: snapshot(newcomer, example.revision + 1) }));
+  await settle();
+  assert.equal(p.named('Weight').value, '65');
+  assert.match(p.toasts(), /Goals was not saved/);
+});
+
+test('body details sent later than typed give way to a newer change from elsewhere', async (t) => {
+  const p = await open(t, '#goals');
+  p.enter('Weight', '70');
+  p.source.sends[0].reject(failure('unreachable'));
+  await settle();
+  p.store.retry();
+  await p.answer((s) => { s.me.body.weightKg = 70; });
+  await p.arrive((s) => { s.me.body.weightKg = 72; });
+  assert.equal(p.named('Weight').value, '72');
+});
+
 test('a live change to the person leaves the field being typed in alone', async (t) => {
   const p = await open(t, '#goals');
   const weight = p.type('Weight', '7');
@@ -241,6 +268,20 @@ test('a change that is not saved says so, and says saved only once it is', async
   await p.answer((s) => { s.me.settings.appearance = 'dark'; });
   await settle();
   assert.match(p.toasts(), /(?<!Not )\bSaved/);
+});
+
+test('pressing Retry while the page is already sending again claims nothing', async (t) => {
+  const p = await open(t, '#settings');
+  p.button('Dark').fire('click');
+  p.source.sends[0].reject(failure('unreachable'));
+  await settle();
+  t.mock.timers.tick(1000);
+  assert.equal(p.source.sends.length, 2, 'the store has begun to send it again');
+  all(p.kit.shell.layer).find((el) => shown(el) === 'Retry').fire('click');
+  p.source.sends[1].reject(failure('unreachable'));
+  await settle();
+  assert.doesNotMatch(p.toasts(), /(?<!Not |not )\bSaved/);
+  assert.match(p.toasts(), /Still not saved/);
 });
 
 test('the household shows everyone, and a dash for a target nobody knows', async (t) => {
@@ -303,6 +344,18 @@ test('a large photo is made small before it is sent, and a refusal is told', asy
   p.source.uploads[0].reject(failure('refused', { code: 'invalid' }));
   await settle();
   assert.match(p.toasts(), /Picture not saved/);
+});
+
+test('a photo already small enough is still drawn again, so its original bytes are never sent', async (t) => {
+  const p = await open(t, '#profile');
+  const file = p.find((el) => el.attrs.type === 'file');
+  const original = { type: 'image/jpeg', width: 100, height: 80 };
+  file.files = [original];
+  file.fire('change');
+  await settle();
+  assert.equal(p.source.uploads.length, 1);
+  assert.notEqual(p.source.uploads[0].file, original);
+  assert.deepEqual(p.source.uploads[0].file, { type: 'image/webp', width: 100, height: 80 });
 });
 
 test('a file that is no picture is not sent', async (t) => {

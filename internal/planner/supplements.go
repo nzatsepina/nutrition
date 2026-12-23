@@ -77,9 +77,28 @@ func (d *supplementDetails) check(ctx context.Context, t *transaction) error {
 }
 
 func createSupplement(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
-	d, err := decode[supplementDetails](args)
+	// The screen names a new supplement itself, to show it before the answer comes. The colour it
+	// guesses is not taken.
+	d, err := decode[struct {
+		ID     string `json:"id"`
+		Colour int    `json:"colour"`
+		supplementDetails
+	}](args)
 	if err != nil {
 		return change{}, err
+	}
+	id := d.ID
+	if id == "" {
+		id = rand.Text()
+	} else {
+		_, _, err := readSupplement(ctx, t, id)
+		var unknown *Refusal
+		if !dishID.MatchString(id) || err == nil {
+			return change{}, refuse(Invalid)
+		}
+		if !errors.As(err, &unknown) {
+			return change{}, err
+		}
 	}
 	if err := d.check(ctx, t); err != nil {
 		return change{}, err
@@ -88,7 +107,6 @@ func createSupplement(ctx context.Context, t *transaction, args json.RawMessage)
 	if err != nil {
 		return change{}, err
 	}
-	id := rand.Text()
 	amounts, takers, err := d.encoded()
 	if err != nil {
 		return change{}, err

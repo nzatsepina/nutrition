@@ -56,6 +56,18 @@ func TestSupplementIsAddedEditedRemovedAndRestoredByAnyMember(t *testing.T) {
 	}
 }
 
+func TestSupplementKeepsTheIDTheScreenGaveItAndTheServersColour(t *testing.T) {
+	t.Parallel()
+	f, alexID, _ := pair(t)
+	f.must(t, alex, "supplement.create", `{"id":"0af3","colour":3,"name":"Zinc","serving":"tablet","perDay":1,
+		"takers":["`+alexID+`"],"amounts":{}}`)
+
+	got := f.see(t, context.Background(), alex).Supplements
+	if len(got) != 1 || got[0].ID != "0af3" || got[0].Colour != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestSupplementColoursRunOutAsNeutral(t *testing.T) {
 	t.Parallel()
 	f, alexID, _ := pair(t)
@@ -86,12 +98,16 @@ func TestSupplementThatMakesNoSenseIsRefused(t *testing.T) {
 		"nobody takes it": with(`["`+alexID+`"]`, `[]`),
 		"a stranger":      with(`["`+alexID+`"]`, `["nobody"]`),
 		"a negative":      with(`{}`, `{"zinc":-1}`),
-		"its own colour":  with(`"amounts":{}`, `"amounts":{},"colour":2`),
-		"its own id":      with(`"amounts":{}`, `"amounts":{},"id":"mine"`),
+		"a malformed id":  with(`"amounts":{}`, `"amounts":{},"id":"a/b"`),
 	} {
 		if _, err := f.do(alex, "supplement.create", args); code(err) != Invalid {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The same with nothing wrong is taken.
+	f.must(t, alex, "supplement.create", "{"+good+`,"id":"mine"}`)
+	if _, err := f.do(alex, "supplement.create", "{"+good+`,"id":"mine"}`); code(err) != Invalid {
+		t.Errorf("an id in use: %v", err)
 	}
 	for _, typ := range []string{"supplement.remove", "supplement.restore"} {
 		if _, err := f.do(alex, typ, `{"id":"nothing"}`); code(err) != NotFound {

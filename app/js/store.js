@@ -663,13 +663,15 @@ function dropStale() {
 
 function enqueue(changes) {
   // Behind a command that is waiting to be sent again, or with no connection, a new one is not saved either.
-  const stuck = !state.online || queue.some((c) => c.failed);
+  // While the waiting ones are on their way again, it is sent after them like any other.
+  const stuck = !state.online || (!sending && queue.some((c) => c.failed));
   const added = changes.map((c) => {
     const args = structuredClone(c.args);
     if (renamed.has(args.row)) args.row = renamed.get(args.row);
     if (c.type === 'shop.add') renamed.delete(`new:${args.name}`);
     const command = entry({ ...c, args, id: newId(), at: Date.now() });
-    command.failed = stuck;
+    // What it changes may not be saved yet, and then stays marked.
+    command.failed = stuck || queue.some((q) => q.failed && !q.done && q.key === command.key);
     keep(command);
     if (stuck) command.tell(false);
     return command;
@@ -758,8 +760,6 @@ export function retry() {
   if (leaving) return { ok: false, saved: 0, pending: 0, done: Promise.resolve({ ok: false, saved: 0, refused: 0, pending: 0 }) };
   const waiting = queue.filter((c) => c.failed && !c.done);
   const reachable = state.online && !!owner;
-  if (reachable) for (const c of waiting) c.failed = false;
-  if (recompute()) emitWhenStill();
   const done = pump().then(() => {
     const saved = waiting.filter((c) => c.done).length;
     const refused = waiting.filter((c) => c.refused).length;

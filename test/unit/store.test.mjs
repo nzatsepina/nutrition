@@ -1055,19 +1055,6 @@ test('news of a command given up waits for a press to end', async (t) => {
   assert.equal(emitted.count, 1);
 });
 
-test('a retry does not redraw under a press', async () => {
-  const { store, source, emitted } = await open();
-  store.toggleTick('r-beef');
-  source.sends[0].reject(unreachable());
-  await settle();
-  emitted.count = 0;
-  press('pointerdown');
-  store.retry();
-  assert.equal(emitted.count, 0);
-  press('pointercancel');
-  assert.equal(emitted.count, 1);
-});
-
 test('a change to a row whose add was refused counts as refused after a retry, not as waiting', async () => {
   const { store, source } = await open();
   store.send('shop.add', { name: 'Leeks', amount: '2', list: 'market' });
@@ -1162,4 +1149,41 @@ test('the preview can show one estimated dish and a person with no targets', asy
   const { first } = await preview('nogoals');
   assert.equal(first.dishes.filter((d) => d.estimated).length, 1);
   assert.deepEqual([first.me.body, first.people[0].targets], [null, { kcal: null, protein: null, fibre: null }]);
+});
+
+test('a change that was not saved stays marked while it is sent again, until the server answers', async () => {
+  const { store, source } = await open();
+  store.toggleTick('r-beef');
+  source.sends[0].reject(failure('unreachable'));
+  await settle();
+  store.retry();
+  assert.equal(store.isUnsaved('tick:r-beef'), true, 'sent again, not yet answered');
+  source.sends[1].reject(failure('unreachable'));
+  await settle();
+  store.retry();
+  source.sends[2].resolve(snapshot(43));
+  await settle();
+  assert.equal(store.isUnsaved('tick:r-beef'), false, 'confirmed');
+
+  store.setTaste('d-plov', 'love');
+  source.sends[3].reject(failure('unreachable'));
+  await settle();
+  store.retry();
+  source.sends[4].reject(failure('refused', { code: 'changed', snapshot: snapshot(44) }));
+  await settle();
+  assert.equal(store.isUnsaved('taste:d-plov'), false, 'refused');
+});
+
+test('a change made during a second send is marked only where it changes what is not saved', async () => {
+  const { store, source } = await open();
+  store.toggleTick('r-beef');
+  source.sends[0].reject(failure('unreachable'));
+  await settle();
+  store.retry();
+  assert.equal(store.toggleTick('r-beef').ok, true);
+  assert.equal(store.setTaste('d-plov', 'love').ok, true);
+  source.sends[1].resolve(snapshot(43));
+  await settle();
+  assert.equal(store.isUnsaved('tick:r-beef'), true, 'the row has a newer change still on its way');
+  assert.equal(store.isUnsaved('taste:d-plov'), false, 'a first send');
 });

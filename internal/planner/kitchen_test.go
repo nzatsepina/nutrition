@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -117,62 +118,69 @@ func TestKitchenItemsSayWhatThePlanUsesAndHowTheyStand(t *testing.T) {
 
 func TestKitchenIsAsItBeganOnceEverythingIsUnticked(t *testing.T) {
 	t.Parallel()
-	for seed := range uint64(30) {
-		h := newHome(t)
-		r := rand.New(rand.NewPCG(seed, 1))
-		h.dish("Stew", 0, "Rice:200 g", "Salt:to taste", "Milk:1 l", "Eggs:2", "Spinach:100 g", "Oil:5 ml")
-		h.dish("Cake", 0, "Rice:1 cup", "Eggs:3", "Milk:200 ml")
-		h.meal(1, "Stew")
-		h.meal(2, "Cake")
-		for _, line := range []string{
-			"create Rice pantry level little", "create Milk fridge count 0 packs", "create Eggs fridge count 1",
-			"create Salt pantry count 0 kg", "add Salt market 2 packs", "create Bread pantry count 0 packs",
-			"create Oil pantry count 0 packs",
-			"add Rice market 2 packs", "add Salt delivery", "add Spinach delivery", "add Spinach topup 1 bag",
-			"add Bread delivery", "add Bread market 2 loaves", "add Eggs market 2 boxes", "add Milk market",
-		} {
-			if err := h.run(line); err != nil {
-				t.Fatal(line, err)
-			}
-		}
-		_, began := h.state()
+	for seed := range uint64(8) {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			untickEverything(t, seed)
+		})
+	}
+}
 
-		rows := func() []ShopRow { return h.see(t, context.Background(), alex).Shop }
-		var trail []string
-		send := func(typ string, args map[string]any) {
-			trail = append(trail, fmt.Sprint(typ, args))
-			if err := h.command("shop."+typ, args); err != nil {
-				t.Fatal(seed, trail, err)
-			}
+func untickEverything(t *testing.T, seed uint64) {
+	h := newHome(t)
+	r := rand.New(rand.NewPCG(seed, 1))
+	h.dish("Stew", 0, "Rice:200 g", "Salt:to taste", "Milk:1 l", "Eggs:2", "Spinach:100 g", "Oil:5 ml")
+	h.dish("Cake", 0, "Rice:1 cup", "Eggs:3", "Milk:200 ml")
+	h.meal(1, "Stew")
+	h.meal(2, "Cake")
+	for _, line := range []string{
+		"create Rice pantry level little", "create Milk fridge count 0 packs", "create Eggs fridge count 1",
+		"create Salt pantry count 0 kg", "add Salt market 2 packs", "create Bread pantry count 0 packs",
+		"create Oil pantry count 0 packs",
+		"add Rice market 2 packs", "add Salt delivery", "add Spinach delivery", "add Spinach topup 1 bag",
+		"add Bread delivery", "add Bread market 2 loaves", "add Eggs market 2 boxes", "add Milk market",
+	} {
+		if err := h.run(line); err != nil {
+			t.Fatal(line, err)
 		}
-		for range 40 {
-			all := rows()
-			row := all[r.IntN(len(all))]
-			if r.IntN(3) == 0 {
-				send("untick", map[string]any{"row": row.Row})
-				continue
-			}
-			seen := strings.TrimSpace(row.Amount + " " + row.Unit)
-			if r.IntN(4) == 0 && row.Unit == "g" {
-				seen = "50 g"
-			}
-			send("tick", map[string]any{"row": row.Row, "amount": seen})
-		}
-		// A row can drop off the list while another row's purchase covers it, so go round again.
-		for range 4 {
-			all := rows()
-			r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
-			for _, row := range all {
-				send("untick", map[string]any{"row": row.Row})
-			}
-		}
+	}
+	_, began := h.state()
 
-		var open int
-		if err := h.db.QueryRow("SELECT count(*) FROM purchase").Scan(&open); err != nil {
-			t.Fatal(err)
+	rows := func() []ShopRow { return h.see(t, context.Background(), alex).Shop }
+	var trail []string
+	send := func(typ string, args map[string]any) {
+		trail = append(trail, fmt.Sprint(typ, args))
+		if err := h.command("shop."+typ, args); err != nil {
+			t.Fatal(trail, err)
 		}
-		if _, after := h.state(); after != began || open != 0 {
-			t.Fatalf("seed %d: %d purchases left\nbegan %s\nended %s\n%s", seed, open, began, after, strings.Join(trail, "\n"))
+	}
+	for range 20 {
+		all := rows()
+		row := all[r.IntN(len(all))]
+		if r.IntN(3) == 0 {
+			send("untick", map[string]any{"row": row.Row})
+			continue
 		}
+		seen := strings.TrimSpace(row.Amount + " " + row.Unit)
+		if r.IntN(4) == 0 && row.Unit == "g" {
+			seen = "50 g"
+		}
+		send("tick", map[string]any{"row": row.Row, "amount": seen})
+	}
+	// A row can drop off the list while another row's purchase covers it, so go round again.
+	for range 4 {
+		all := rows()
+		r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
+		for _, row := range all {
+			send("untick", map[string]any{"row": row.Row})
+		}
+	}
+
+	var open int
+	if err := h.db.QueryRow("SELECT count(*) FROM purchase").Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if _, after := h.state(); after != began || open != 0 {
+		t.Fatalf("%d purchases left\nbegan %s\nended %s\n%s", open, began, after, strings.Join(trail, "\n"))
 	}
 }

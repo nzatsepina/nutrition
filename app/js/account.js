@@ -676,6 +676,7 @@ export function mount() {
   });
   // They are never stored, so leaving the page would lose them.
   globalThis.window?.addEventListener('beforeunload', (e) => {
+    if (store.isLeaving()) unsent = {};
     if (!Object.keys(unsent).length) return;
     e.preventDefault();
     e.returnValue = '';

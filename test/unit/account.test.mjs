@@ -572,3 +572,18 @@ test('body details on their way when another signs in are not taken back', async
   await p.arrive(otherPerson);
   assert.equal(leaving(), false);
 });
+
+test('leaving for another person\'s page asks about nothing typed by the one before', async (t) => {
+  const p = await open(t, '#goals');
+  p.source.online(false);
+  p.enter('Weight', '70');
+  let reloads = 0;
+  let asked;
+  location.reload = () => { reloads++; asked = leaving(); };
+  p.source.online(true);
+  for (let answered = 1; answered < p.source.loads.length; answered++) {
+    p.source.loads[answered](snapshot(otherPerson, example.revision + 5));
+    await settle();
+  }
+  assert.deepEqual([reloads, asked], [1, false]);
+});

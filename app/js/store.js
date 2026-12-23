@@ -482,6 +482,8 @@ export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16))
 
 export const isOffline = () => !state.online;
 export const canChange = (kind) => !leaving && !state.expired && (state.online || OFFLINE_OK.includes(kind));
+// True once a reload for another person is asked for: nothing may stand in its way.
+export const isLeaving = () => leaving;
 export const isUnsaved = (key) => state.unsaved.some((e) => e.key === key);
 
 // For an action that cannot be done now: says why and returns true. False when it can go ahead.

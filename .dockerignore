@@ -2,6 +2,7 @@
 !go.mod
 !go.sum
 !cmd/nutrition
+!cmd/internal
 !internal
 !app
 app/viewer.html

@@ -10,7 +10,14 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    tmpfs:
+      - /tmp # SQLite spills large temporary files here
+    volumes:
+      - nutrition-data:/data # the database and its daily backups
     env_file: .env
     ports:
       - "127.0.0.1:8090:8080" # plain HTTP: put the tunnel or proxy in front
     # The image's own health check applies: /nutrition health.
+
+volumes:
+  nutrition-data:

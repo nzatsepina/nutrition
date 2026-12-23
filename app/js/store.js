@@ -429,11 +429,13 @@ export function applyCommand(s, { type, args, as }) {
       s.shop = s.shop?.filter((r) => r.row !== a.row || r.needs.length || r.ticked);
       if (row()) row().added = false;
       break;
-    case 'shop.add':
-      if (s.shop && !s.shop.some((r) => nameKey(r.name) === nameKey(a.name))) {
-        s.shop.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', buy: a.amount, list: a.list, ticked: false, added: true, needs: [] });
-      }
+    case 'shop.add': {
+      const listed = s.shop?.find((r) => nameKey(r.name) === nameKey(a.name));
+      // A row the server has not named yet holds only what was typed, so the last add is what it shows.
+      if (listed?.row.startsWith('new:')) Object.assign(listed, { amount: a.amount, buy: a.amount, list: a.list || listed.list });
+      else if (!listed) s.shop?.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', buy: a.amount, list: a.list, ticked: false, added: true, needs: [] });
       break;
+    }
     case 'dish.create':
       put(s.dishes, { oneLine: '', serves: null, cookMin: null, kcal: null, protein: null, fibre: null, fat: null, carb: null, estimated: false, vitamins: {}, ingredients: [], steps: [], suits: [], removed: false, newToYou: false, ...a });
       break;

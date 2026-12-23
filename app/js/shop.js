@@ -289,7 +289,7 @@ function buildRow(key) {
     // tag names the row's list where more than one is in view.
     update(row, tag, dayLabel) {
       // An added item is under `shop:` until the server has named its row.
-      const unsaved = ['tick', 'row'].some((kind) => store.isUnsaved(`${kind}:${key}`)) || store.isUnsaved(`shop:${row.name}`);
+      const unsaved = ['tick', 'row'].some((kind) => store.isUnsaved(`${kind}:${key}`)) || store.getState().unsaved.some(({ key: waiting }) => waiting.startsWith('shop:') && store.nameKey(waiting.slice(5)) === store.nameKey(row.name));
       const days = row.needs.slice(0, 4).map((n) => [n.dishName, dayLabel(n.date)]);
       const next = JSON.stringify([row.name, row.ticked, row.buy, days, tag, unsaved]);
       if (next === seen) return;

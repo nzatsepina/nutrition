@@ -633,3 +633,25 @@ test('Remove finds a row the server has named since its options opened', async (
   button('Remove', form).click();
   assert.deepEqual(commands(source).filter(([type]) => type === 'shop.remove'), []);
 });
+
+test('a name added while the server does not answer marks the row that holds it, however it is spelt', async () => {
+  const { source, page } = await open((s) => { s.shop.find((r) => r.row === 'r-coffee').name = 'Grapes'; });
+  $('.shop-all', page).click();
+  store.send('shop.add', { name: 'grape', amount: '1 kg', list: '' });
+  source.sends[0].reject(new Error('not reached'));
+  await settle();
+  assert.match(rowOf(page, 'r-coffee').textContent, /Not saved/);
+});
+
+test('adding a new name again before it is saved shows the new amount and marks the row', async () => {
+  const { source, page } = await open();
+  $('.shop-all', page).click();
+  store.send('shop.add', { name: 'Tea', amount: '1 box', list: 'market' });
+  source.sends[0].reject(new Error('not reached'));
+  await settle();
+  store.send('shop.add', { name: 'tea', amount: '3 box', list: '' });
+  const row = rowOf(page, 'new:Tea');
+  assert.equal($('.shop-qty', row).textContent, '3 box');
+  assert.match(row.textContent, /Market.*Not saved|Not saved.*Market/);
+  assert.equal(keys(page).filter((key) => key.startsWith('new:')).length, 1);
+});

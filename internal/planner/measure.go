@@ -13,10 +13,12 @@ var spoonfuls = map[string]int64{"cup": 250, "tbsp": 15, "tablespoon": 15, "tsp"
 
 // known says by the end of a food's name whether it is bought by weight or by volume: the grams in
 // a litre of it, as amount.Key writes the name, or 0 for a liquid. The grams are those of the
-// heaviest kind, so that enough is bought.
+// heaviest usual kind, such as steel-cut oats, so that enough is bought.
 var known = map[string]int64{
-	"flour": 670, "sugar": 950, "salt": 1380, "honey": 1450, "butter": 1000, "peanut butter": 1150, "rice": 850,
-	"oat": 600, "paste": 1350, "guava paste": 1700,
+	"flour": 670, "sugar": 950, "salt": 1380, "honey": 1450, "butter": 1000, "rice": 850, "oat": 700,
+	"peanut butter": 1150, "almond butter": 1150, "cashew butter": 1150, "hazelnut butter": 1150, "nut butter": 1150,
+	"walnut butter": 1150, "pecan butter": 1150, "pistachio butter": 1150, "macadamia butter": 1150,
+	"paste": 1350, "guava paste": 1700,
 	"oil": 0, "milk": 0, "water": 0, "cream": 0, "vinegar": 0, "stock": 0, "broth": 0, "sauce": 0, "juice": 0,
 }
 

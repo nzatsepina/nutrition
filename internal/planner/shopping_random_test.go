@@ -483,7 +483,10 @@ func held(s scene, row string) (milli int64) {
 func (h *randomHome) checkPack(row ShopRow, was scene) {
 	h.t.Helper()
 	shown := h.now.shop[row.Row]
-	if got := strings.TrimSpace(shown.Amount + " " + shown.Unit); !shown.Ticked || got != row.Buy {
+	asked, counted := h.asks(was, row.Row)
+	// A need that food in another unit covered is asked for once something is counted in its own.
+	guessed := !counted && asked == was.left[row.Row] && len(row.Needs) > 0
+	if got := strings.TrimSpace(shown.Amount + " " + shown.Unit); !guessed && (!shown.Ticked || got != row.Buy) {
 		h.fail("%s bought is %+v", row.Buy, shown)
 	}
 	buy, numbered := amount.Read(row.Buy)
@@ -493,7 +496,6 @@ func (h *randomHome) checkPack(row ShopRow, was scene) {
 	if got := held(h.now, row.Row) - held(was, row.Row); got < buy.Milli-9 || got > buy.Milli {
 		h.fail("%s bought put %d into the kitchen", row.Buy, got)
 	}
-	asked, _ := h.asks(was, row.Row)
 	rest := (buy.Milli - asked) / 10
 	if rest <= 0 || asked == was.left[row.Row] {
 		return

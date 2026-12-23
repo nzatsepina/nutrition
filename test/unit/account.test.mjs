@@ -1,0 +1,336 @@
+// The account pages on the real store, a source answered by hand and a small stand-in for the
+// document. How they look, and how a real browser lays focus and blur, is not shown here.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+
+// Each test gets a kit, a store and pages of its own.
+let world = 0;
+registerHooks({
+  resolve(specifier, context, next) {
+    const found = next(specifier, context);
+    if (!/\/app\/js\/(kit|store|account)\.js$/.test(found.url)) return found;
+    return { ...found, url: `${found.url}?${world}` };
+  },
+});
+
+let changes = 0; // how often anything on the page was written
+
+class Node {}
+class Text extends Node {
+  constructor(text) { super(); this.textContent = text; }
+}
+class El extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, { tag, childNodes: [], parent: null, root: false, attrs: {}, listeners: {}, dataset: {}, files: [], _value: '' });
+    const names = new Set();
+    this.classList = {
+      add: (...n) => n.forEach((x) => names.add(x)),
+      remove: (...n) => n.forEach((x) => names.delete(x)),
+      contains: (n) => names.has(n),
+      toggle: (n, on = !names.has(n)) => (on ? names.add(n) : names.delete(n)),
+    };
+    this.style = { setProperty() {} };
+  }
+  get value() {
+    if (this.tag === 'select' && this._value === '') return this.childNodes.find((o) => 'selected' in o.attrs)?.value ?? '';
+    return this._value;
+  }
+  set value(v) { changes++; this._value = String(v); }
+  get textContent() { return this.childNodes.map((k) => k.textContent).join(''); }
+  set textContent(v) { changes++; this.childNodes = [new Text(String(v))]; }
+  append(...kids) { changes++; for (const k of kids) { k.parent = this; this.childNodes.push(k); } }
+  replaceChildren(...kids) { this.childNodes = []; this.append(...kids); }
+  replaceWith(other) {
+    changes++;
+    const at = this.parent.childNodes;
+    at[at.indexOf(this)] = other;
+    other.parent = this.parent;
+    this.parent = null;
+  }
+  remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((k) => k !== this); this.parent = null; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get isConnected() { return this.root || !!this.parent?.isConnected; }
+  contains(other) { return other === this || this.childNodes.some((k) => k.contains?.(other)); }
+  setAttribute(k, v) { changes++; this.attrs[k] = String(v); if (k === 'hidden') this.hidden = true; }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  getBoundingClientRect() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+  focus() { document.activeElement = this; }
+  blur() { document.activeElement = document.body; this.fire('blur'); }
+  fire(type) { for (const fn of this.listeners[type] ?? []) fn({ target: this }); }
+  getContext() { return { drawImage() {} }; }
+  toBlob(done, type) { done({ type, width: this.width, height: this.height }); }
+}
+
+const all = (el) => (el instanceof El ? [el, ...el.childNodes.flatMap(all)] : []);
+const shown = (el) => (el.hidden ? '' : el instanceof El ? el.childNodes.map(shown).join(' ') : el.textContent).replace(/\s+/g, ' ').trim();
+
+const example = JSON.parse(readFileSync(new URL('../../internal/planner/testdata/snapshot.json', import.meta.url), 'utf8'));
+const snapshot = (change, revision = example.revision) => {
+  const s = { ...structuredClone(example), revision };
+  change?.(s);
+  return s;
+};
+const newcomer = (s) => {
+  s.me.body = null;
+  s.me.overrides = { kcal: null, protein: null, fibre: null };
+  s.people[0].targets = { kcal: null, protein: null, fibre: null };
+};
+
+const settle = () => new Promise((r) => setImmediate(r));
+const failure = (kind, more) => Object.assign(new Error(kind), { kind, ...more });
+
+// A page open at this route, on the household as `change` leaves it.
+async function open(t, route, change, { storage = {}, first = true } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  world++;
+  const byId = {};
+  const body = Object.assign(new El('body'), { root: true });
+  Object.assign(globalThis, {
+    Node,
+    window: new EventTarget(),
+    location: { pathname: '/', search: '', hash: route },
+    history: { pushState() {}, replaceState() {} },
+    requestAnimationFrame() {},
+    addEventListener() {},
+    localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = v; } },
+    createImageBitmap: async (file) => {
+      if (!file.width) throw new Error('not a picture');
+      return { width: file.width, height: file.height, close() {} };
+    },
+    document: {
+      body,
+      activeElement: body,
+      documentElement: new El('html'),
+      createElement: (tag) => new El(tag),
+      createTextNode: (text) => new Text(text),
+      getElementById: (id) => {
+        if (!byId[id]) body.append((byId[id] = new El('div')));
+        return byId[id];
+      },
+    },
+  });
+  const store = await import('../../app/js/store.js');
+  const kit = await import('../../app/js/kit.js');
+  const account = await import('../../app/js/account.js');
+
+  const source = {
+    loads: [], sends: [], uploads: [],
+    load: () => new Promise((resolve) => source.loads.push(resolve)),
+    send: (command) => new Promise((resolve, reject) => source.sends.push({ command, resolve, reject })),
+    upload: (file) => new Promise((resolve, reject) => source.uploads.push({ file, resolve, reject })),
+    listen: (revision) => { source.revision = revision; return () => {}; },
+  };
+  store.onNotice(({ message }) => kit.toast(message));
+  const loaded = store.start(source);
+  account.mount();
+  if (first) {
+    source.loads[0](snapshot(change));
+    await loaded;
+    kit.startRouting();
+  }
+
+  const page = () => kit.shell.pages.childNodes.at(-1);
+  const find = (test) => {
+    const el = all(page()).find(test);
+    assert.ok(el, 'no such element on the page');
+    return el;
+  };
+  const named = (name) => find((el) => el.attrs['aria-label'] === name);
+  const button = (text) => find((el) => el.tag === 'button' && shown(el) === text);
+  const type = (name, value) => {
+    const input = named(name);
+    input.focus();
+    input.value = value;
+    input.fire('input');
+    return input;
+  };
+  const enter = (name, value) => type(name, value).fire('change');
+  // Answers the latest command with the household as it then is.
+  const answer = async (next) => {
+    source.sends.at(-1).resolve(snapshot(next, example.revision + source.sends.length));
+    await settle();
+  };
+  const arrive = async (next, revision = example.revision + 10) => {
+    source.revision(revision);
+    source.loads.at(-1)(snapshot(next, revision));
+    await settle();
+  };
+  const toasts = () => shown(kit.shell.layer);
+  const sent = () => source.sends.map((s) => ({ type: s.command.type, args: s.command.args }));
+  return { store, kit, source, storage, page, find, named, button, type, enter, answer, arrive, toasts, sent, load: (s) => source.loads[0](s) };
+}
+
+const targets = (p) => all(p.page()).filter((el) => el.classList.contains('ac-target')).map(shown);
+
+test('goals of a person with no body details open empty, with no number made up', async (t) => {
+  const p = await open(t, '#goals', newcomer);
+  assert.deepEqual(targets(p), ['Calories Not set', 'Protein Not set', 'Fibre Not set']);
+  for (const name of ['Age', 'Height', 'Weight']) assert.equal(p.named(name).value, '');
+  assert.equal(all(p.page()).filter((el) => el.attrs['aria-checked'] === 'true' && /^(Female|Male|Lose|Maintain|Gain)$/.test(shown(el))).length, 0);
+  assert.doesNotMatch(shown(p.page()), /NaN|null|undefined|Mostly sitting|Healthy/);
+});
+
+test('body details are sent once all are there, and nothing typed is lost meanwhile', async (t) => {
+  const p = await open(t, '#goals', newcomer);
+  p.button('Female').fire('click');
+  p.enter('Age', '38');
+  p.enter('Height', '168');
+  p.button('Maintain').fire('click');
+  p.named('Activity level').value = '2';
+  p.named('Activity level').fire('change');
+  assert.equal(p.source.sends.length, 0);
+
+  await p.arrive((s) => { newcomer(s); s.me.name = 'Alexandra'; });
+  assert.equal(p.named('Age').value, '38');
+
+  p.type('Weight', '65');
+  assert.deepEqual(targets(p), ['Calories 1,750 kcal', 'Protein 85 g', 'Fibre 25 g'], 'worked out while typing');
+  p.named('Weight').fire('change');
+  assert.deepEqual(p.sent(), [{ type: 'me.body', args: { sex: 'female', age: 38, heightCm: 168, weightKg: 65, activity: 2, aim: 'maintain', pace: null } }]);
+});
+
+test('the first activity level can be chosen by pressing where the slider stands', async (t) => {
+  const p = await open(t, '#goals', newcomer);
+  p.button('Male').fire('click');
+  p.button('Gain').fire('click');
+  p.enter('Age', '25');
+  p.enter('Height', '175');
+  p.enter('Weight', '70');
+  p.named('Activity level').fire('click');
+  assert.equal(p.sent()[0].args.activity, 0);
+});
+
+test('a live change to the person leaves the field being typed in alone', async (t) => {
+  const p = await open(t, '#goals');
+  const weight = p.type('Weight', '7');
+  await p.arrive((s) => { s.me.body.age = 39; s.me.body.weightKg = 66; });
+  assert.equal(weight.value, '7');
+  assert.equal(document.activeElement, weight);
+  assert.equal(p.named('Age').value, '39');
+});
+
+test('a change to something a page does not show draws nothing', async (t) => {
+  const p = await open(t, '#goals');
+  const before = changes;
+  await p.arrive((s) => { s.people[1].name = 'Sammy'; });
+  assert.equal(changes, before);
+});
+
+test('one target of one\'s own is sent with the other two as they are, and going back sends none', async (t) => {
+  const p = await open(t, '#goals', (s) => { s.me.overrides = { kcal: 1800, protein: null, fibre: null }; });
+  p.enter('Fibre', '30');
+  assert.deepEqual(p.sent()[0], { type: 'me.targets', args: { kcal: 1800, protein: null, fibre: 30 } });
+  await p.answer((s) => { s.me.overrides = { kcal: 1800, protein: null, fibre: 30 }; });
+  p.button('Suggested').fire('click');
+  await p.answer();
+  assert.deepEqual(p.sent()[1], { type: 'me.targets', args: { kcal: null, protein: null, fibre: null } });
+});
+
+test('a change that is not saved says so, and says saved only once it is', async (t) => {
+  const p = await open(t, '#settings');
+  p.button('Dark').fire('click');
+  p.source.sends[0].reject(failure('unreachable'));
+  await settle();
+  assert.match(p.toasts(), /Not saved/);
+  all(p.kit.shell.layer).find((el) => shown(el) === 'Retry').fire('click');
+  assert.doesNotMatch(p.toasts(), /(?<!Not )\bSaved/);
+  await settle();
+  await p.answer((s) => { s.me.settings.appearance = 'dark'; });
+  await settle();
+  assert.match(p.toasts(), /(?<!Not )\bSaved/);
+});
+
+test('the household shows everyone, and a dash for a target nobody knows', async (t) => {
+  const p = await open(t, '#household');
+  const rows = all(p.page()).filter((el) => el.classList.contains('ac-person'));
+  assert.equal(rows.length, 3);
+  assert.match(shown(rows[2]), /Robin.*Calories –.*Protein –.*Fibre –/);
+});
+
+test('a refused change of role shows the role that holds', async (t) => {
+  const p = await open(t, '#household');
+  const select = p.named('Sam, role');
+  select.value = 'admin';
+  select.fire('change');
+  assert.deepEqual(p.sent(), [{ type: 'member.role', args: { person: 'p-sam', role: 'admin' } }]);
+  p.source.sends[0].reject(failure('refused', { code: 'not-allowed', snapshot: snapshot((s) => { s.me.role = 'member'; }, example.revision + 1) }));
+  await settle();
+  assert.match(p.toasts(), /Role was not saved/);
+  assert.equal(all(p.page()).filter((el) => el.tag === 'select').length, 0, 'no longer an admin');
+  assert.match(shown(p.page()), /Sam Member/);
+});
+
+test('a supplement needs a taker, and is added without choosing its colour', async (t) => {
+  const p = await open(t, '#supplement');
+  p.type('Name', 'Zinc');
+  p.type('Serving', 'tablet');
+  const save = all(p.page()).find((el) => shown(el) === 'Save');
+  const alex = p.button('Alex');
+  alex.fire('click');
+  assert.equal(save.disabled, true);
+  alex.fire('click');
+  assert.equal(save.disabled, false);
+  save.fire('click');
+  const [{ type, args }] = p.sent();
+  assert.equal(type, 'supplement.create');
+  const { id, ...rest } = args;
+  assert.match(id, /^[A-Za-z0-9_-]{1,64}$/);
+  assert.deepEqual(rest, { name: 'Zinc', serving: 'tablet', perDay: 1, takers: ['p-alex'], amounts: {} });
+});
+
+test('a removed supplement is said to be removed once saved, and can be brought back', async (t) => {
+  const p = await open(t, '#supplement/s-omega');
+  p.button('Remove').fire('click');
+  await settle();
+  assert.doesNotMatch(p.toasts(), /removed/);
+  await p.answer((s) => { s.supplements.pop(); });
+  assert.match(p.toasts(), /Omega-3 removed/);
+  all(p.kit.shell.layer).find((el) => shown(el) === 'Undo').fire('click');
+  assert.deepEqual(p.sent().map((s) => s.type), ['supplement.remove', 'supplement.restore']);
+  assert.match(shown(p.kit.shell.pages.childNodes[0]), /Omega-3/, 'back in the list under it');
+});
+
+test('a large photo is made small before it is sent, and a refusal is told', async (t) => {
+  const p = await open(t, '#profile');
+  const file = p.find((el) => el.attrs.type === 'file');
+  file.files = [{ width: 4000, height: 3000 }];
+  file.fire('change');
+  await settle();
+  assert.deepEqual(p.source.uploads[0].file, { type: 'image/webp', width: 512, height: 384 });
+  p.source.uploads[0].reject(failure('refused', { code: 'invalid' }));
+  await settle();
+  assert.match(p.toasts(), /Picture not saved/);
+});
+
+test('a file that is no picture is not sent', async (t) => {
+  const p = await open(t, '#profile');
+  const file = p.find((el) => el.attrs.type === 'file');
+  file.files = [{}];
+  file.fire('change');
+  await settle();
+  assert.equal(p.source.uploads.length, 0);
+  assert.match(p.toasts(), /could not be read/);
+});
+
+test('a name is saved when the field is left, and an emptied one is put back', async (t) => {
+  const p = await open(t, '#profile');
+  const name = p.named('Name');
+  p.type('Name', '   ');
+  name.blur();
+  assert.equal(name.value, 'Alex');
+  p.type('Name', ' Sasha ');
+  name.blur();
+  assert.deepEqual(p.sent(), [{ type: 'me.profile', args: { name: 'Sasha' } }]);
+});
+
+test('the appearance last saved is worn until the first snapshot, which then decides', async (t) => {
+  const p = await open(t, '#', undefined, { storage: { appearance: 'dark' }, first: false });
+  assert.equal(document.documentElement.dataset.theme, 'dark');
+  p.load(snapshot((s) => { s.me.settings.appearance = 'light'; }));
+  await settle();
+  assert.equal(document.documentElement.dataset.theme, 'light');
+  assert.equal(p.storage.appearance, 'light');
+});

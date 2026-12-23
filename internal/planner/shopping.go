@@ -452,10 +452,8 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 			total := q
 			// What was just typed is what is left to buy, on top of what is bought already.
 			if known {
-				if len(r.needs) == 0 {
-					if err := unclaim(ctx, t, r); err != nil {
-						return false, err
-					}
+				if err := unclaim(ctx, t, r); err != nil {
+					return false, err
 				}
 				total, _ = amount.Add(q, r.bought())
 			}
@@ -484,14 +482,15 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 	})
 }
 
-// unclaim cuts what the purchases of a row nothing needs count as bought down to what was added.
-// The rest was bought for meals that are gone, and would otherwise be asked for again on untick.
+// unclaim cuts what a row's purchases count as bought down to the larger of what is needed and what
+// was added. The rest was bought for meals that are gone, and would be asked for again on untick.
 func unclaim(ctx context.Context, t *transaction, r *shopRow) error {
-	excess := r.bought()
+	var asked amount.Quantity
 	if r.added != nil {
-		asked, _ := joined(r.added.amount, r.added.unit)
-		excess, _ = amount.Sub(excess, asked)
+		asked, _ = joined(r.added.amount, r.added.unit)
 	}
+	excess := r.bought()
+	excess.Milli -= max(asked.Milli, r.quantity.Milli)
 	for i := len(r.open) - 1; i >= 0 && excess.Milli > 0; i-- {
 		p := &r.open[i]
 		q, ok := p.quantity()

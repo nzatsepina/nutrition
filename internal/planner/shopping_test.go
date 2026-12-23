@@ -739,6 +739,33 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "remove Flour", kitchen: "Flour pantry 500 g"},
 			},
 		},
+		"a need that only shrank keeps its share of what was bought": {
+			func(h *home) {
+				h.dish("Stew", 0, "Flour:500 g")
+				h.dish("Soup", 0, "Flour:500 g")
+				h.meal(1, "Stew")
+				h.meal(2, "Soup")
+			},
+			[]step{
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry 1000 g"},
+				{do: "unplan Soup", list: "x Flour 1 kg delivery", kitchen: "Flour pantry 1000 g"},
+				{do: "add Flour delivery 300 g", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 1000 g"},
+				{do: "untick Flour", list: "-+ Flour 800 g delivery"},
+			},
+		},
+		"a need in another unit than what is held makes an item of its own": {
+			func(h *home) {
+				h.dish("Bread", 0, "Flour:500 g")
+				h.dish("Cake", 0, "Flour:2 cups")
+				h.meal(1, "Bread")
+				h.meal(2, "Cake")
+			},
+			[]step{
+				{do: "create Flour pantry count 500 g", list: "- Flour 2 cups delivery", kitchen: "Flour pantry 500 g"},
+				{do: "tick Flour", list: "x Flour 2 cups delivery", kitchen: "Flour pantry 2 cups; Flour pantry 500 g"},
+				{do: "untick Flour", list: "- Flour 2 cups delivery", kitchen: "Flour pantry 500 g"},
+			},
+		},
 		"a row the list no longer has cannot be moved": {
 			func(*home) {},
 			[]step{

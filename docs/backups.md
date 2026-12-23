@@ -7,10 +7,20 @@ day.
 The copies sit beside the data, so losing the disk loses both. To copy them off:
 
 ```sh
-docker compose -f deploy/docker-compose.example.yml cp nutrition:/data/backups ./nutrition-backups
+docker compose -f deploy/docker-compose.example.yml cp nutrition:/data/backups/. ./nutrition-backups
 ```
 
 They hold everyone's email addresses and body details, unencrypted.
+
+## After the disk is lost
+
+Put the copies you took off into a new volume, then [restore one](#restore-a-copy):
+
+```sh
+docker compose -f deploy/docker-compose.example.yml up --no-start
+docker run --rm -v nutrition_nutrition-data:/data -v "$PWD/nutrition-backups:/from:ro" alpine sh -c '
+  mkdir -p /data/backups && cp /from/*.db /data/backups/ && chown -R 65532:65532 /data'
+```
 
 ## Restore a copy
 

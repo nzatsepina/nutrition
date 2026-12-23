@@ -33,6 +33,7 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	reserve(all, rows)
 	keys := make([]string, 0, len(rows))
 	for key, r := range rows {
 		if len(r.needs) > 0 {
@@ -91,7 +92,7 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 		case mine != nil:
 			need = shown(mine)
 			_, covered := lacking(all, mine.name, mine.quantity, true)
-			item.Standing = standing(covered, total > 0)
+			item.Standing = standing(covered, atHome(total))
 		case other != nil:
 			need = shown(other)
 			_, covered := lacking(all, other.name, other.quantity, other.numbered)

@@ -16,6 +16,29 @@ type stock struct {
 	id, name, key, place, kind, unit, level string
 	useSoon                                 bool
 	milli                                   int64 // of g, ml, a piece or the unit
+	spare                                   int64 // what of it no need in its unit takes
+	claimed                                 bool  // a need is in its unit
+}
+
+// atHome reports whether an amount is something: under a hundredth is not.
+func atHome(milli int64) bool { return milli >= 10 }
+
+// reserve sets aside what each numbered need takes of the items counted in its unit, so that only
+// what is left covers a need in another.
+func reserve(kitchen []stock, rows map[string]*shopRow) {
+	for _, r := range rows {
+		if len(r.needs) == 0 || !r.numbered {
+			continue
+		}
+		left := r.quantity.Milli
+		for i := range kitchen {
+			s := &kitchen[i]
+			if s.key == amount.Key(r.name) && s.kind == KindCount && amount.Comparable(r.quantity, s.quantity()) {
+				taken := min(left, s.spare)
+				s.claimed, s.spare, left = true, s.spare-taken, left-taken
+			}
+		}
+	}
 }
 
 // quantity of a counted item.
@@ -60,7 +83,7 @@ func readStock(ctx context.Context, t *transaction) ([]stock, error) {
 		if err := rows.Scan(&s.id, &s.name, &s.place, &s.useSoon, &s.kind, &s.milli, &s.unit, &s.level); err != nil {
 			return nil, err
 		}
-		s.key = amount.Key(s.name)
+		s.key, s.spare = amount.Key(s.name), s.milli
 		all = append(all, s)
 	}
 	return all, rows.Err()
@@ -70,7 +93,7 @@ var levels = []string{LevelNone, LevelAlmostNone, LevelLittle, LevelSome, LevelP
 
 // lacking is what the kitchen lacks of a need: the need less the counted items that compare, or
 // all of it or nothing when none does. Less than a hundredth short is not short: meals eaten one
-// by one round up, and leave a trace under what the rest of them need.
+// by one leave the kitchen a trace under what the rest of them need.
 func lacking(kitchen []stock, name string, need amount.Quantity, numbered bool) (short amount.Quantity, covered bool) {
 	short = need
 	compared, some := false, false
@@ -81,9 +104,11 @@ func lacking(kitchen []stock, name string, need amount.Quantity, numbered bool) 
 			some = some || s.level == LevelSome || s.level == LevelPlenty
 		case numbered && amount.Comparable(need, s.quantity()):
 			compared = true
-			short, _ = amount.Sub(short, s.quantity())
+			if atHome(s.milli) {
+				short, _ = amount.Sub(short, s.quantity())
+			}
 		default:
-			some = some || s.milli > 0
+			some = some || atHome(s.spare)
 		}
 	}
 	if compared && short.Milli >= 10 {
@@ -97,7 +122,7 @@ func lacking(kitchen []stock, name string, need amount.Quantity, numbered bool) 
 }
 
 // stockUp puts a purchase into the kitchen and records on it exactly what that changed.
-func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, q amount.Quantity, numbered bool) error {
+func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, q amount.Quantity, numbered, short bool) error {
 	var comparable, byLevel, empty *stock
 	held := false
 	for i := range kitchen {
@@ -108,7 +133,8 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, 
 			byLevel = cmp.Or(byLevel, s)
 		case numbered && amount.Comparable(q, s.quantity()):
 			comparable = cmp.Or(comparable, s)
-		case s.milli == 0:
+		// An item a need counts in is not the place for a thing with no number.
+		case !atHome(s.milli) && (numbered || !s.claimed):
 			empty = cmp.Or(empty, s)
 		default:
 			held = true
@@ -142,7 +168,7 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, 
 		_, err := t.ExecContext(ctx, "UPDATE kitchen SET kind = ?, amount = NULL, unit = '', level = ? WHERE id = ?",
 			KindLevel, LevelPlenty, empty.id)
 		return err
-	case held && !numbered:
+	case held && !numbered && !short:
 		// Nothing says how much to add to what is there.
 		return nil
 	}
@@ -198,7 +224,7 @@ func unitBack(ctx context.Context, t *transaction, p purchase, kind string, mill
 		return kind, milli, err
 	}
 	// By level, what rests on it are the ticks that found it so; counted, whatever it still holds.
-	rests := milli > 0
+	rests := atHome(milli)
 	if kind == KindLevel {
 		if err := t.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM purchase WHERE kitchen_id = ?
 			AND level_before IS NOT NULL)`, p.kitchenID).Scan(&rests); err != nil {
@@ -286,7 +312,7 @@ func putBack(ctx context.Context, t *transaction, id int64) error {
 	if !p.createdItem || handedOn {
 		return nil
 	}
-	empty := kind == KindCount && milli == 0
+	empty := kind == KindCount && !atHome(milli)
 	if kind == KindLevel {
 		// One the purchase made by level is nothing without it, unless a later tick bought it too.
 		var others bool

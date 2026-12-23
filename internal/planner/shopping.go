@@ -300,6 +300,7 @@ func readShopping(ctx context.Context, t *transaction) (shopping, error) {
 	if s.kitchen, err = readStock(ctx, t); err != nil {
 		return s, err
 	}
+	reserve(s.kitchen, s.rows)
 	s.choices, err = listChoices(ctx, t)
 	return s, err
 }
@@ -379,7 +380,7 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 		} else if listed, _ := r.listed(s.kitchen, s.choices); listed.Amount != "" {
 			p.amount = listed.Amount
 		}
-		if err := stockUp(ctx, t, s.kitchen, &p, q, r.numbered); err != nil {
+		if err := stockUp(ctx, t, s.kitchen, &p, q, r.numbered, forNeeds); err != nil {
 			return false, err
 		}
 		day, err := from(ctx, t)

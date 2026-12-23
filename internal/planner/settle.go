@@ -93,6 +93,9 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 			}
 			s.milli -= taken
 			left.Milli -= taken
+			if !atHome(s.milli) {
+				s.milli = 0
+			}
 			if _, err := t.ExecContext(ctx, "UPDATE kitchen SET amount = ? WHERE id = ?", s.milli, s.id); err != nil {
 				return err
 			}

@@ -67,12 +67,13 @@ func TestKitchenItemsSayWhatThePlanUsesAndHowTheyStand(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	h.dish("Stew", 0, "Apple:3", "Beet:4", "Milk:400 ml", "Rice:200 g", "Oats:50 g", "Flour:1 kg", "Salt:to taste",
-		"Cream:1 l", "Spinach:300 g")
+		"Cream:1 l", "Spinach:300 g", "Kale:4")
 	h.meal(1, "Stew")
 	for _, line := range []string{
 		"create Apple fridge count 5", "create Beet fridge count 1", "create Milk fridge count 0 l",
 		"create Rice pantry level little", "create Oats pantry level plenty", "create Flour pantry level none",
 		"create Salt pantry count 0 g", "create Cream fridge count 1 packs", "create Peas freezer count 1 bags",
+		"create Kale fridge count 0.002",
 	} {
 		if err := h.run(line); err != nil {
 			t.Fatal(line, err)
@@ -92,7 +93,7 @@ func TestKitchenItemsSayWhatThePlanUsesAndHowTheyStand(t *testing.T) {
 		got = append(got, k.Name+" "+need+" "+k.Standing)
 	}
 	want := []string{
-		"Apple 3 enough", "Beet 4 might-run-short", "Cream 1 l enough", "Flour some buy-more", "Milk 400 ml buy-more",
+		"Apple 3 enough", "Beet 4 might-run-short", "Cream 1 l enough", "Flour some buy-more", "Kale 4 buy-more", "Milk 400 ml buy-more",
 		"Oats some enough", "Peas - not-in-plan", "Rice some might-run-short", "Salt to taste buy-more",
 		"Spinach - not-in-plan", "Spinach 300 g might-run-short",
 	}

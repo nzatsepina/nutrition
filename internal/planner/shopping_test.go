@@ -159,7 +159,7 @@ func (h *home) state() (list, kitchen string) {
 	s := h.see(h.t, context.Background(), alex)
 	var rows, items []string
 	for _, r := range s.Shop {
-		h.rows[r.Name] = r
+		h.rows[r.Name], h.rows[r.Name+"/"+r.Amount] = r, r // the second tells rows of one name apart
 		mark := "-"
 		if r.Ticked {
 			mark = "x"
@@ -589,6 +589,114 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "wait 1", list: "x Onion 6 delivery", kitchen: "Onion pantry 4.666"},
 				{do: "wait 6", list: "x Onion 6 delivery", kitchen: "Onion pantry 0.666"},
 				{do: "wait 1", kitchen: "Onion pantry 0"},
+			},
+		},
+		"eating what was bought leaves no trace that hides a later need": {
+			func(h *home) {
+				h.dish("Stew", 3, "Garlic:1 clove")
+				h.dish("Soup", 0, "Garlic:2 tbsp")
+				h.meal(0, "Stew")
+				h.meal(1, "Stew")
+			},
+			[]step{
+				{do: "tick Garlic", list: "x Garlic 0.67 clove delivery", kitchen: "Garlic pantry 0.67 clove"},
+				{do: "wait 2", kitchen: "Garlic pantry 0 clove"},
+				{do: "meal 3 Soup", list: "- Garlic 2 tbsp delivery", kitchen: "Garlic pantry 0 clove"},
+			},
+		},
+		"under a hundredth at home is nothing": {
+			func(h *home) {
+				h.dish("Stew", 0, "Oil:a drop", "Salt:5 g", "Milk:2 packs", "Rice:0.01 g")
+				h.meal(1, "Stew")
+				h.exec(`INSERT INTO kitchen (id, name, place, kind, amount, unit) VALUES
+					('o', 'Oil', 'pantry', 'count', 9, 'l'), ('s', 'Salt', 'pantry', 'count', 9, 'packs'),
+					('m', 'Milk', 'pantry', 'count', 9, 'l'), ('r', 'Rice', 'pantry', 'count', 2, 'g')`)
+			},
+			[]step{
+				{
+					do:      "look",
+					list:    "- Milk 2 packs delivery; - Oil a drop delivery; - Rice 0.01 g delivery; - Salt 5 g delivery",
+					kitchen: "Milk pantry 9e-06 l; Oil pantry 9e-06 l; Rice pantry 0.002 g; Salt pantry 0.009 packs",
+				},
+				{
+					do:      "tick Milk",
+					list:    "x Milk 2 packs delivery; - Oil a drop delivery; - Rice 0.01 g delivery; - Salt 5 g delivery",
+					kitchen: "Milk pantry 2 packs; Oil pantry 9e-06 l; Rice pantry 0.002 g; Salt pantry 0.009 packs",
+				},
+			},
+		},
+		"exactly a hundredth at home counts": {
+			func(h *home) {
+				h.dish("Stew", 0, "Salt:5 g")
+				h.meal(1, "Stew")
+				h.exec("INSERT INTO kitchen (id, name, place, kind, amount, unit) VALUES ('s', 'Salt', 'pantry', 'count', 10, 'packs')")
+			},
+			[]step{{do: "look", kitchen: "Salt pantry 0.01 packs"}},
+		},
+		"unticking removes an item the purchase made though a trace is left": {
+			func(h *home) { h.dish("Stew", 0, "Rice:200 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Rice", list: "x Rice 200 g delivery", kitchen: "Rice pantry 200 g"},
+				{do: "step Rice 0 0.002", list: "x Rice 200 g delivery", kitchen: "Rice pantry 200.002 g"},
+				{do: "untick Rice", list: "- Rice 200 g delivery"},
+			},
+		},
+		"the unit goes back though a trace is left": {
+			func(h *home) { h.dish("Stew", 0, "Flour:2 packs"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 0 kg", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 kg"},
+				{do: "tick Flour", list: "x Flour 2 packs delivery", kitchen: "Flour pantry 2 packs"},
+				{do: "step Flour 0 0.002", list: "x Flour 2 packs delivery", kitchen: "Flour pantry 2.002 packs"},
+				{do: "untick Flour", list: "- Flour 2 packs delivery", kitchen: "Flour pantry 0 kg"},
+			},
+		},
+		"one row's purchase does not hide another's need": {
+			func(h *home) {
+				h.dish("Bread", 0, "Flour:500 g")
+				h.dish("Cake", 0, "Flour:2 cups")
+				h.meal(0, "Bread")
+			},
+			[]step{
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "meal 3 Cake", list: "x Flour 500 g delivery; - Flour 2 cups delivery", kitchen: "Flour pantry 500 g"},
+				{do: "wait 1", list: "- Flour 2 cups delivery", kitchen: "Flour pantry 0 g"},
+			},
+		},
+		"what is left over the needs it compares with covers the others": {
+			func(h *home) {
+				h.dish("Bread", 0, "Flour:500 g")
+				h.dish("Cake", 0, "Flour:2 cups")
+				h.meal(1, "Bread")
+				h.meal(3, "Cake")
+			},
+			[]step{
+				{do: "create Flour pantry count 500 g", list: "- Flour 2 cups delivery", kitchen: "Flour pantry 500 g"},
+				{do: "step Flour 500 600", kitchen: "Flour pantry 600 g"},
+			},
+		},
+		"a need with no number is bought though what is held is all spoken for": {
+			func(h *home) {
+				h.dish("Bread", 0, "Flour:500 g")
+				h.dish("Sauce", 0, "Flour:some")
+				h.meal(1, "Bread")
+				h.meal(2, "Sauce")
+				h.exec("INSERT INTO kitchen (id, name, place, kind, amount, unit) VALUES ('0', 'Flour', 'pantry', 'count', 500000, 'g')")
+			},
+			[]step{
+				{do: "look", list: "- Flour some delivery", kitchen: "Flour pantry 500 g"},
+				{do: "tick Flour", list: "x Flour some delivery", kitchen: "Flour pantry 500 g; Flour pantry plenty"},
+			},
+		},
+		"an empty item that another need compares with is not taken for a need with no number": {
+			func(h *home) {
+				h.dish("Stew", 0, "Eggs:2")
+				h.dish("Sauce", 0, "Eggs:some")
+				h.meal(1, "Stew")
+				h.meal(2, "Sauce")
+			},
+			[]step{
+				{do: "create Eggs fridge count 0", list: "- Eggs some topup; - Eggs 2 topup", kitchen: "Eggs fridge 0"},
+				{do: "tick Eggs/some", list: "x Eggs some topup; - Eggs 2 topup", kitchen: "Eggs fridge plenty; Eggs fridge 0"},
 			},
 		},
 		"a row the list no longer has cannot be moved": {

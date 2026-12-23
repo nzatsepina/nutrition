@@ -283,6 +283,9 @@ async function presses(home) {
   for (let i = 10; i < 34; i++) await home.send('shop.add', { name: `Jar ${i}`, amount: '1', list: 'delivery' });
   const page = await home.page('#shop', { size: { width: 390, height: 1300 } });
   await page.until(`document.querySelectorAll('.shop-item').length === 24`, 'the list');
+  // A held row cuts off whatever sticks out of it.
+  assert.ok(await page.run(`[...document.querySelectorAll('.shop-more')]
+    .every((el) => el.getBoundingClientRect().right <= el.closest('.shop-row').getBoundingClientRect().right)`), 'a row menu button sticks out of its row');
   const ticked = async () => (await home.state()).shop.filter((r) => r.ticked).map((r) => r.row).sort();
   const landed = (rows) => comes(ticked, [...rows].sort());
   const resting = () => page.until(`!document.querySelector('.shop-row.held')`, 'the list to come to rest');
@@ -424,6 +427,17 @@ async function serverGoneAway(home) {
   const { page, before } = screens.kitchen;
   await press(page, 'button[aria-label="One more Eggs"]');
   await sees(page, 'Not saved', `${the('.k-row', 'Eggs')}`);
+  const sign = await page.run(`(() => {
+    const el = ${TOP}.querySelector('.page-bar .bar-notice');
+    const words = el.querySelector('span:not(.icon)');
+    const outer = el.getBoundingClientRect();
+    const retry = el.querySelector('button').getBoundingClientRect();
+    return {
+      lines: Math.round(words.getBoundingClientRect().height / parseFloat(getComputedStyle(words).lineHeight)),
+      margins: [retry.top - outer.top, outer.bottom - retry.bottom, outer.right - retry.right].map(Math.round),
+    };
+  })()`);
+  assert.deepEqual(sign, { lines: 1, margins: [4, 4, 4] }, 'the offline sign');
   const others = before.filter(([what]) => !what.includes('Eggs'));
   assert.ok(others.some(([what]) => what.includes('Milk')), 'nothing lies under the marked row');
   await still(page);

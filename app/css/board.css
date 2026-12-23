@@ -48,9 +48,9 @@
 
 /* ---- Notices and offers ---- */
 /* Half over the header's empty foot, half over the sheet's top padding. */
-.bd-banners { position: absolute; top: -22px; left: var(--gutter); right: var(--gutter); display: flex; justify-content: center; pointer-events: none; }
-.bd-banners .bar-notice { pointer-events: auto; box-shadow: var(--shadow-pop); }
-.bd-banners .bar-notice:has(.btn[hidden]) { padding-right: var(--s4); }
+.bd-banners { position: absolute; top: -22px; left: var(--s2); right: var(--s2); display: flex; justify-content: center; pointer-events: none; }
+.bd-banners .bar-notice { pointer-events: auto; padding-left: var(--s3); box-shadow: var(--shadow-pop); }
+.bd-banners .bar-notice:has(.btn[hidden]) { padding-right: var(--s3); }
 .bd-banners .btn { background: var(--sheet); color: var(--ink); }
 /* Side by side the sheet scrolls by itself and would cut off what stands above it. */
 @media (min-width: 860px) and (min-height: 520px) {

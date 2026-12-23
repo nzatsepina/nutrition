@@ -10,7 +10,7 @@
 .shop-summary .track { height: 10px; border-radius: 5px; }
 
 /* Unsaved and offline notice */
-.shop-banner-text { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); min-width: 0; }
+.shop-banner-text { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s2); min-width: 0; }
 .shop-banner-flag { display: inline-flex; align-items: center; gap: var(--s2); }
 .shop-banner .btn.soft { background: var(--sheet); color: var(--warn); flex: none; }
 

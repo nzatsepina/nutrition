@@ -104,8 +104,11 @@ h1, h2, h3, p { margin: 0; }
   display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 44px; margin: 0; padding: 0 4px 0 var(--s4);
   border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: var(--fs-sm); line-height: 1.2;
 }
-.bar-notice .btn { position: relative; flex: none; height: 36px; padding: 0 var(--s3); }
-.bar-notice .btn::after { content: ""; position: absolute; inset: -4px 0; }
+/* On a phone the sign has what Back leaves of the bar: its words need the room the icons would take. */
+.page-bar:has(.bar-notice) { gap: var(--s2); }
+.page-bar .bar-notice { padding-left: var(--s3); }
+.page-bar .bar-notice:has(.btn[hidden]) { padding-right: var(--s3); }
+.page-bar .bar-notice .icon { display: none; }
 /* A row in a list that is being pressed keeps its height, and its place when the list drops it. */
 .held { overflow: hidden; }
 .gone { opacity: .4; }
@@ -211,6 +214,9 @@ button.avatar { padding: 0; }
 .btn.quiet { background: none; color: var(--accent); padding: 0 var(--s3); }
 .btn.block { width: 100%; }
 .btn.small { height: 44px; padding: 0 var(--s4); font-size: var(--fs-sm); }
+/* After the small button, whose full height would cut into the rounded sign; the press still has 44px. */
+.bar-notice .btn { position: relative; flex: none; height: 36px; padding: 0 10px; }
+.bar-notice .btn::after { content: ""; position: absolute; inset: -4px 0; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; color: var(--accent); }
 .icon-btn:hover { background: var(--fill); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--fs-sm); font-weight: 600; }
@@ -267,6 +273,7 @@ button.avatar { padding: 0; }
   .slim { display: none; }
   .pages { left: 412px; right: 0; top: 0; bottom: 0; border-radius: 0 32px 32px 0; }
   .page { box-shadow: none; }
+  .page-bar .bar-notice .icon { display: inline-flex; }
   /* The overview beside the first page neither moves nor dims. */
   .page:not(.over)::before { display: none; }
   .bsheet { box-shadow: var(--shadow-pop); left: 50%; right: auto; width: min(520px, 100%); margin-left: calc(min(520px, 100%) / -2); border-radius: var(--r-sheet); bottom: var(--s6); max-height: calc(100% - 48px); }

@@ -7,7 +7,7 @@
 .shop-row { display: flex; align-items: flex-start; }
 .shop-item { flex: 1; min-width: 0; }
 .shop-qty { max-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; }
-.shop-more { flex: none; display: grid; place-items: center; width: 32px; height: 44px; margin: var(--s2) -8px 0 0; border-radius: var(--r-sm); color: var(--ink-3); }
+.shop-more { flex: none; display: grid; place-items: center; width: 32px; height: 44px; justify-items: end; margin-top: var(--s2); border-radius: var(--r-sm); color: var(--ink-3); }
 
 /* What holds a tick mark takes no room of its own. */
 .shop-chip-day > span, .shop-all > span { display: inline-flex; }

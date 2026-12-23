@@ -461,6 +461,13 @@ export function toast(message, { action, duration = 5000 } = {}) {
   return { close };
 }
 
+/* ---------- what did not load ---------- */
+
+export function unloaded(title, again) {
+  return h('div.k-empty', h('span.k-empty-art', icon('alert')), h('p.k-empty-title', title),
+    h('button.btn.soft', { type: 'button', onclick: again }, icon('refresh'), 'Try again'));
+}
+
 /* ---------- routing ---------- */
 
 const routes = new Map();

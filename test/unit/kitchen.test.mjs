@@ -539,3 +539,17 @@ test('the headline counts the lines still open on the shopping list', async () =
   });
   assert.equal(headline(), String(lines - 1));
 });
+
+test('a kitchen whose first load failed says so and fills in once a retry works', async () => {
+  const source = fakeSource();
+  source.load = async () => { throw Object.assign(new Error('lost'), { kind: 'unreachable' }); };
+  await store.start(source);
+  const page = kitchen.openKitchen().body;
+  assert.match(page.textContent, /Kitchen did not load/);
+  assert.equal($('.k-skeleton', page), null);
+  source.load = async () => source.next;
+  button('Try again', page).click();
+  await settle();
+  assert.doesNotMatch(page.textContent, /did not load/);
+  assert.equal($$('.k-row', page).length, source.next.kitchen.length);
+});

@@ -762,3 +762,16 @@ test('a change given up while its page was shut is told when the page is next op
   mark(p).fire('click');
   assert.equal(mark(p), undefined);
 });
+
+test('a household whose first load failed says so and fills in once a retry works', async (t) => {
+  const p = await open(t, '#household', null, { first: false });
+  p.source.loads[0].reject(failure('unreachable'));
+  await settle();
+  p.kit.startRouting();
+  assert.match(shown(p.page()), /Household did not load/);
+  p.button('Try again').fire('click');
+  p.source.loads.at(-1)(snapshot());
+  await settle();
+  assert.doesNotMatch(shown(p.page()), /did not load/);
+  assert.match(shown(p.page()), /Sam/);
+});

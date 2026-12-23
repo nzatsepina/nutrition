@@ -1,5 +1,5 @@
 // The kitchen page: what is in the fridge, freezer and pantry, and what to buy more of.
-import { h, icon, push, openSheet, toast, register, segmented } from './kit.js';
+import { h, icon, push, openSheet, toast, register, segmented, unloaded } from './kit.js';
 import * as store from './store.js';
 import { arrange, steadyList } from './shop.js';
 
@@ -93,8 +93,10 @@ function buildFrame() {
   const again = h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry');
   const banner = h('div.k-banner.bar-notice', { role: 'status' });
   const list = h('div.k-list');
+  // Built once, so that a press on its button is not lost to a redraw.
+  const failed = unloaded('Kitchen did not load', () => store.reload());
   const steady = steadyList(list, '.k-row', renderList);
-  return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list, steady };
+  return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list, failed, steady };
 }
 
 function render() {
@@ -102,7 +104,7 @@ function render() {
   const state = store.getState();
   const { kitchen } = state.snapshot;
   const missing = store.missingCount();
-  const from = [state.ready.stock, kitchen, missing, state.online, state.unsaved];
+  const from = [state.ready.stock, state.ready.plan, kitchen, missing, state.online, state.unsaved];
   if (from.every((v, i) => v === drawn[i])) return;
   drawn = from;
   const has = state.ready.stock && kitchen.length > 0;
@@ -143,7 +145,8 @@ function renderList() {
   const { kitchen } = state.snapshot;
   const q = query.trim().toLowerCase();
   if (ui.steady.holding()) return renderHeld(kitchen);
-  if (!state.ready.stock) return ui.list.replaceChildren(skeleton());
+  // The plan says whether the first load failed: nothing else does.
+  if (!state.ready.stock) return state.ready.plan === 'error' ? arrange(ui.list, [ui.failed]) : ui.list.replaceChildren(skeleton());
   if (!kitchen.length) {
     return ui.list.replaceChildren(emptyState('fridge', 'The kitchen is empty', h('button.btn.primary', { type: 'button', onclick: () => openItemSheet() }, icon('plus'), 'Add an item')));
   }

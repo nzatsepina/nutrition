@@ -1,5 +1,5 @@
 // The account menu and its pages: profile, time zone, goals, a supplement, household, settings.
-import { h, icon, avatar, segmented, push, popover, toast, register, setTheme, shell } from './kit.js';
+import { h, icon, avatar, segmented, push, popover, toast, register, setTheme, shell, unloaded } from './kit.js';
 import * as store from './store.js';
 import { goalOptions, nutrients } from './data.js';
 
@@ -698,7 +698,13 @@ function personRow(p, mine, admin) {
 function householdPage() {
   const body = h('div.ac-page');
   let rows = new Map();
+  const failed = unloaded('Household did not load', () => store.reload());
   const draw = () => {
+    if (!snapshot().people.length) {
+      rows = new Map();
+      body.replaceChildren(...(store.getState().ready.plan === 'error' ? [failed] : []));
+      return;
+    }
     const admin = me().role === 'admin';
     const before = rows;
     rows = new Map(snapshot().people.map((p) => {
@@ -723,7 +729,7 @@ function householdPage() {
   draw();
   const mark = unsavedMark((key) => key.startsWith('role:'));
   push({ title: 'Household', body, route: 'household', right: mark.el, onClose: mark.seen });
-  watch(body, () => [snapshot().people, me().role], draw);
+  watch(body, () => [snapshot().people, me().role, store.getState().ready.plan], draw);
 }
 
 /* ---------- settings ---------- */

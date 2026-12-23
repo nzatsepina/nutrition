@@ -104,6 +104,9 @@ export function steadyList(list, selector, rest) {
       const meant = moved.buttons.find(({ box }) => within(box, x, y));
       if (meant?.el !== (e.target.closest('button') ?? undefined)) aimed = { x, y, meant };
     }
+    // A box somebody else has just changed looks as it was to whoever presses it, so the press does nothing.
+    const changed = inRow(e.target)?.dataset.theirs;
+    if (!aimed && changed && performance.now() - changed < SETTLE_MS && e.target.closest('button').getAttribute('aria-checked') !== null) aimed = { x, y };
     if (!aimed && !inRow(e.target)) return;
     hold();
     letGo?.abort();
@@ -168,9 +171,13 @@ function chooseAll() {
   redraw();
 }
 
+let ticking = false; // the person's own press is being drawn
+
 function tick(key, box) {
   box.classList.remove('shop-box-pop');
+  ticking = true;
   const result = store.toggleTick(key);
+  ticking = false;
   if (result.blocked) return store.blocked();
   if (result.missing) return;
   void box.offsetWidth; // so that a pop still running starts again
@@ -360,7 +367,9 @@ function buildRow(key) {
       const next = JSON.stringify([row.name, row.ticked, row.buy, days, tag, unsaved]);
       if (next === seen) return;
       seen = next;
-      el.dataset.shows = JSON.stringify([row.ticked, row.buy]);
+      const shows = JSON.stringify([row.ticked, row.buy]);
+      if (!ticking && el.dataset.shows && el.dataset.shows !== shows) el.dataset.theirs = performance.now();
+      el.dataset.shows = shows;
       el.classList.remove('gone');
       item.setAttribute('aria-disabled', false);
       if (ticked !== row.ticked) {

@@ -514,6 +514,28 @@ test('a press just after somebody else ticked the row that stood there does not 
   assert.equal(checked(page, order[0]), 'true');
 });
 
+test('a press just after somebody else ticked the row under it, which did not move, does nothing', async (t) => {
+  const { clock, source, page, order, places, pressAt } = await still(t);
+  const last = order.length - 1;
+  await arrive(source, tickedOnly(order[last]));
+  clock.now += 100;
+  pressAt(places[last]);
+  assert.equal(source.sends.length, 0);
+  assert.equal(checked(page, order[last]), 'true');
+  clock.now += 300;
+  pressAt(places[last]);
+  assert.deepEqual(commands(source).map(([type]) => type), ['shop.untick']);
+});
+
+test("a person's own tick can be taken back at once", async (t) => {
+  const { clock, page, order, places, pressAt } = await still(t);
+  const last = order.length - 1;
+  pressAt(places[last]);
+  clock.now += 100;
+  pressAt(places[last]);
+  assert.equal(checked(page, order[last]), 'false');
+});
+
 test('a press just after the amount of the row that stood there changed does nothing', async (t) => {
   const { clock, source, places, pressAt } = await still(t);
   await arrive(source, (s) => {

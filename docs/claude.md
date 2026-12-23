@@ -1,0 +1,53 @@
+# Connect Claude
+
+Claude reaches the app at `/mcp` and signs in through Cloudflare Access, as the person using it. The app gets the
+same kind of proof as from a browser, so it needs no key for Claude.
+
+**Not tried against a real Cloudflare Access team.** The steps below follow Cloudflare's and Claude's
+documentation; the app's own side is covered by its tests.
+
+## In Cloudflare, once
+
+1. In Zero Trust, under Access controls, Applications, make a second self-hosted application for the same host with
+   the path `mcp` (`meals.example.com/mcp`). The more specific path
+   [takes precedence](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) over the
+   site's application.
+2. Give it a policy that allows the same people as the site, and no others: a first sign-in through Claude joins
+   the household just as one on the site does.
+3. Edit it, and under Advanced settings switch on
+   [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/).
+   Add `https://claude.ai/api/mcp/auth_callback` to its allowed redirect URIs; that is the
+   [address Claude comes back to](https://claude.com/docs/connectors/building/authentication).
+4. Copy the application's
+   [audience tag](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+   into `NUTRITION_AUDIENCE_MCP` in `deploy/.env`, then
+   `docker compose -f deploy/docker-compose.example.yml up -d`.
+
+Claude calls from Anthropic's servers, not from your device, so the address must be reachable from the internet. If
+a firewall or bot rule sits in front, let [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses)
+through.
+
+## In Claude, each person
+
+On a Free, Pro or Max plan: open [Connectors](https://claude.ai/customize/connectors), choose Add, then Add custom
+connector, enter `https://meals.example.com/mcp`, keep the detected sign-in, add it, and Connect. A Free plan takes
+one custom connector. On Team and Enterprise an owner adds it for the organisation first. The current screens are
+in [Claude's guide](https://claude.com/docs/connectors/custom/add-unlisted).
+
+## What Claude can do
+
+- Read last week, this week and next week, a day's totals, dishes, the shopping list, the kitchen, everyone's daily
+  targets, and your own details (name, email, body details, targets, settings).
+- Add, edit and remove dishes; plan, replace and remove meals and fill empty days; add, tick, untick, move and
+  remove shopping items; change the kitchen; set your own taste for a dish.
+
+It cannot change body details, targets, supplements, profile, settings or roles, and cannot read another person's
+body details. It is told that someone marked a dish Never, not who.
+
+Claude is told to ask before it deletes or replaces anything. That is an instruction, not a lock in the app. What
+it reads goes to your Claude account.
+
+## Take access away
+
+Remove the person from both Access policies. A token Claude already holds works until it expires, 15 minutes by
+default; revoke the person's session in Zero Trust to end it sooner. They stay a member of the household.

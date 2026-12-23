@@ -1,10 +1,17 @@
 # nutrition
 
-A household meal planner: a week of meals against each person's own targets, dishes, shopping lists and
-what is in the kitchen.
+A household meal planner you run yourself: a week of meals against each person's own targets, dishes, a
+shopping list that works itself out, and what is in the kitchen. Use it on a phone or a computer, or by talking to
+Claude.
 
-**It is a design preview so far.** Every screen works, on made-up data, and nothing is saved: a reload starts
-over. The sign-in, the image and the checks around it are the real ones.
+```
+phone, computer ──> Cloudflare Access (the site) ──┐
+                                                   ├──> cloudflared ──> nginx ──> nutrition
+Claude ───────────> Cloudflare Access (/mcp) ──────┘
+```
+
+The app stores no password, token or key, and answers only requests that carry a valid Cloudflare Access proof.
+Everything else gets an empty 403. A new installation starts empty.
 
 ## Try it
 
@@ -12,59 +19,75 @@ over. The sign-in, the image and the checks around it are the real ones.
 go run ./cmd/dev
 ```
 
-The whole app on http://127.0.0.1:8080, with the sign-in played for you. Open a state by its address, such as
-`#offline`, `#empty` or `#day/2?state=offline`.
+The preview on http://127.0.0.1:8080: every screen, on a made-up household, saving nothing.
 
-## Deploy
+## Run it
 
 You need a server with Docker, and a domain on Cloudflare with a `cloudflared` tunnel to that server.
 
-```
-browser -> Cloudflare Access -> cloudflared tunnel -> nginx -> 127.0.0.1:8090 -> nutrition
-```
+1. In Cloudflare Zero Trust, make a self-hosted Access application for the site's whole host, such as
+   `meals.example.com`, with a policy that allows the household's email addresses. No path needs a Bypass policy.
+2. `cp deploy/.env.example deploy/.env` and fill it in. A missing or malformed setting is named in the log and
+   the app exits.
 
-The app answers only requests that carry a valid Cloudflare Access proof, whatever stands in front of it.
-Everything else gets an empty 403.
+   | Setting | Value | If left empty |
+   |---|---|---|
+   | `NUTRITION_ACCESS_TEAM` | the team's host, such as `example.cloudflareaccess.com` | the app exits |
+   | `NUTRITION_AUDIENCE_SITE` | the application's audience tag, 64 characters | the app exits |
+   | `NUTRITION_AUDIENCE_MCP` | the audience tag of the [application for `/mcp`](docs/claude.md), different from the site's | the default: the app runs and `/mcp` refuses everyone |
 
-1. In Cloudflare Zero Trust, make a self-hosted Access application for the site's whole host, with a policy
-   that allows the household's email addresses. No path needs a Bypass policy.
-2. Fill in the settings. Both are required; a missing or malformed one is named in the log and the app exits.
-   ```sh
-   cp deploy/.env.example deploy/.env
-   ```
-   | Setting | Value |
-   |---|---|
-   | `NUTRITION_ACCESS_TEAM` | the team's host, such as `example.cloudflareaccess.com` |
-   | `NUTRITION_AUDIENCE_SITE` | the application's audience tag, 64 characters |
-3. Start it:
-   ```sh
-   docker compose -f deploy/docker-compose.example.yml up -d
-   ```
-   It runs read-only, as user 65532, with no capabilities, and serves plain HTTP on `127.0.0.1:8090`.
-4. Point nginx at it, and the tunnel at nginx. nginx passes the proof on by itself, in the
-   `Cf-Access-Jwt-Assertion` header, so do not clear that header:
+3. `docker compose -f deploy/docker-compose.example.yml up -d`. It runs read-only, as user 65532, with no
+   capabilities, keeps its data in the `nutrition_nutrition-data` volume and serves plain HTTP on
+   `127.0.0.1:8090`.
+4. Point nginx at it, and the tunnel at nginx. Do not clear the `Cf-Access-Jwt-Assertion` header, which carries the
+   proof.
    ```nginx
    server {
        listen 127.0.0.1:80;
-       server_name meals.example.test;
+       server_name meals.example.com;
        location / {
            proxy_pass http://127.0.0.1:8090;
        }
    }
    ```
-   If nginx or `cloudflared` runs in a container, `127.0.0.1` is that container: put it on a Docker network
-   with the app and use `nutrition:8080` instead.
+   If nginx or `cloudflared` runs in a container, `127.0.0.1` is that container: put it on a Docker network with
+   the app and use `nutrition:8080`.
 
-The server must be able to reach the team's host over HTTPS, for the keys the proofs are signed with. That is
-the only call the app makes, and it honours `HTTPS_PROXY`.
+The server must reach the team's host over HTTPS, for the keys the proofs are signed with. That is the only call
+the app makes, and it honours `HTTPS_PROXY`.
 
-To update, `docker compose -f deploy/docker-compose.example.yml pull`, then `up -d` again. There is no data to
-back up yet.
+**Sign in first yourself.** Whoever Access admits joins the household at their first sign-in, and the first is the
+admin. A member cannot be removed and counts for one portion of every meal, so admit only the people who eat there.
 
-### The image
+To update: `docker compose -f deploy/docker-compose.example.yml pull`, then `up -d`.
 
-CI publishes `ghcr.io/nzatsepina/nutrition` from `main`, for amd64 and arm64, and signs it. To check that an
-image came from here:
+## Connect Claude
+
+Make a second Access application for `/mcp`, then add `https://meals.example.com/mcp` as a connector in Claude:
+[docs/claude.md](docs/claude.md).
+
+## Backups
+
+The app copies its data once a day and keeps 14 copies, on the same disk as the data.
+[docs/backups.md](docs/backups.md) says how to take them elsewhere and how to restore one.
+
+## How the shopping list counts
+
+- One line for each food: what the planned meals from today on need for the whole household, less what is in the
+  kitchen, plus anything added by hand.
+- Cups and spoons of common foods (flour, sugar, rice, milk and the like) become grams or millilitres, erring
+  towards enough. The amount to buy is rounded up to a usual pack.
+- A food still takes two lines when its amounts cannot honestly be added: 3 onions beside 500 g of onions, grams
+  beside millilitres, a handful, a cup of an unusual food.
+- A tick counts the whole pack the line named. If you bought less of loose food, correct the kitchen.
+- An amount you type in the kitchen is what there is.
+- When a planned day has passed, what its meals needed leaves the kitchen's counted items, eaten or not. Food kept
+  by level, such as Plenty, is not lowered.
+
+## The image
+
+CI publishes `ghcr.io/nzatsepina/nutrition` from `main`, for amd64 and arm64, and signs it. To check that an image
+came from here:
 
 ```sh
 cosign verify ghcr.io/nzatsepina/nutrition:latest \
@@ -76,28 +99,8 @@ Or build it yourself: `docker build -t nutrition .`
 
 ## Work on it
 
-| | |
-|---|---|
-| `make check` | secret scan, formatting, vet, lint and tests |
-| `make browser` | opens every screen in headless Chrome, phone and computer, light and dark |
-| `make hooks` | runs `make check` and the secret scan before each push |
-
-[CONTRIBUTING.md](CONTRIBUTING.md) says what the checks need, and [SECURITY.md](SECURITY.md) how to report a
-vulnerability privately.
-
-```
-cmd/nutrition/      the app
-cmd/dev/            the app on your machine, with the sign-in played
-internal/access/    checks the Cloudflare Access proof
-internal/config/    the settings
-internal/web/       serves the page to whoever is signed in
-app/                the page: css, js, fonts, and made-up data in js/data.js
-deploy/             compose file and settings to copy
-```
-
-The page is plain ES modules with no build step. `app/viewer.html` shows it in phone and laptop frames
-with a picker for every state (`cd app && python3 -m http.server 8000`), and `node scripts/bundle.mjs`
-writes it as one HTML file.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the layout, how to run the app locally and the checks.
+[SECURITY.md](SECURITY.md) says who can see what and how to report a vulnerability privately.
 
 ## Licence
 

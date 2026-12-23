@@ -106,6 +106,9 @@ h1, h2, h3, p { margin: 0; }
 }
 .page-bar .bar-notice .btn { position: relative; flex: none; height: 36px; padding: 0 var(--s3); }
 .page-bar .bar-notice .btn::after { content: ""; position: absolute; inset: -4px 0; }
+/* A row in a list that is being pressed keeps its height, and its place when the list drops it. */
+.held { overflow: hidden; }
+.gone { opacity: .4; }
 .page-scroll:focus-visible { outline: none; }
 .page-scroll { flex: 1; overflow-y: auto; padding: 0 var(--gutter) calc(var(--s8) + env(safe-area-inset-bottom)); }
 .page-title { font: 700 var(--fs-title) / 1.05 var(--font-display); letter-spacing: -.03em; padding: var(--s2) 0 var(--s5); overflow-wrap: anywhere; }

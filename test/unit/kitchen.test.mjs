@@ -54,6 +54,7 @@ class El extends Node {
   focus() { if (this.isConnected) document.activeElement = this; }
   getBoundingClientRect() { return { top: (this.parent?.childNodes.indexOf(this) ?? 0) * 72, right: 0, bottom: 0, left: 0 }; }
   matches(selector) {
+    if (selector.includes(', ')) return selector.split(', ').some((one) => this.matches(one));
     return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
       if (part[0] === '.') return this.names.has(part.slice(1));
       if (part[0] !== '[') return this.tag === part;
@@ -410,7 +411,7 @@ test('a press on a row that another change has just moved does nothing', async (
   const list = $('.k-list', page);
   const reaches = (id) => {
     let stopped = false;
-    for (const fn of list.listeners.pointerdown) fn({});
+    for (const fn of list.listeners.pointerdown) fn({ target: ctl(page, id, 'name') });
     for (const fn of list.listeners.click) fn({ detail: 1, target: ctl(page, id, 'name'), stopPropagation: () => { stopped = true; } });
     return !stopped;
   };
@@ -425,4 +426,37 @@ test('a press on a row that another change has just moved does nothing', async (
   assert.equal(reaches('k-rice'), false);
   now += 500;
   assert.equal(reaches('k-rice'), true);
+});
+
+// A finger's press as the browser delivers it: through the list on the way down, then to the button.
+function tap(list, el) {
+  let stopped = false;
+  for (const fn of list.listeners.pointerdown) fn({ target: el });
+  for (const fn of list.listeners.click) fn({ detail: 1, target: el, stopPropagation: () => { stopped = true; } });
+  if (!stopped) el.click();
+}
+
+test('rows stay where they are under a run of steps while another change waits', async (t) => {
+  const { source, page } = await open((s) => { s.kitchen[2].amount = 1; });
+  const list = $('.k-list', page);
+  const order = () => $$('.k-row', page).map((r) => r.dataset.id);
+  const before = order();
+  tap(list, ctl(page, 'k-peas', 'more'));
+  source.sends[0].resolve(snapshot(++revision, (s) => {
+    s.kitchen[2].amount = 2;
+    s.kitchen.find((i) => i.id === 'k-milk').amount = 900;
+    s.kitchen = s.kitchen.filter((i) => i.id !== 'k-apple');
+    s.kitchen.unshift({ ...s.kitchen.find((i) => i.id === 'k-rice'), id: 'k-new', name: 'Barley' });
+  }));
+  await settle();
+  tap(list, ctl(page, 'k-peas', 'more'));
+  assert.deepEqual(order(), before);
+  assert.match(row(page, 'k-peas').textContent, /3/);
+  assert.match(row(page, 'k-milk').textContent, /900/);
+  assert.equal(row(page, 'k-apple').classList.contains('gone'), true);
+  ctl(page, 'k-apple', 'name').click();
+  assert.equal($$('.bsheet').length, 0, 'an item no longer there opens no form');
+  t.mock.timers.tick(1500);
+  assert.equal(order().includes('k-apple'), false);
+  assert.equal(order().includes('k-new'), true);
 });

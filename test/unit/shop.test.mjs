@@ -385,15 +385,90 @@ test('a press on a row that has just moved does nothing, until the row has stood
   const [first, second] = keys(page);
   const reaches = (key, detail = 1) => {
     let stopped = false;
-    for (const fn of list.listeners.pointerdown) fn({});
+    for (const fn of list.listeners.pointerdown) fn({ target: item(page, key) });
     for (const fn of list.listeners.click) fn({ detail, target: item(page, key), stopPropagation: () => { stopped = true; } });
     return !stopped;
   };
-  assert.equal(reaches(second), true);
   now += 1000;
   await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = r.row === first; }); });
   now += 100;
   assert.deepEqual([reaches(second), reaches(second, 0)], [false, true], 'a key has no aim to miss');
   now += 500;
   assert.equal(reaches(second), true);
+});
+
+// A finger's press as the browser delivers it: through the list on the way down, then to the button.
+function tap(list, el) {
+  let stopped = false;
+  for (const fn of list.listeners.pointerdown) fn({ target: el });
+  for (const fn of list.listeners.click) fn({ detail: 1, target: el, stopPropagation: () => { stopped = true; } });
+  if (!stopped) el.click();
+}
+const unticked = (s) => { s.shop.forEach((r) => { r.ticked = false; }); };
+const checked = (page, key) => item(page, key).getAttribute('aria-checked');
+
+test('rows stay where they are under a run of ticks, and sink once the presses stop', async (t) => {
+  const { source, page } = await open(unticked);
+  const list = $('.shop-list', page);
+  const before = keys(page);
+  for (const key of before.slice(0, 3)) {
+    tap(list, item(page, key));
+    t.mock.timers.tick(1400);
+    assert.deepEqual(keys(page), before);
+    assert.equal(checked(page, key), 'true', 'the tick shows at once');
+  }
+  assert.equal(source.sends[0].command.args.row, before[0]);
+  t.mock.timers.tick(100);
+  assert.deepEqual(keys(page), [...before.slice(3), ...before.slice(0, 3)]);
+});
+
+test('another change waits for the presses to stop, while each row shows what it holds now', async (t) => {
+  const { source, page } = await open(unticked);
+  const list = $('.shop-list', page);
+  const [first, second, third] = keys(page);
+  const before = keys(page);
+  tap(list, item(page, first));
+  const change = (s) => {
+    unticked(s);
+    s.shop.find((r) => r.row === second).amount = '7';
+    s.shop = s.shop.filter((r) => r.row !== third);
+    s.shop.unshift({ ...s.shop[0], row: 'r-new', name: 'Apricots' });
+  };
+  source.sends[0].resolve(snapshot(++revision, change));
+  await settle();
+  assert.deepEqual(keys(page), before);
+  assert.match(item(page, second).textContent, /7/);
+  assert.equal(rowOf(page, third).classList.contains('gone'), true);
+  tap(list, item(page, third));
+  assert.equal(source.sends.length, 1, 'a row no longer on the list takes no press');
+  t.mock.timers.tick(1500);
+  assert.equal(keys(page).includes(third), false);
+  assert.equal(keys(page).includes('r-new'), true);
+});
+
+test('choosing a list is drawn at once, whatever was just pressed', async () => {
+  const { page } = await open(unticked);
+  const [first] = keys(page);
+  tap($('.shop-list', page), item(page, first));
+  $('[data-list="market"]', page).click();
+  const shown = keys(page);
+  assert.equal(shown.at(-1), first, 'the ticked row has sunk');
+});
+
+test('a row just added and ticked stays ticked in place when the server names it', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { source, page } = await open(unticked);
+  store.send('shop.add', { name: 'Oat milk', amount: '1 l', list: 'market' });
+  now += 1000;
+  const list = $('.shop-list', page);
+  const made = 'new:Oat milk';
+  tap(list, item(page, made));
+  source.sends[0].resolve(snapshot(++revision, (s) => {
+    unticked(s);
+    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', list: 'market', ticked: false, added: true, needs: [] });
+  }));
+  await settle();
+  assert.equal(checked(page, made), 'true');
+  assert.equal(rowOf(page, made).classList.contains('gone'), false);
 });

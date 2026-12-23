@@ -506,6 +506,8 @@ function keyOf(type, a) {
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
+// The key a row goes by now: an added one gets its own from the server's answer.
+export const rowNow = (key) => renamed.get(key) ?? key;
 export const isOffline = () => !state.online;
 export const canChange = (kind) => !leaving && !state.expired && (state.online || OFFLINE_OK.includes(kind));
 // True once a reload for another person is asked for: nothing may stand in its way.

@@ -1,7 +1,7 @@
 // The kitchen page: what is in the fridge, freezer and pantry, and what to buy more of.
 import { h, icon, push, openSheet, toast, register, segmented } from './kit.js';
 import * as store from './store.js';
-import { arrange, guardMoves } from './shop.js';
+import { arrange, steadyList } from './shop.js';
 
 const PLACES = [
   { value: 'fridge', label: 'Fridge', icon: 'fridge' },
@@ -65,7 +65,7 @@ export function openKitchen({ later = false } = {}) {
 function buildFrame() {
   const input = h('input.k-input', {
     type: 'search', 'aria-label': 'Search the kitchen', autocomplete: 'off', enterkeyhint: 'search',
-    oninput: () => { query = input.value; renderList(); },
+    oninput: () => { query = input.value; refilter(); },
     onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); setSearching(false); } },
   });
   const toggle = h('button.k-search-btn', { type: 'button', 'aria-label': 'Search', onclick: () => setSearching(true) }, icon('search'));
@@ -79,11 +79,11 @@ function buildFrame() {
     bar.classList.toggle('searching', on);
     rest.inert = !on;
     toggle.setAttribute('aria-expanded', on);
-    if (on) input.focus(); else { input.value = ''; query = ''; toggle.focus(); renderList(); }
+    if (on) input.focus(); else { input.value = ''; query = ''; toggle.focus(); refilter(); }
   }
   const add = h('button.k-add', { type: 'button', 'aria-label': 'Add item', onclick: () => openItemSheet() }, icon('plus', 24));
   const bar = h('div.k-bar', pill, add);
-  const filter = segmented({ options: [{ value: 'all', label: 'All' }, ...PLACES.map((p) => ({ value: p.value, label: p.label }))], value: placeFilter, onchange: (v) => { placeFilter = v; renderList(); } });
+  const filter = segmented({ options: [{ value: 'all', label: 'All' }, ...PLACES.map((p) => ({ value: p.value, label: p.label }))], value: placeFilter, onchange: (v) => { placeFilter = v; refilter(); } });
   filter.classList.add('k-filter');
   const figure = h('div.k-figure', h('div.k-figure-row', h('span.k-fig.num'), h('span.k-fig-unit', 'to buy')), h('p.k-summary'));
   // The banner stays the same nodes while its words change, so that a press on Retry is not lost.
@@ -93,7 +93,7 @@ function buildFrame() {
   const again = h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry');
   const banner = h('div.k-banner.bar-notice', { role: 'status' });
   const list = h('div.k-list');
-  const steady = guardMoves(list, '.k-row');
+  const steady = steadyList(list, '.k-row', '.k-btn, .k-seg, .k-full', renderList);
   return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list, steady };
 }
 
@@ -130,20 +130,40 @@ function renderNotice(state) {
   arrange(ui.notice, shown ? [ui.banner] : []);
 }
 
+// For what the person changed about the view itself, which is drawn at once.
+function refilter() {
+  ui.steady.thaw();
+  renderList();
+}
+
 function renderList() {
   if (!ui) return;
   const state = store.getState();
   const { kitchen } = state.snapshot;
   const q = query.trim().toLowerCase();
+  if (ui.steady.holding()) return renderHeld(kitchen);
   if (!state.ready.stock) return ui.list.replaceChildren(skeleton());
   if (!kitchen.length) {
     return ui.list.replaceChildren(emptyState('fridge', 'The kitchen is empty', h('button.btn.primary', { type: 'button', onclick: () => openItemSheet() }, icon('plus'), 'Add an item')));
   }
   const kept = focusedControl();
-  ui.steady(() => drawGroups(kitchen, q));
+  ui.steady.draw(() => drawGroups(kitchen, q));
   const ids = new Set(kitchen.map((it) => it.id));
   for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id);
   if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
+}
+
+// Under a run of presses nothing is added, taken out or moved to another group.
+function renderHeld(kitchen) {
+  const now = new Map(kitchen.map((it) => [it.id, it]));
+  for (const [id, known] of rows) {
+    const item = now.get(id);
+    if (item) rowOf(item, known.group);
+    else {
+      known.el.classList.add('gone');
+      known.shows = '';
+    }
+  }
 }
 
 function drawGroups(kitchen, q) {
@@ -183,6 +203,8 @@ function rowOf(item, group) {
   if (!known) rows.set(item.id, (known = row(item.id)));
   if (known.shows !== shows) {
     known.shows = shows;
+    known.group = group;
+    known.el.classList.remove('gone');
     known.update(item, group, unsaved);
   }
   return known.el;
@@ -212,7 +234,7 @@ function row(id) {
   const place = h('span.k-place');
   const unsaved = h('button.k-unsaved', { type: 'button', dataset: { ctl: 'unsaved' }, onclick: retry }, icon('refresh', 14), 'Not saved');
   const sub = h('div.k-sub');
-  const name = h('button.k-name', { type: 'button', dataset: { ctl: 'name' }, onclick: () => openItemSheet(id) });
+  const name = h('button.k-name', { type: 'button', dataset: { ctl: 'name' }, onclick: () => find(id) && openItemSheet(id) });
   const el = h('div.k-row', { dataset: { id } }, h('div.k-main', name, sub));
   let kind = '';
   let control = null;

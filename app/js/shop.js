@@ -22,24 +22,58 @@ export function arrange(parent, nodes) {
 }
 
 const SETTLE_MS = 400;
+// How long after the last press on a row's controls the rows stay where they are.
+const REST_MS = 1500;
 
-// A row that has just moved may not be the one the finger was aimed at, so a pointer's press on it
-// does nothing. Gives the function to draw the list through.
-export function guardMoves(list, selector) {
+// Keeps rows from moving under presses. From a press on one of `controls` until the presses stop for
+// a moment, `holding()` is true: the caller then changes rows in place only, and their heights are
+// fixed; `rest` then draws the list as it has become. A row that has just moved all the same may not
+// be the one the finger was aimed at, so a pointer's press on it does nothing. Draw the list through `draw`.
+export function steadyList(list, selector, controls, rest) {
   const moved = new WeakMap();
   let pressed = 0;
-  const tops = () => new Map([...list.querySelectorAll(selector)].map((row) => [row, row.getBoundingClientRect().top]));
-  list.addEventListener('pointerdown', () => { pressed = performance.now(); }, true);
+  let resting = 0;
+  const rows = () => [...list.querySelectorAll(selector)];
+  const thaw = () => {
+    clearTimeout(resting);
+    resting = 0;
+    for (const row of rows()) {
+      row.classList.remove('held');
+      row.style.height = '';
+    }
+  };
+  const keep = (target) => {
+    if (!target.closest(controls)) return;
+    if (!resting) {
+      // A row that grew would push down the ones under it.
+      for (const row of rows()) {
+        row.style.height = `${row.getBoundingClientRect().height}px`;
+        row.classList.add('held');
+      }
+    }
+    clearTimeout(resting);
+    resting = setTimeout(() => { thaw(); rest(); }, REST_MS);
+  };
+  list.addEventListener('pointerdown', (e) => {
+    pressed = performance.now();
+    keep(e.target);
+  }, true);
   list.addEventListener('click', (e) => {
     // A click from a key has no detail.
-    if (e.detail && pressed - moved.get(e.target.closest(selector)) < SETTLE_MS) e.stopPropagation();
+    if (e.detail && pressed - moved.get(e.target.closest(selector)) < SETTLE_MS) return e.stopPropagation();
+    keep(e.target);
   }, true);
-  return (draw) => {
-    const before = tops();
-    draw();
-    if (!before.size) return;
-    const now = performance.now();
-    for (const [row, top] of tops()) if (before.get(row) !== top) moved.set(row, now);
+  const tops = () => new Map(rows().map((row) => [row, row.getBoundingClientRect().top]));
+  return {
+    holding: () => !!resting,
+    thaw,
+    draw(change) {
+      const before = tops();
+      change();
+      if (!before.size) return;
+      const now = performance.now();
+      for (const [row, top] of tops()) if (before.get(row) !== top) moved.set(row, now);
+    },
   };
 }
 
@@ -60,17 +94,21 @@ function choose(id) {
     const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
     (next.length ? next : now).forEach((x) => picked.add(x));
   }
+  ui.steady.thaw();
   redraw();
 }
 
 function chooseAll() {
   picked.clear();
+  ui.steady.thaw();
   redraw();
 }
 
 function tick(key, box) {
   box.classList.remove('shop-box-pop');
-  if (store.toggleTick(key).blocked) return store.blocked();
+  const result = store.toggleTick(key);
+  if (result.blocked) return store.blocked();
+  if (result.missing) return;
   void box.offsetWidth; // so that a pop still running starts again
   box.classList.add('shop-box-pop');
 }
@@ -214,6 +252,16 @@ function buildRow(key) {
   let ticked = null;
   return {
     el,
+    // The list no longer has this row, which keeps its place until the others may move.
+    gone() {
+      el.classList.add('gone');
+      el.classList.remove('done');
+      item.setAttribute('aria-checked', false);
+      item.setAttribute('aria-disabled', true);
+      box.replaceChildren();
+      seen = '';
+      ticked = null;
+    },
     // tag names the row's list where more than one is in view.
     update(row, tag, dayLabel) {
       // An added item is under `shop:` until the server has named its row.
@@ -222,6 +270,8 @@ function buildRow(key) {
       const next = JSON.stringify([row.name, row.ticked, amountText(row), days, tag, unsaved]);
       if (next === seen) return;
       seen = next;
+      el.classList.remove('gone');
+      item.setAttribute('aria-disabled', false);
       if (ticked !== row.ticked) {
         ticked = row.ticked;
         el.classList.toggle('done', ticked);
@@ -263,7 +313,7 @@ function buildFrame() {
   const list = h('ul.shop-list');
   const emptyLabel = h('p.shop-empty-label');
   const empty = h('div.shop-empty', h('span.shop-empty-mark', icon('cart', 36)), emptyLabel);
-  const steady = guardMoves(list, '.shop-row');
+  const steady = steadyList(list, '.shop-row', '.shop-item', redraw);
   const nodes = [
     h('div.shop-summary', h('div.shop-figure', done, of, said, add), progress.el),
     h('div.shop-pick', h('div.shop-pick-head', h('span.label', 'Lists'), all), chips),
@@ -323,13 +373,24 @@ function render() {
     const { short } = store.dayOf(date);
     return Date.parse(date) - Date.parse(today) >= 7 * 864e5 ? `${short} ${Number(date.slice(8))}` : short;
   };
+  const byId = Object.fromEntries(lists.map((l) => [l.id, l]));
+  const update = (view, row) => view.update(row, ids.length > 1 && (row.list ? `${SHORT[row.list]} · ${byId[row.list].day}` : 'unplaced'), dayLabel);
+  // Under a run of presses nothing is added, taken out or reordered.
+  if (ui.steady.holding()) {
+    const now = new Map(shop.map((r) => [r.row, r]));
+    for (const [key, view] of ui.rows) {
+      const row = now.get(key) ?? now.get(store.rowNow(key));
+      if (row) update(view, row);
+      else view.gone();
+    }
+    return;
+  }
   // A row just added may have no list until the server places it, so it shows in every view.
   const shown = shop.filter((r) => !r.list || ids.includes(r.list)).sort((a, b) => a.ticked - b.ticked); // stable: ticked sink below pending
-  const byId = Object.fromEntries(lists.map((l) => [l.id, l]));
-  ui.steady(() => arrange(ui.list, shown.map((row) => {
+  ui.steady.draw(() => arrange(ui.list, shown.map((row) => {
     if (!ui.rows.has(row.row)) ui.rows.set(row.row, buildRow(row.row));
     const view = ui.rows.get(row.row);
-    view.update(row, ids.length > 1 && (row.list ? `${SHORT[row.list]} · ${byId[row.list].day}` : 'unplaced'), dayLabel);
+    update(view, row);
     return view.el;
   })));
   ui.list.hidden = !shown.length;

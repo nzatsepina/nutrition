@@ -23,8 +23,10 @@ type Command struct {
 // Result tells what a command found and what it left. Before and After are nil for a command
 // that had been done already.
 type Result struct {
-	Before   any
-	After    any
+	Before any
+	After  any
+	// Changed is false when the data is as it was. Before and After may be the same and the data not.
+	Changed  bool
 	Revision int64
 	// KitchenKept is true for an untick that left the kitchen as it was, a person having changed the
 	// item since in a way that leaves nothing to take back.

@@ -1026,6 +1026,24 @@ func TestATickOrUntickThatLeavesSomethingOutSaysSo(t *testing.T) {
 	}
 }
 
+func TestNothingChangedIsSaidOnlyWhenNothingDid(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.page(alex, "kitchen.create", `{"id":"flour","name":"Flour","place":"pantry","kind":"level","level":"little"}`)
+	c := h.claude(alex)
+	var row change[*planner.ShopRow]
+	c.ok("add_shopping_item", args{"name": "Flour", "amount": "500 g"}, &row)
+	c.ok("tick_shopping_item", args{"row": row.After.Row, "amount": "500 g"}, &row)
+	// Shown as plenty since the tick, and now a person's word.
+	for _, want := range []string{"", "Nothing changed: the item was already so."} {
+		var item change[*planner.KitchenItem]
+		c.ok("change_kitchen_item", args{"id": "flour", "level": "plenty", "wasLevel": "plenty"}, &item)
+		if item.Note != want {
+			t.Errorf("note %q, want %q", item.Note, want)
+		}
+	}
+}
+
 func TestATickForMoreThanTheRowAsksSaysWhatWasTicked(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

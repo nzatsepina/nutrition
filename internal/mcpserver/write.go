@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -23,21 +22,13 @@ type changed struct {
 	Note   string `json:"note,omitempty"`
 }
 
-// answer tells what a change found and left, with the note when the two are the same.
-func answer(r planner.Result, note string) (any, error) {
-	before, err := json.Marshal(r.Before)
-	if err != nil {
-		return nil, err
-	}
-	after, err := json.Marshal(r.After)
-	if err != nil {
-		return nil, err
-	}
+// answer tells what a change found and left, with the note when it changed nothing.
+func answer(r planner.Result, note string) changed {
 	out := changed{Before: r.Before, After: r.After}
-	if bytes.Equal(before, after) {
+	if !r.Changed {
 		out.Note = note
 	}
-	return out, nil
+	return out
 }
 
 // forward makes a tool's arguments, held to its schema, the command's.
@@ -47,7 +38,7 @@ func forward[In any](h *household, kind, unchanged, invalid string) func(context
 		if err != nil {
 			return nil, otherwise(err, planner.Invalid, invalid)
 		}
-		return answer(r, unchanged)
+		return answer(r, unchanged), nil
 	}
 }
 
@@ -58,11 +49,11 @@ func onRow[In any](h *household, kind, invalid string) func(context.Context, In,
 		if err != nil {
 			return nil, otherwise(err, planner.Invalid, invalid)
 		}
-		return rowAnswer(r)
+		return rowAnswer(r), nil
 	}
 }
 
-func rowAnswer(r planner.Result) (any, error) {
+func rowAnswer(r planner.Result) changed {
 	if r.Before == nil {
 		return answer(r, "Nothing changed: the list has no such row. Read it again.")
 	}
@@ -371,7 +362,7 @@ func (h *household) putMeal(ctx context.Context, date, slot, dish, was, taken st
 		}
 		return nil, otherwise(err, planner.Invalid, mealLimits)
 	}
-	return answer(r, "Nothing changed: that meal was already so.")
+	return answer(r, "Nothing changed: that meal was already so."), nil
 }
 
 // slotTaken refuses a change to a slot that holds something else than expected, saying what.
@@ -457,7 +448,7 @@ func (h *household) writes() {
 			if err := elsewhere(in.Amount, r.Before); err != nil {
 				return nil, err
 			}
-			return answer(r, "Nothing changed: it was already on the list like that.")
+			return answer(r, "Nothing changed: it was already on the list like that."), nil
 		})
 	add(h, "tick_shopping_item", changing(false, false), "Tick a row as bought, which puts it in the kitchen.",
 		func(ctx context.Context, in struct {
@@ -477,13 +468,12 @@ func (h *household) writes() {
 			if err != nil {
 				return nil, err
 			}
-			out, err := rowAnswer(r)
-			if done, ok := out.(changed); ok && r.KitchenKept {
+			done := rowAnswer(r)
+			if r.KitchenKept {
 				done.Note = "Unticked, but the kitchen was left as it is: somebody has changed the item since it was bought. " +
 					"Correct it with change_kitchen_item if it is wrong."
-				return done, err
 			}
-			return out, err
+			return done, nil
 		})
 	add(h, "remove_shopping_item", changing(true, true), "Remove what was added to the list by hand. What planned meals need stays. Ask the person first.",
 		func(ctx context.Context, in struct {
@@ -494,7 +484,7 @@ func (h *household) writes() {
 			if err != nil {
 				return nil, additionTaken(err)
 			}
-			return rowAnswer(r)
+			return rowAnswer(r), nil
 		})
 	add(h, "move_shopping_item", changing(true, true), "Move a row to another of the three shopping lists. The app remembers that list for the item's name.",
 		func(ctx context.Context, in struct {
@@ -541,6 +531,6 @@ func (h *household) writes() {
 			if err != nil {
 				return nil, otherwise(err, planner.Invalid, "mark is love, fine, never or clear.")
 			}
-			return answer(r, "Nothing changed: the mark was already so.")
+			return answer(r, "Nothing changed: the mark was already so."), nil
 		})
 }

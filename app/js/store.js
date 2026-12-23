@@ -96,7 +96,8 @@ export function subscribe(fn) {
 export function emit() {
   for (const fn of [...listeners]) fn(state);
 }
-// fn({kind, message}), kind being 'refused' (with its code), 'expired' or 'unsaved': something to tell the person.
+// fn({kind, message}), kind being 'refused' (with its code), 'expired', 'offline' or 'unsaved': something to
+// tell the person.
 export function onNotice(fn) {
   noticeListeners.add(fn);
   return () => noticeListeners.delete(fn);

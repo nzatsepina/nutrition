@@ -107,6 +107,7 @@ function render() {
 }
 
 function retry() {
+  if (store.getState().expired) return store.blocked();
   if (!store.retry().ok) toast('Still offline');
 }
 
@@ -207,7 +208,7 @@ function stepper({ id, name, amount, unit }) {
   const step = (by) => () => {
     const now = find(id);
     if (!now || (by < 0 && now.amount <= 0)) return;
-    store.send('kitchen.step', { id, was: now.amount, now: stepped(now.amount, by) }, { label: now.name });
+    if (store.send('kitchen.step', { id, was: now.amount, now: stepped(now.amount, by) }, { label: now.name }).blocked) store.blocked();
   };
   return h('div.k-step', { role: 'group', 'aria-label': `${name} quantity` },
     h('button.k-btn', { type: 'button', 'aria-label': `One less ${name}`, 'aria-disabled': amount <= 0, dataset: { ctl: 'less' }, onclick: step(-1) }, icon('minus')),
@@ -217,7 +218,7 @@ function stepper({ id, name, amount, unit }) {
 
 function setLevel(id, level) {
   const now = find(id);
-  if (now && now.level !== level) store.send('kitchen.update', { id, level }, { label: now.name, offline: true });
+  if (now && now.level !== level && store.send('kitchen.update', { id, level }, { label: now.name, offline: true }).blocked) store.blocked();
 }
 
 function levels(item) {
@@ -337,7 +338,7 @@ function openItemSheet(id, typed = '') {
         ...(counted ? { amount: quantity(draft.amount), unit: draft.unit.trim() } : { level: 'some' }),
       }, { label });
     }
-    if (result?.blocked) return toast('Needs a connection');
+    if (result?.blocked) return store.blocked();
     if (changed && 'was' in changed) return answer(result);
     sheet.close();
   }
@@ -371,11 +372,11 @@ function openItemSheet(id, typed = '') {
   function remove() {
     const item = { ...(find(seed.id) ?? seed) };
     const at = store.getState().snapshot.kitchen.findIndex((it) => it.id === item.id);
-    if (store.send('kitchen.remove', { id: item.id }, { label: item.name }).blocked) return toast('Needs a connection');
+    if (store.send('kitchen.remove', { id: item.id }, { label: item.name }).blocked) return store.blocked();
     sheet.close();
     // The patch shows the item again before the server has said so.
     const patch = (s) => { if (!s.kitchen.some((it) => it.id === item.id)) s.kitchen.splice(at, 0, { ...item }); };
-    const undo = () => { if (store.send('kitchen.restore', { id: item.id }, { label: item.name, patch }).blocked) toast('Needs a connection'); };
+    const undo = () => { if (store.send('kitchen.restore', { id: item.id }, { label: item.name, patch }).blocked) store.blocked(); };
     toast(`${item.name} removed`, { action: { label: 'Undo', onclick: undo } });
   }
 }

@@ -47,12 +47,13 @@ function chooseAll() {
 
 function tick(key, box) {
   box.classList.remove('shop-box-pop');
-  if (store.toggleTick(key).blocked) return;
+  if (store.toggleTick(key).blocked) return store.blocked();
   void box.offsetWidth; // so that a pop still running starts again
   box.classList.add('shop-box-pop');
 }
 
 function retry() {
+  if (store.getState().expired) return store.blocked();
   const result = store.retry();
   if (!result.ok) return toast('Still offline');
   result.done.then(({ ok, saved }) => { if (ok && saved) toast(`${saved} saved`); });
@@ -89,7 +90,7 @@ function openAddSheet() {
     const label = name.value.trim();
     if (!label) return;
     const result = store.send('shop.add', { name: label, amount: amount.value.trim(), list }, { label });
-    if (result.blocked) return toast('Needs a connection');
+    if (result.blocked) return store.blocked();
     sheet.close();
   }
 }
@@ -102,7 +103,7 @@ function openRowSheet(key) {
     onchange: (list) => {
       if (store.send('shop.move', { row: key, list }, { label: row.name }).blocked) {
         lists.value = row.list;
-        return toast('Needs a connection');
+        return store.blocked();
       }
       sheet.close();
     },
@@ -122,9 +123,9 @@ function openRowSheet(key) {
   function remove() {
     const now = findRow(key) ?? row;
     const again = { name: now.name, amount: amountText(now), list: now.list };
-    if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return toast('Needs a connection');
+    if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return store.blocked();
     sheet.close();
-    const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) toast('Needs a connection'); };
+    const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) store.blocked(); };
     toast(`${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
   }
 }

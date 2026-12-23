@@ -150,6 +150,8 @@ async function arrive(source, change) {
   await settle();
 }
 const kitchen = await import('../../app/js/kitchen.js');
+// As the page's frame does.
+store.onNotice(({ message }) => kit.toast(message));
 
 beforeEach((t) => t.mock.timers.enable({ apis: ['setTimeout'] }));
 afterEach(() => { kit.back(); $$('.bsheet').forEach((el) => el.remove()); });
@@ -288,4 +290,26 @@ test('a live update leaves unchanged rows alone and focus where it was', async (
   const before = writes;
   await arrive(source, (s) => { s.kitchen[1].amount = 3; s.shop = []; });
   assert.equal(writes, before);
+});
+
+test('after the sign-in runs out, every action in the kitchen asks for a reload', async () => {
+  const { source, page } = await open();
+  ctl(page, 'k-peas', 'more').click();
+  source.sends[0].reject(Object.assign(new Error('expired'), { kind: 'expired' }));
+  await settle();
+  const asked = (what, press) => {
+    kit.toast('other');
+    press();
+    assert.match(said(), /Reload the page to sign in again/, what);
+  };
+  asked('step', () => ctl(page, 'k-beet', 'more').click());
+  asked('level', () => ctl(page, 'k-rice', 'plenty').click());
+  asked('retry', () => button('Retry', page).click());
+  asked('not saved', () => ctl(page, 'k-peas', 'unsaved').click());
+  asked('add', () => {
+    $('[aria-label="Add item"]', page).click();
+    field('Name').type('Flour');
+    button('Add').click();
+  });
+  asked('remove', () => { edit(page, 'k-beet'); button('Remove').click(); });
 });

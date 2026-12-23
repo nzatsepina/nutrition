@@ -288,3 +288,30 @@ test('a change refused on a retry is not called saved', async () => {
   await settle();
   assert.match(said(), /was not saved/);
 });
+
+// The sign-in runs out on the first tick.
+async function expired() {
+  const opened = await open();
+  item(opened.page, 'r-beef').click();
+  opened.source.sends[0].reject(Object.assign(new Error('expired'), { kind: 'expired' }));
+  await settle();
+  return opened;
+}
+
+test('after the sign-in runs out, every action on the list asks for a reload', async () => {
+  const { page } = await expired();
+  const asked = (what, press) => {
+    kit.toast('other');
+    press();
+    assert.match(said(), /Reload the page to sign in again/, what);
+  };
+  asked('tick', () => item(page, 'r-coffee').click());
+  asked('retry', () => button('Retry', page).click());
+  asked('add', () => {
+    $('[aria-label="Add item"]', page).click();
+    field('Name').type('Tea');
+    button('Add').click();
+  });
+  asked('move', () => { options(page, 'r-beef'); button('Delivery').click(); });
+  asked('remove', () => { options(page, 'r-coffee'); button('Remove').click(); });
+});

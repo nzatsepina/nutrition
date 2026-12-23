@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, test } from 'node:test';
+
+// A small stand-in for the document: the tree, classes, attributes, events and simple selectors.
+class Node {
+  constructor() { this.childNodes = []; this.parent = null; this.detached = 0; }
+  get children() { return this.childNodes.filter((k) => k instanceof El); }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get isConnected() { return this === document.body || !!this.parent?.isConnected; }
+  get textContent() { return this.childNodes.map((k) => k.textContent).join(''); }
+  set textContent(text) { this.replaceChildren(new Text(text)); }
+  contains(other) { return other === this || this.childNodes.some((k) => k.contains(other)); }
+  remove() {
+    if (!this.parent) return;
+    writes++;
+    this.detached++;
+    if (this.contains(document.activeElement)) document.activeElement = document.body;
+    this.parent.childNodes.splice(this.parent.childNodes.indexOf(this), 1);
+    this.parent = null;
+  }
+  insertBefore(node, ref) {
+    node.remove();
+    writes++;
+    node.parent = this;
+    this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, node);
+  }
+  append(...kids) { for (const k of kids) this.insertBefore(k instanceof Node ? k : new Text(k), null); }
+  replaceChildren(...kids) { for (const k of [...this.childNodes]) k.remove(); this.append(...kids); }
+}
+class Text extends Node {
+  constructor(text) { super(); this.text = String(text); }
+  get textContent() { return this.text; }
+}
+class El extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, { tag, attrs: {}, dataset: {}, listeners: {}, names: new Set(), value: '', hidden: false, disabled: false });
+    this.style = { setProperty() {} };
+    this.classList = {
+      add: (...n) => n.forEach((x) => this.names.add(x)),
+      remove: (...n) => n.forEach((x) => this.names.delete(x)),
+      contains: (n) => this.names.has(n),
+      toggle: (n, on = !this.names.has(n)) => (on ? this.names.add(n) : this.names.delete(n)),
+    };
+  }
+  set innerHTML(_) {}
+  setAttribute(k, v) { writes++; this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
+  type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
+  focus() { if (this.isConnected) document.activeElement = this; }
+  getBoundingClientRect() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+  matches(selector) {
+    return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
+      if (part[0] === '.') return this.names.has(part.slice(1));
+      if (part[0] !== '[') return this.tag === part;
+      const [, key, value] = /^\[([\w-]+)(?:="(.*)")?\]$/.exec(part);
+      const held = key.startsWith('data-') ? this.dataset[key.slice(5)] : this.attrs[key];
+      return value === undefined ? held !== undefined : held === value;
+    });
+  }
+  closest(selector) { return this.matches(selector) ? this : this.parent?.closest?.(selector) ?? null; }
+  querySelectorAll(selector) {
+    const parts = selector.match(/(\[[^\]]*\]|[^\s[])+/g);
+    const found = [];
+    const walk = (node) => {
+      for (const k of node.children) {
+        let at = k;
+        let i = parts.length - 1;
+        if (k.matches(parts[i])) {
+          for (i--; i >= 0 && (at = at.parent); ) if (at.matches?.(parts[i])) i--;
+          if (i < 0) found.push(k);
+        }
+        walk(k);
+      }
+    };
+    walk(this);
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+}
+
+let writes = 0; // how often the tree or an attribute was written
+const byId = {};
+const body = new El('body');
+globalThis.Node = Node;
+globalThis.document = {
+  body,
+  activeElement: body,
+  documentElement: new El('html'),
+  createElement: (tag) => new El(tag),
+  createTextNode: (text) => new Text(text),
+  getElementById: (id) => {
+    if (!byId[id]) body.append((byId[id] = new El('div')));
+    return byId[id];
+  },
+};
+body.addEventListener = () => {};
+globalThis.document.addEventListener = () => {};
+globalThis.window = new EventTarget();
+globalThis.location = { pathname: '/', search: '', hash: '' };
+const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
+globalThis.history = { pushState: write, replaceState: write };
+globalThis.requestAnimationFrame = () => 0;
+
+const example = JSON.parse(readFileSync(new URL('../../internal/planner/testdata/snapshot.json', import.meta.url), 'utf8'));
+const snapshot = (revision = example.revision, change) => {
+  const s = { ...structuredClone(example), revision };
+  change?.(s);
+  return s;
+};
+
+const store = await import('../../app/js/store.js');
+const kit = await import('../../app/js/kit.js');
+
+const settle = () => new Promise((r) => setImmediate(r));
+const $ = (selector, root = document.body) => root.querySelector(selector);
+const $$ = (selector, root = document.body) => root.querySelectorAll(selector);
+const sheet = () => $$('.bsheet').at(-1);
+const button = (text, root = sheet()) => $$('button', root).find((b) => b.textContent === text);
+const field = (label, root = sheet()) => $(`input[aria-label="${label}"]`, root);
+const said = () => $$('.toast').at(-1)?.textContent ?? '';
+
+// A source the test answers by hand: every send waits until it is told what came back.
+function fakeSource() {
+  const source = {
+    sends: [],
+    keeps: false,
+    next: snapshot(),
+    load: async () => source.next,
+    send: (command, patch) => new Promise((resolve, reject) => source.sends.push({ command, patch, resolve, reject })),
+    listen(revision, online) {
+      source.revision = revision;
+      source.online = online;
+      return () => {};
+    },
+  };
+  return source;
+}
+const commands = (source) => source.sends.map(({ command: { type, args } }) => [type, args]);
+
+// A newer snapshot announced and fetched.
+let revision = 42;
+async function arrive(source, change) {
+  source.next = snapshot(++revision, change);
+  source.revision(revision);
+  await settle();
+}
+const kitchen = await import('../../app/js/kitchen.js');
+
+beforeEach((t) => t.mock.timers.enable({ apis: ['setTimeout'] }));
+afterEach(() => { kit.back(); $$('.bsheet').forEach((el) => el.remove()); });
+
+async function open(change) {
+  const source = fakeSource();
+  source.next = snapshot(42, change);
+  await store.start(source);
+  return { source, page: kitchen.openKitchen().body };
+}
+
+const row = (page, id) => $(`[data-id="${id}"]`, page);
+const ctl = (page, id, name) => $(`[data-ctl="${name}"]`, row(page, id));
+const edit = (page, id) => ctl(page, id, 'name').click();
+
+test('a step says what was seen before and after, without the noise of binary fractions', async () => {
+  const { source, page } = await open((s) => { s.kitchen[2].amount = 2.3; });
+  ctl(page, 'k-peas', 'less').click();
+  assert.deepEqual(commands(source), [['kitchen.step', { id: 'k-peas', was: 2.3, now: 1.3 }]]);
+  assert.match(row(page, 'k-peas').textContent, /1\.3kg/);
+});
+
+test('saving an edit sends only what was changed, and the amount the form opened with', async () => {
+  const { source, page } = await open();
+  edit(page, 'k-beet');
+  await arrive(source, (s) => { s.kitchen[1].amount = 7; });
+  button('Save').click();
+  assert.deepEqual(commands(source), []);
+  edit(page, 'k-beet');
+  await arrive(source, (s) => { s.kitchen[1].amount = 9; });
+  field('Quantity').type('2,5');
+  button('Save').click();
+  assert.deepEqual(commands(source), [['kitchen.update', { id: 'k-beet', amount: 2.5, was: 7 }]]);
+});
+
+test('an amount that moved on keeps the form open, shows the present one and lets it be saved over', async () => {
+  const { source, page } = await open();
+  edit(page, 'k-beet');
+  const form = sheet();
+  field('Quantity').type('5');
+  button('Save').click();
+  source.sends[0].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'changed', snapshot: snapshot(++revision, (s) => { s.kitchen[1].amount = 3; }) }));
+  await settle();
+  assert.equal(sheet(), form);
+  assert.equal(form.inert, undefined);
+  assert.equal(field('Quantity').value, '5');
+  assert.match(form.textContent, /Now 3 pieces/);
+  button('Save').click();
+  assert.deepEqual(commands(source)[1], ['kitchen.update', { id: 'k-beet', amount: 5, was: 3 }]);
+  source.sends[1].resolve(snapshot(++revision));
+  await settle();
+  assert.equal(form.inert, true);
+});
+
+test('a new unit goes alone, and a new kind brings its figures', async () => {
+  const { source, page } = await open();
+  edit(page, 'k-peas');
+  field('Unit').type('g');
+  button('Save').click();
+  edit(page, 'k-apple');
+  button('By level').click();
+  button('Save').click();
+  source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.deepEqual(commands(source), [
+    ['kitchen.update', { id: 'k-peas', unit: 'g' }],
+    ['kitchen.update', { id: 'k-apple', kind: 'level', level: 'some' }],
+  ]);
+});
+
+test('a quantity that is not a number cannot be saved', async () => {
+  const { page } = await open();
+  edit(page, 'k-beet');
+  for (const text of ['', '-1', 'two']) {
+    field('Quantity').type(text);
+    assert.equal(button('Save').disabled, true, text);
+  }
+});
+
+test('a new item is created with the typed quantity', async () => {
+  const { source, page } = await open();
+  $('[aria-label="Add item"]', page).click();
+  field('Name').type('Flour');
+  field('Unit').type('kg');
+  field('Quantity').type('1.5');
+  button('Add').click();
+  const [[type, { id, ...args }]] = commands(source);
+  assert.match(id, /^[0-9a-f]{32}$/);
+  assert.deepEqual([type, args], ['kitchen.create', { name: 'Flour', place: 'fridge', useSoon: false, kind: 'count', amount: 1.5, unit: 'kg' }]);
+});
+
+test('setting a level sends the level alone, also without a connection', async () => {
+  const { source, page } = await open();
+  source.online(false);
+  await settle();
+  ctl(page, 'k-rice', 'plenty').click();
+  assert.deepEqual(commands(source), [['kitchen.update', { id: 'k-rice', level: 'plenty' }]]);
+  assert.match(row(page, 'k-rice').textContent, /Plenty.*Not saved|Not saved.*Plenty/);
+});
+
+test('removing and undoing are both sent, and the item is back at once', async () => {
+  const { source, page } = await open();
+  edit(page, 'k-beet');
+  button('Remove').click();
+  assert.ok(!row(page, 'k-beet'));
+  $('.toast-action').click();
+  assert.ok(row(page, 'k-beet'));
+  source.sends[0].resolve(snapshot(43, (s) => { s.kitchen.splice(1, 1); }));
+  await settle();
+  assert.ok(row(page, 'k-beet'));
+  assert.deepEqual(commands(source), [['kitchen.remove', { id: 'k-beet' }], ['kitchen.restore', { id: 'k-beet' }]]);
+});
+
+test('a live update leaves unchanged rows alone and focus where it was', async () => {
+  const { source, page } = await open();
+  const untouched = row(page, 'k-milk');
+  ctl(page, 'k-beet', 'more').focus();
+  await arrive(source, (s) => { s.kitchen[1].amount = 3; });
+  assert.match(row(page, 'k-beet').textContent, /3pieces/);
+  assert.ok(row(page, 'k-milk') === untouched);
+  assert.equal(untouched.detached, 0);
+  assert.ok(document.activeElement === ctl(page, 'k-beet', 'more'));
+  const before = writes;
+  await arrive(source, (s) => { s.kitchen[1].amount = 3; s.shop = []; });
+  assert.equal(writes, before);
+});

@@ -1,6 +1,7 @@
 // The kitchen page: what is in the fridge, freezer and pantry, and what to buy more of.
 import { h, icon, push, openSheet, toast, register, segmented } from './kit.js';
 import * as store from './store.js';
+import { arrange } from './shop.js';
 
 const PLACES = [
   { value: 'fridge', label: 'Fridge', icon: 'fridge' },
@@ -19,7 +20,10 @@ function singular(unit) {
   if (/(x|ch|sh|ss)es$/.test(unit)) return unit.slice(0, -2);
   return unit.replace(/s$/, '');
 }
-const unitFor = (item) => (item.count === 1 ? singular(item.unit) : item.unit);
+const unitFor = (amount, unit) => (amount === 1 ? singular(unit) : unit);
+// Without the rounding, a step from 2.3 would arrive at 1.2999999999999998.
+const stepped = (amount, by) => Math.max(0, Math.round((amount + by) * 1e6) / 1e6);
+const find = (id) => store.getState().snapshot.kitchen.find((it) => it.id === id);
 
 let page = null;
 let unsubscribe = null;
@@ -27,6 +31,9 @@ let query = '';
 let searching = false;
 let placeFilter = 'all';
 let ui = null;
+let drawn = []; // what the page on screen was drawn from
+let rows = new Map(); // item id -> its row and what the row shows
+let sections = new Map(); // group key -> its section
 
 /* ---------- page ---------- */
 
@@ -36,6 +43,9 @@ export function openKitchen() {
   searching = false;
   placeFilter = 'all';
   ui = buildFrame();
+  drawn = [];
+  rows = new Map();
+  sections = new Map();
   page = push({
     title: 'Kitchen',
     route: 'kitchen',
@@ -77,66 +87,91 @@ function buildFrame() {
 function render() {
   if (!ui) return;
   const state = store.getState();
-  const missing = store.missingCount();
-  const has = state.ready.stock && state.stock.length > 0;
-  const counts = store.standingCounts();
-  const soon = state.stock.filter((it) => it.useSoon).length;
+  const { kitchen } = state.snapshot;
+  const from = [state.ready.stock, kitchen, state.online, state.unsaved];
+  if (from.every((v, i) => v === drawn[i])) return;
+  drawn = from;
+  const has = state.ready.stock && kitchen.length > 0;
   ui.figure.hidden = !has;
   ui.bar.hidden = !has;
   ui.filter.hidden = !has;
-  ui.figure.querySelector('.k-fig').textContent = missing;
-  ui.figure.querySelector('.k-summary').textContent = `${counts['might-run-short']} might run short, ${soon} to use soon`;
+  ui.figure.querySelector('.k-fig').textContent = store.missingCount();
+  const soon = kitchen.filter((it) => it.useSoon).length;
+  ui.figure.querySelector('.k-summary').textContent = `${store.standingCounts()['might-run-short']} might run short, ${soon} to use soon`;
   renderNotice(state);
   renderList();
 }
 
+function retry() {
+  if (!store.retry().ok) toast('Still offline');
+}
+
 function renderNotice(state) {
   const n = state.unsaved.length;
-  const retry = () => {
-    const r = store.retry();
-    if (!r.ok) toast('Still offline');
-  };
   ui.notice.replaceChildren(...(!n && state.online ? [] : [
     h('div.k-banner', { role: 'status' },
       icon(state.online ? 'alert' : 'offline'),
       h('span', [!state.online && 'Offline', n > 0 && `${n} not saved`].filter(Boolean).join(' · ')),
-      n || !state.online ? h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry') : null),
+      h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry')),
   ]));
 }
 
 function renderList() {
   if (!ui) return;
   const state = store.getState();
+  const { kitchen } = state.snapshot;
   const q = query.trim().toLowerCase();
   if (!state.ready.stock) return ui.list.replaceChildren(skeleton());
-  if (!state.stock.length) {
+  if (!kitchen.length) {
     return ui.list.replaceChildren(emptyState('fridge', 'The kitchen is empty', h('button.btn.primary', { type: 'button', onclick: () => openItemSheet() }, icon('plus'), 'Add an item')));
   }
   const kept = focusedControl();
-  const groups = store.stockGroups();
+  const groups = store.kitchenGroups();
   const parts = [];
-  let shown = 0;
   for (const g of GROUPS) {
     const items = groups[g.key].filter((it) => (placeFilter === 'all' || it.place === placeFilter) && (!q || it.name.toLowerCase().includes(q)));
     if (!items.length) continue;
-    shown += items.length;
-    parts.push(h('section.k-group', h('h2.head-row', h('span.k-group-name', icon(g.icon), g.label), h('small.num', items.length)), h('div.rows', items.map((it) => row(it, g.key)))));
+    const section = sectionOf(g);
+    section.count.textContent = items.length;
+    arrange(section.rows, items.map((it) => rowOf(it, g.key)));
+    parts.push(section.el);
   }
-  if (!shown && q) {
-    parts.push(emptyState('search', 'No matches', h('button.btn.soft.k-add-query', { type: 'button', onclick: () => openItemSheet({ name: query.trim() }) }, h('span', `Add ${query.trim()}`))));
-  } else if (!shown) {
+  if (!parts.length && q) {
+    parts.push(emptyState('search', 'No matches', h('button.btn.soft.k-add-query', { type: 'button', onclick: () => openItemSheet(undefined, query.trim()) }, h('span', `Add ${query.trim()}`))));
+  } else if (!parts.length) {
     parts.push(emptyState('fridge', `Nothing in the ${placeLabel(placeFilter).toLowerCase()}`));
   }
-  ui.list.replaceChildren(...parts);
-  if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"][data-group="${kept.group}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
+  arrange(ui.list, parts);
+  const ids = new Set(kitchen.map((it) => it.id));
+  for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id);
+  if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
 }
 
-// Rows are rebuilt on every change, so note which row control has focus to put it back.
+function sectionOf(group) {
+  if (!sections.has(group.key)) {
+    const count = h('small.num');
+    const list = h('div.rows');
+    const el = h('section.k-group', h('h2.head-row', h('span.k-group-name', icon(group.icon), group.label), count), list);
+    sections.set(group.key, { el, count, rows: list });
+  }
+  return sections.get(group.key);
+}
+
+// A row is built again only when what it shows has changed.
+function rowOf(item, group) {
+  const unsaved = store.isUnsaved(`count:${item.id}`) || store.isUnsaved(`stock:${item.id}`);
+  const shows = JSON.stringify([item, group, unsaved]);
+  let known = rows.get(item.id);
+  if (known?.shows !== shows) rows.set(item.id, (known = { shows, el: row(item, group, unsaved) }));
+  return known.el;
+}
+
+// A changed row is a new node, so note which of its controls has focus to put it back.
 function focusedControl() {
   const el = document.activeElement;
   const rowEl = el && ui.list.contains(el) ? el.closest('.k-row[data-id]') : null;
   if (!rowEl || !el.dataset.ctl) return null;
-  return { id: rowEl.dataset.id, group: rowEl.dataset.group, ctl: el.dataset.ctl };
+  return { id: rowEl.dataset.id, ctl: el.dataset.ctl };
 }
 
 function emptyState(iconName, title, action) {
@@ -150,27 +185,35 @@ function skeleton() {
 
 /* ---------- rows ---------- */
 
-function row(item, group) {
+function row(item, group, unsaved) {
   const showPlace = group === 'useSoon';
   const standing = store.standing(item);
-  const unsaved = store.isUnsaved(`count:${item.id}`) || store.isUnsaved(`stock:${item.id}`);
   const sub = h('div.k-sub',
     h('span.k-standing', { class: standing }, icon(STANDING_ICON[standing], 14), standingLabel(standing)),
     showPlace ? h('span.k-place', icon(PLACES.find((p) => p.value === item.place).icon, 14), placeLabel(item.place)) : null,
-    unsaved ? h('button.k-unsaved', { type: 'button', dataset: { ctl: 'unsaved' }, onclick: () => { if (!store.retry().ok) toast('Still offline'); } }, icon('refresh', 14), 'Not saved') : null);
-  const name = h('button.k-name', { type: 'button', 'aria-label': `Edit ${item.name}`, dataset: { ctl: 'name' }, onclick: () => openItemSheet(item) }, item.name);
-  const el = h('div.k-row', { class: item.kind, dataset: { id: item.id, group } }, h('div.k-main', name, sub));
+    unsaved ? h('button.k-unsaved', { type: 'button', dataset: { ctl: 'unsaved' }, onclick: retry }, icon('refresh', 14), 'Not saved') : null);
+  const name = h('button.k-name', { type: 'button', 'aria-label': `Edit ${item.name}`, dataset: { ctl: 'name' }, onclick: () => openItemSheet(item.id) }, item.name);
+  const el = h('div.k-row', { class: item.kind, dataset: { id: item.id } }, h('div.k-main', name, sub));
   if (item.kind === 'count') el.append(stepper(item));
   else el.append(h('span.k-level-word', LEVEL_NAME[item.level]), levels(item));
   return el;
 }
 
-function stepper(item) {
-  const step = (d) => () => { if (d < 0 && item.count <= 0) return; store.changeCount(item.id, d); };
-  return h('div.k-step', { role: 'group', 'aria-label': `${item.name} quantity` },
-    h('button.k-btn', { type: 'button', 'aria-label': `One less ${item.name}`, 'aria-disabled': item.count <= 0, dataset: { ctl: 'less' }, onclick: step(-1) }, icon('minus')),
-    h('span.k-qty', h('b.num', item.count), h('small', unitFor(item))),
-    h('button.k-btn', { type: 'button', 'aria-label': `One more ${item.name}`, dataset: { ctl: 'more' }, onclick: step(1) }, icon('plus')));
+function stepper({ id, name, amount, unit }) {
+  const step = (by) => () => {
+    const now = find(id);
+    if (!now || (by < 0 && now.amount <= 0)) return;
+    store.send('kitchen.step', { id, was: now.amount, now: stepped(now.amount, by) }, { label: now.name });
+  };
+  return h('div.k-step', { role: 'group', 'aria-label': `${name} quantity` },
+    h('button.k-btn', { type: 'button', 'aria-label': `One less ${name}`, 'aria-disabled': amount <= 0, dataset: { ctl: 'less' }, onclick: step(-1) }, icon('minus')),
+    h('span.k-qty', h('b.num', amount), h('small', unitFor(amount, unit))),
+    h('button.k-btn', { type: 'button', 'aria-label': `One more ${name}`, dataset: { ctl: 'more' }, onclick: step(1) }, icon('plus')));
+}
+
+function setLevel(id, level) {
+  const now = find(id);
+  if (now && now.level !== level) store.send('kitchen.update', { id, level }, { label: now.name, offline: true });
 }
 
 function levels(item) {
@@ -179,34 +222,63 @@ function levels(item) {
     h('div.k-meter', { role: 'radiogroup', 'aria-label': `${item.name} amount` },
       store.levels.map((l, i) => h('button.k-seg', {
         type: 'button', role: 'radio', 'aria-checked': i === at, 'aria-label': l.label, title: l.label, class: i <= at ? 'on' : '', dataset: { ctl: `seg${i}` },
-        onclick: () => store.setLevel(item.id, l.id),
+        onclick: () => setLevel(item.id, l.id),
       }, h('i')))),
-    h('button.k-full', { type: 'button', 'aria-label': `${item.name}: plenty`, 'aria-disabled': item.level === 'plenty', dataset: { ctl: 'plenty' }, onclick: () => { if (item.level !== 'plenty') store.setLevel(item.id, 'plenty'); } }, icon('plus', 14), 'Plenty'));
+    h('button.k-full', { type: 'button', 'aria-label': `${item.name}: plenty`, 'aria-disabled': item.level === 'plenty', dataset: { ctl: 'plenty' }, onclick: () => setLevel(item.id, 'plenty') }, icon('plus', 14), 'Plenty'));
 }
 
 /* ---------- add and edit ---------- */
 
-function openItemSheet(seed = {}) {
-  const editing = !!seed.id;
+// What a typed quantity says, or null when it is not a number of zero or more.
+function quantity(text) {
+  const n = text.trim() ? Number(text.trim().replace(',', '.')) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// What the form says that differs from what it opened with. A new kind starts the item afresh, so it
+// brings its figures. A typed amount goes with the one it replaces, so that a tick or a step made
+// meanwhile is not overwritten.
+function changes(seed, draft) {
+  const next = { name: draft.name.trim(), place: draft.place, useSoon: draft.useSoon, kind: draft.kind };
+  const changed = Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== seed[key]));
+  if (draft.kind === 'count') {
+    const unit = draft.unit.trim();
+    const amount = quantity(draft.amount);
+    if (changed.kind) Object.assign(changed, { unit, amount });
+    else {
+      if (unit !== seed.unit) changed.unit = unit;
+      if (amount !== seed.amount) Object.assign(changed, { amount, was: seed.amount });
+    }
+  } else if (changed.kind) changed.level = 'some';
+  return changed;
+}
+
+function openItemSheet(id, typed = '') {
+  const found = id && find(id);
+  const seed = found ? { ...found } : null;
   const draft = {
-    name: seed.name || '',
-    kind: seed.kind || 'count',
-    unit: seed.unit || 'pieces',
-    place: seed.place || 'fridge',
-    useSoon: !!seed.useSoon,
-    count: typeof seed.count === 'number' ? seed.count : 1,
+    name: seed?.name ?? typed,
+    kind: seed?.kind ?? 'count',
+    unit: seed?.kind === 'count' ? seed.unit : 'pieces',
+    place: seed?.place ?? 'fridge',
+    useSoon: !!seed?.useSoon,
+    amount: String(seed?.amount ?? 1),
   };
-  const save = h('button.btn.primary.block', { type: 'button', onclick: submit }, editing ? 'Save' : 'Add');
-  const name = h('input.input', { type: 'text', value: draft.name, 'aria-label': 'Name', autocomplete: 'off', maxlength: 60, oninput: () => { draft.name = name.value; check(); } });
-  const unit = h('input.input', { type: 'text', value: draft.unit, 'aria-label': 'Unit', autocomplete: 'off', maxlength: 24, oninput: () => { draft.unit = unit.value; showQty(); check(); } });
+  const save = h('button.btn.primary.block', { type: 'button', onclick: submit }, seed ? 'Save' : 'Add');
+  const name = h('input.input', { type: 'text', value: draft.name, 'aria-label': 'Name', autocomplete: 'off', maxlength: 100, oninput: () => { draft.name = name.value; check(); } });
+  const unit = h('input.input', { type: 'text', value: draft.unit, 'aria-label': 'Unit', autocomplete: 'off', maxlength: 24, oninput: () => { draft.unit = unit.value; check(); } });
   const unitField = h('label.field', h('span.label', 'Unit'), unit);
-  const qty = h('b.num');
+  const qty = h('input.k-qty-input.num', { type: 'text', inputmode: 'decimal', value: draft.amount, 'aria-label': 'Quantity', autocomplete: 'off', maxlength: 9, oninput: () => { draft.amount = qty.value; check(); } });
   const qtyUnit = h('small');
-  const showQty = () => { qty.textContent = draft.count; qtyUnit.textContent = unitFor({ unit: draft.unit.trim() || 'units', count: draft.count }); less.setAttribute('aria-disabled', draft.count <= 0); };
-  const bump = (d) => () => { if (draft.count + d < 0) return; draft.count += d; showQty(); };
+  const bump = (by) => () => {
+    const now = quantity(draft.amount) ?? 0;
+    if (by < 0 && now <= 0) return;
+    qty.value = draft.amount = String(stepped(now, by));
+    check();
+  };
   const less = h('button.k-btn', { type: 'button', 'aria-label': 'One less', onclick: bump(-1) }, icon('minus'));
   const qtyField = h('div.field', h('span.label', 'Quantity'),
-    h('div.k-step', { role: 'group', 'aria-label': 'Quantity' }, less, h('span.k-qty', qty, qtyUnit), h('button.k-btn', { type: 'button', 'aria-label': 'One more', onclick: bump(1) }, icon('plus'))));
+    h('div.k-step', { role: 'group', 'aria-label': 'Quantity' }, less, h('label.k-qty', qty, qtyUnit), h('button.k-btn', { type: 'button', 'aria-label': 'One more', onclick: bump(1) }, icon('plus'))));
   const pair = h('div.k-pair', unitField, qtyField);
   const kind = segmented({
     options: [{ value: 'count', label: 'Counted' }, { value: 'level', label: 'By level' }], value: draft.kind,
@@ -216,61 +288,91 @@ function openItemSheet(seed = {}) {
   const soon = h('button.k-switch', { type: 'button', role: 'switch', 'aria-checked': draft.useSoon, onclick: () => { draft.useSoon = !draft.useSoon; soon.setAttribute('aria-checked', draft.useSoon); } },
     h('span', icon('clock'), 'Use soon'), h('i.k-knob'));
   pair.hidden = draft.kind !== 'count';
-  showQty();
+  const present = h('p.k-present', { role: 'status' });
+  present.hidden = true;
+  let unwatch = null;
+  let waiting = false;
+  let closed = false;
 
   function check() {
-    save.disabled = !draft.name.trim() || (draft.kind === 'count' && !draft.unit.trim());
+    const amount = quantity(draft.amount);
+    less.setAttribute('aria-disabled', !(amount > 0));
+    qtyUnit.textContent = unitFor(amount, draft.unit.trim());
+    save.disabled = waiting || !draft.name.trim() || (draft.kind === 'count' && amount === null);
   }
 
   const sheet = openSheet({
-    title: editing ? 'Edit item' : 'Add an item',
-    route: editing ? `add/${seed.id}` : 'add',
+    onClose: () => { closed = true; unwatch?.(); },
+    title: seed ? 'Edit item' : 'Add an item',
+    route: seed ? `add/${seed.id}` : 'add',
     body: [
       h('label.field', h('span.label', 'Name'), name),
       h('div.field', h('span.label', 'Kind'), kind),
       pair,
+      present,
       h('div.field', h('span.label', 'Place'), place),
       soon,
       save,
-      editing ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
+      seed ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
     ],
   });
   check();
-  name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !save.disabled) submit(); });
-  if (!editing) setTimeout(() => name.focus({ preventScroll: true }), 480);
+  for (const field of [name, unit, qty]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !save.disabled) submit(); });
+  if (!seed) setTimeout(() => name.focus({ preventScroll: true }), 480);
 
   function submit() {
-    const state = store.getState();
     const label = draft.name.trim();
-    const isCount = draft.kind === 'count';
-    const id = seed.id || `k-new-${Date.now().toString(36)}${state.stock.length}`;
-    const result = store.save({ kind: 'stock', key: `stock:${id}`, label }, () => {
-      let item = state.stock.find((s) => s.id === id);
-      const created = !item;
-      if (created) item = { id, need: null };
-      const changedKind = !created && item.kind !== draft.kind;
-      Object.assign(item, { name: label, kind: draft.kind, place: draft.place, useSoon: draft.useSoon });
-      if (changedKind) item.need = null;
-      if (isCount) {
-        item.unit = draft.unit.trim();
-        item.count = draft.count;
-        delete item.level;
-      } else {
-        if (!item.level) item.level = 'some';
-        delete item.unit;
-        delete item.count;
-      }
-      if (created) state.stock.push(item);
-    });
-    if (result.blocked) return toast('Needs a connection');
+    let result = null;
+    const changed = seed && changes(seed, draft);
+    if (seed) {
+      if (Object.keys(changed).length) result = store.send('kitchen.update', { id: seed.id, ...changed }, { label });
+    } else {
+      const counted = draft.kind === 'count';
+      result = store.send('kitchen.create', {
+        id: store.newId(), name: label, place: draft.place, useSoon: draft.useSoon, kind: draft.kind,
+        ...(counted ? { amount: quantity(draft.amount), unit: draft.unit.trim() } : { level: 'some' }),
+      }, { label });
+    }
+    if (result?.blocked) return toast('Needs a connection');
+    if (changed && 'was' in changed) return answer(result);
     sheet.close();
   }
 
+  // The form stays until the server has taken the typed amount, or says the item's has moved on.
+  async function answer(result) {
+    waiting = true;
+    check();
+    let code = '';
+    const stop = store.onNotice((n) => { code = n.code; });
+    const saved = await result.saved;
+    stop();
+    waiting = false;
+    if (closed) return;
+    if (saved || code !== 'changed') return sheet.close();
+    check();
+    unwatch ??= store.subscribe(showPresent);
+    showPresent();
+  }
+
+  // What the item holds now. The next save replaces this, and keeps what was typed.
+  function showPresent() {
+    const item = find(seed.id);
+    if (!item) return;
+    if (draft.unit.trim() === seed.unit && item.kind === 'count') draft.unit = unit.value = item.unit;
+    Object.assign(seed, { kind: item.kind, unit: item.unit, amount: item.amount });
+    present.hidden = false;
+    present.textContent = `Now ${item.kind === 'count' ? `${item.amount} ${unitFor(item.amount, item.unit)}` : LEVEL_NAME[item.level]}`;
+  }
+
   function remove() {
-    const result = store.removeStock(seed.id);
-    if (result.blocked) return toast('Needs a connection');
+    const item = { ...(find(seed.id) ?? seed) };
+    const at = store.getState().snapshot.kitchen.findIndex((it) => it.id === item.id);
+    if (store.send('kitchen.remove', { id: item.id }, { label: item.name }).blocked) return toast('Needs a connection');
     sheet.close();
-    toast(`${seed.name} removed`, { action: { label: 'Undo', onclick: () => store.undoRemove() } });
+    // The patch shows the item again before the server has said so.
+    const patch = (s) => { if (!s.kitchen.some((it) => it.id === item.id)) s.kitchen.splice(at, 0, { ...item }); };
+    const undo = () => { if (store.send('kitchen.restore', { id: item.id }, { label: item.name, patch }).blocked) toast('Needs a connection'); };
+    toast(`${item.name} removed`, { action: { label: 'Undo', onclick: undo } });
   }
 }
 
@@ -280,6 +382,6 @@ export function mount() {
   register('kitchen', () => { openKitchen(); });
   register('add', ([id]) => {
     openKitchen();
-    openItemSheet(id ? store.getState().stock.find((s) => s.id === id) : {});
+    openItemSheet(id);
   });
 }

@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -13,7 +14,7 @@ var (
 
 func TestPictureIsSavedForTheCallerAndSeenByAnyMember(t *testing.T) {
 	t.Parallel()
-	f, _, _ := pair(t)
+	f, alexID, _ := pair(t)
 	ctx := context.Background()
 	address := func() string {
 		s := f.see(t, ctx, sam)
@@ -36,6 +37,9 @@ func TestPictureIsSavedForTheCallerAndSeenByAnyMember(t *testing.T) {
 			t.Fatalf("%s: the address %q or the revision did not change", kind, at)
 		}
 		seen[at] = true
+		if strings.Contains(at, alexID) {
+			t.Errorf("%s: the address %q gives away the person's id", kind, at)
+		}
 		got, bytes, err := f.Picture(ctx, sam, at[len("/api/picture/"):])
 		if err != nil || got != kind || string(bytes) != string(data) {
 			t.Errorf("%s: %q %q %v", kind, got, bytes, err)

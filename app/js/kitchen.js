@@ -9,6 +9,8 @@ const PLACES = [
   { value: 'pantry', label: 'Pantry', icon: 'jar' },
 ];
 const GROUPS = [{ key: 'useSoon', label: 'Use soon', icon: 'clock' }, ...PLACES.map((p) => ({ key: p.value, label: p.label, icon: p.icon }))];
+// The same as the laptop layout's in the stylesheets.
+const SIDE_BY_SIDE = '(min-width: 860px) and (min-height: 520px)';
 const STANDING_ICON = { enough: 'check', 'buy-more': 'cart', 'might-run-short': 'alert', 'not-in-plan': 'minus' };
 const LEVEL_NAME = Object.fromEntries(store.levels.map((l) => [l.id, l.label]));
 
@@ -383,8 +385,9 @@ function openItemSheet(id, typed = '') {
 export function mount() {
   register('kitchen', () => { openKitchen(); });
   register('add', ([id]) => {
-    // Building the list first would keep the sheet from appearing; it follows once the sheet is up.
-    openKitchen({ later: true });
+    // On a phone, building the list first would hold the sheet back, and the sheet hides the list anyway.
+    // Where the two are side by side, a list that came late would be seen to pop in.
+    openKitchen({ later: !globalThis.matchMedia?.(SIDE_BY_SIDE).matches });
     openItemSheet(id);
     setTimeout(() => { listLater = false; renderList(); }, 500);
   });

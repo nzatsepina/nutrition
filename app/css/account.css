@@ -102,7 +102,7 @@
 .ac-person:first-child { padding-top: 0; }
 .ac-person + .ac-person { border-top: 1px solid var(--line); }
 .ac-person-top { display: flex; align-items: center; gap: var(--s4); }
-.ac-person-name { flex: 1; min-width: 0; font: 600 var(--fs-lg) / 1.2 var(--font-display); overflow-wrap: anywhere; }
+.ac-person-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 600 var(--fs-lg) / 1.2 var(--font-display); }
 .ac-select { position: relative; display: inline-flex; align-items: center; }
 .ac-select select {
   -webkit-appearance: none; appearance: none; height: 48px; padding: 0 44px 0 var(--s5); border: 1.5px solid var(--line); border-radius: var(--r-pill);

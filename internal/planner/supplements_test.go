@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -83,11 +84,46 @@ func TestSupplementColoursRunOutAsNeutral(t *testing.T) {
 	}
 }
 
+func TestSupplementRestoredAfterItsColourWasTakenGetsAFreeOne(t *testing.T) {
+	t.Parallel()
+	f, alexID, _ := pair(t)
+	add := func(name string) Supplement {
+		return f.must(t, alex, "supplement.create", supplementArgs("", name, alexID)).After.(Supplement)
+	}
+	// Restored is taken away and brought back once another has its colour.
+	restored := func(s Supplement, newcomer string) int {
+		id := `{"id":"` + s.ID + `"}`
+		f.must(t, alex, "supplement.remove", id)
+		add(newcomer)
+		after := f.must(t, alex, "supplement.restore", id).After.(Supplement)
+		for _, sent := range f.see(t, context.Background(), alex).Supplements {
+			if sent.ID == s.ID && sent.Colour != after.Colour {
+				t.Errorf("sent colour %d, told %d", sent.Colour, after.Colour)
+			}
+		}
+		return after.Colour
+	}
+
+	first := add("a")
+	add("b")
+	if got := restored(first, "c"); got != 2 {
+		t.Errorf("colour %d, want the free 2", got)
+	}
+	last := add("d")
+	if got := restored(last, "e"); got != supplementColours {
+		t.Errorf("colour %d with none free, want neutral", got)
+	}
+}
+
 func TestSupplementThatMakesNoSenseIsRefused(t *testing.T) {
 	t.Parallel()
 	f, alexID, _ := pair(t)
 	good := `"name":"Zinc","serving":"tablet","perDay":1,"takers":["` + alexID + `"],"amounts":{}`
 	with := func(old, new string) string { return "{" + strings.Replace(good, old, new, 1) + "}" }
+	var nutrients []string
+	for i := range 65 {
+		nutrients = append(nutrients, `"n`+strconv.Itoa(i)+`":1`)
+	}
 	for name, args := range map[string]string{
 		"no name":         with(`"Zinc"`, `" "`),
 		"a long name":     with(`"Zinc"`, `"`+strings.Repeat("z", 61)+`"`),
@@ -98,6 +134,9 @@ func TestSupplementThatMakesNoSenseIsRefused(t *testing.T) {
 		"nobody takes it": with(`["`+alexID+`"]`, `[]`),
 		"a stranger":      with(`["`+alexID+`"]`, `["nobody"]`),
 		"a negative":      with(`{}`, `{"zinc":-1}`),
+		"a huge amount":   with(`{}`, `{"zinc":1000001}`),
+		"too many":        with(`{}`, "{"+strings.Join(nutrients, ",")+"}"),
+		"one stranger":    with(`["`+alexID+`"]`, `["`+alexID+`","nobody"]`),
 		"a malformed id":  with(`"amounts":{}`, `"amounts":{},"id":"a/b"`),
 	} {
 		if _, err := f.do(alex, "supplement.create", args); code(err) != Invalid {

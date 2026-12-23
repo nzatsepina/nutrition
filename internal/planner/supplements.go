@@ -122,14 +122,20 @@ func createSupplement(ctx context.Context, t *transaction, args json.RawMessage)
 // freeColour is the first that no supplement the household has is shown in.
 func freeColour(ctx context.Context, t *transaction) (int, error) {
 	for colour := range supplementColours {
-		var used bool
-		err := t.QueryRowContext(ctx,
-			"SELECT EXISTS (SELECT 1 FROM supplement WHERE colour = ? AND removed_at IS NULL)", colour).Scan(&used)
+		used, err := colourTaken(ctx, t, colour)
 		if err != nil || !used {
 			return colour, err
 		}
 	}
 	return supplementColours, nil
+}
+
+// colourTaken reports whether a supplement the household has is shown in the colour.
+func colourTaken(ctx context.Context, t *transaction, colour int) (bool, error) {
+	var taken bool
+	err := t.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM supplement WHERE colour = ? AND removed_at IS NULL)", colour).Scan(&taken)
+	return taken, err
 }
 
 func (d supplementDetails) encoded() (amounts, takers string, err error) {
@@ -202,14 +208,25 @@ func setSupplementRemoved(ctx context.Context, t *transaction, args json.RawMess
 	if removed == remove {
 		return change{}, nil
 	}
-	done := change{after: s, changed: true}
-	var at any
 	if remove {
-		done = change{before: s, changed: true}
-		at = t.now.UTC().Format(timeLayout)
+		_, err = t.ExecContext(ctx, "UPDATE supplement SET removed_at = ? WHERE id = ?",
+			t.now.UTC().Format(timeLayout), a.ID)
+		return change{before: s, changed: true}, err
 	}
-	_, err = t.ExecContext(ctx, "UPDATE supplement SET removed_at = ? WHERE id = ?", at, a.ID)
-	return done, err
+	// Another may have been given its colour while it was away; a neutral one may now have one.
+	taken := s.Colour == supplementColours
+	if !taken {
+		if taken, err = colourTaken(ctx, t, s.Colour); err != nil {
+			return change{}, err
+		}
+	}
+	if taken {
+		if s.Colour, err = freeColour(ctx, t); err != nil {
+			return change{}, err
+		}
+	}
+	_, err = t.ExecContext(ctx, "UPDATE supplement SET removed_at = NULL, colour = ? WHERE id = ?", s.Colour, a.ID)
+	return change{after: s, changed: true}, err
 }
 
 const selectSupplement = "SELECT id, name, serving, per_day, colour, amounts, takers, removed_at IS NOT NULL FROM supplement"

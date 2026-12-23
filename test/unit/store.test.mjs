@@ -672,3 +672,47 @@ test('a change made before the first load goes after the ones kept from before',
   assert.equal(next.source.sends[1].command.args.appearance, 'dark');
   assert.equal(next.st.snapshot.me.settings.appearance, 'dark');
 });
+
+const serverError = () => failure('failed');
+// The command on its way fails with `error`, and every load still waiting is answered by `load`.
+async function fail(source, error, load) {
+  source.sends.at(-1).reject(error());
+  await settle();
+  for (let i = 0; i < source.loads.length; i++) {
+    load(source.loads[i]);
+    await settle();
+  }
+}
+
+test('a command the server always fails on is given up, and the next one goes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, source, st, notices } = await open();
+  const first = store.toggleTick('r-beef');
+  store.setTaste('d-plov', 'love');
+  for (let n = 1; n <= 5; n++) {
+    assert.equal(source.sends.at(-1).command.type, 'shop.tick', `attempt ${n}`);
+    await fail(source, serverError, (load) => load.resolve(snapshot()));
+    if (n < 5) t.mock.timers.tick(60000);
+  }
+  assert.equal(await first.saved, false);
+  assert.deepEqual(notices.map((n) => n.kind), ['refused']);
+  assert.equal(source.sends.at(-1).command.type, 'taste.set');
+  assert.equal(row(st, 'r-beef').ticked, false);
+});
+
+test('a command is not given up while the server cannot be reached', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, source, notices } = await open();
+  store.toggleTick('r-beef');
+  // No connection at all, and then errors from whatever stands in front of a server that is down.
+  for (const error of [unreachable, serverError]) {
+    for (let n = 0; n < 8; n++) {
+      const sent = source.sends.length;
+      await fail(source, error, (load) => load.reject(unreachable()));
+      t.mock.timers.tick(60000);
+      assert.equal(source.sends.length, sent + 1);
+    }
+  }
+  assert.deepEqual(notices, []);
+  assert.equal(source.sends.at(-1).command.type, 'shop.tick');
+});

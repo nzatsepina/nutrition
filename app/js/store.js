@@ -8,7 +8,7 @@
 //   upload(file)            a promise of the snapshot with the person's new picture
 //   keeps, resends          false for a source whose unsent commands must not outlive the page, or wait for a press
 // A failed call rejects with an error whose kind is 'refused' (final, with code and maybe snapshot),
-// 'expired' (the sign-in ran out) or anything else (not reached, so worth sending again).
+// 'expired' (the sign-in ran out), 'failed' (the server's own error) or anything else (not reached).
 import { LEVELS, WEEKDAYS, WEEKDAYS_SHORT, nutrients, standingOf } from './data.js';
 
 // The address hash carries a route and a state flag, in any of three forms:
@@ -45,6 +45,8 @@ const LONGEST_WAIT_MS = 60000;
 const KEPT_MS = 29 * 864e5;
 // A tick or a counted step means little once the shop or the kitchen has moved on.
 const SHOP_KEPT_MS = 864e5;
+// A command the server itself fails on this often would hold up all behind it for good.
+const SERVER_ERRORS = 5;
 // Body details are private and the device may be shared.
 const NEVER_KEPT = ['me.body', 'me.targets'];
 
@@ -70,6 +72,7 @@ let sending = null;
 let fetching = null;
 let fetchAgain = false;
 let loadFailed = false;
+let loadWorks = false; // whether the last load got an answer
 let owner = ''; // the person whose unsent commands are in the browser's storage
 let sequence = 0; // keeps apart commands made in the same millisecond
 const renamed = new Map(); // the made-up key of an added row → the key the server gave it
@@ -131,6 +134,7 @@ export function start(from) {
   fetching = null;
   fetchAgain = false;
   loadFailed = false;
+  loadWorks = false;
   owner = '';
   renamed.clear();
   pastEpochs.clear();
@@ -188,11 +192,13 @@ export function refresh() {
         const snapshot = await from.load();
         if (mine !== generation) return;
         loadFailed = false;
+        loadWorks = true;
         loadAgain.reset();
         receive(snapshot, true);
       } catch (err) {
         if (mine !== generation) return;
         failed = true;
+        loadWorks = false;
         if (err.kind === 'expired') expire();
         if (!server) {
           loadFailed = true;
@@ -605,8 +611,19 @@ function pump() {
           if (err.snapshot) receive(err.snapshot, false); else refresh();
           continue;
         }
+        if (err.kind === 'failed') {
+          // Only an error from a server that otherwise answers counts against the command.
+          await refresh();
+          if (mine !== generation) return;
+          if (loadWorks && (command.errors = (command.errors ?? 0) + 1) >= SERVER_ERRORS) {
+            giveUp(command);
+            sendAgain.reset();
+            if (recompute()) emit();
+            continue;
+          }
+        }
         if (err.kind === 'expired') expire();
-        else if (to.resends !== false) sendAgain.schedule();
+        else if (to.resends !== false && !state.expired) sendAgain.schedule();
         for (const c of queue) {
           if (c.done) continue;
           c.failed = true;

@@ -66,3 +66,12 @@ test('the preview answers like the server, keeps nothing in the browser and asks
   assert.equal(ticked.shop.find((r) => r.row === row.row).ticked, true);
   assert.equal(ticked.epoch, first.epoch);
 });
+
+test('an error from the server is told apart from no connection', async (t) => {
+  const was = globalThis.fetch;
+  t.after(() => { globalThis.fetch = was; });
+  globalThis.fetch = async () => new Response(null, { status: 500 });
+  await assert.rejects(apiSource().send({}), { kind: 'failed' });
+  globalThis.fetch = async () => { throw new TypeError('network'); };
+  await assert.rejects(apiSource().send({}), { kind: 'unreachable' });
+});

@@ -22,6 +22,8 @@ async function ask(path, init) {
     const { code, snapshot } = await res.json().catch(() => ({}));
     throw failure('refused', { code, snapshot });
   }
+  // The server was reached and could not cope.
+  if (res.status >= 500) throw failure('failed');
   if (!res.ok) throw failure('unreachable');
   return res;
 }

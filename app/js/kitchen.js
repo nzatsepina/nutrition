@@ -254,9 +254,10 @@ function stepper(id) {
   };
 }
 
+// The level shown may be a tick's and not a person's word, so the same one is sent too.
 function setLevel(id, level) {
   const now = find(id);
-  if (now && now.level !== level && store.send('kitchen.update', { id, level }, { label: now.name, offline: true }).blocked) store.blocked();
+  if (now && store.send('kitchen.update', { id, level }, { label: now.name, offline: true }).blocked) store.blocked();
 }
 
 function levels(id) {
@@ -277,7 +278,6 @@ function levels(id) {
         seg.classList.toggle('on', i <= at);
       });
       full.setAttribute('aria-label', `${item.name}: plenty`);
-      full.setAttribute('aria-disabled', item.level === 'plenty');
     },
   };
 }
@@ -302,7 +302,7 @@ function changes(seed, draft) {
     if (changed.kind) Object.assign(changed, { unit, amount });
     else {
       if (unit !== seed.unit) changed.unit = unit;
-      if (amount !== seed.amount) Object.assign(changed, { amount, was: seed.amount });
+      if (amount !== seed.amount) Object.assign(changed, { amount, was: seed.amount, wasUnit: seed.unit });
     }
   } else if (changed.kind) changed.level = 'some';
   return changed;

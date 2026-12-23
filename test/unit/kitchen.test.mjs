@@ -197,7 +197,7 @@ test('saving an edit sends only what was changed, and the amount the form opened
   await arrive(source, (s) => { s.kitchen[1].amount = 9; });
   field('Quantity').type('2,5');
   button('Save').click();
-  assert.deepEqual(commands(source), [['kitchen.update', { id: 'k-beet', amount: 2.5, was: 7 }]]);
+  assert.deepEqual(commands(source), [['kitchen.update', { id: 'k-beet', amount: 2.5, was: 7, wasUnit: 'pieces' }]]);
 });
 
 test('an amount that moved on keeps the form open, shows the present one and lets it be saved over', async () => {
@@ -206,14 +206,14 @@ test('an amount that moved on keeps the form open, shows the present one and let
   const form = sheet();
   field('Quantity').type('5');
   button('Save').click();
-  source.sends[0].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'changed', snapshot: snapshot(++revision, (s) => { s.kitchen[1].amount = 3; }) }));
+  source.sends[0].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'changed', snapshot: snapshot(++revision, (s) => { Object.assign(s.kitchen[1], { amount: 3, unit: 'boxes' }); }) }));
   await settle();
   assert.equal(sheet(), form);
   assert.equal(form.inert, undefined);
   assert.equal(field('Quantity').value, '5');
-  assert.match(form.textContent, /Now 3 pieces/);
+  assert.match(form.textContent, /Now 3 boxes/);
   button('Save').click();
-  assert.deepEqual(commands(source)[1], ['kitchen.update', { id: 'k-beet', amount: 5, was: 3 }]);
+  assert.deepEqual(commands(source)[1], ['kitchen.update', { id: 'k-beet', amount: 5, was: 3, wasUnit: 'boxes' }]);
   source.sends[1].resolve(snapshot(++revision));
   await settle();
   assert.equal(form.inert, true);
@@ -263,6 +263,14 @@ test('setting a level sends the level alone, also without a connection', async (
   ctl(page, 'k-rice', 'plenty').click();
   assert.deepEqual(commands(source), [['kitchen.update', { id: 'k-rice', level: 'plenty' }]]);
   assert.match(row(page, 'k-rice').textContent, /Plenty.*Not saved|Not saved.*Plenty/);
+});
+
+test('tapping the level an item already shows is sent: a tick may have put it there', async () => {
+  const { source, page } = await open((s) => { s.kitchen.find((i) => i.id === 'k-rice').level = 'plenty'; });
+  const full = ctl(page, 'k-rice', 'plenty');
+  assert.notEqual(full.getAttribute('aria-disabled'), 'true');
+  full.click();
+  assert.deepEqual(commands(source), [['kitchen.update', { id: 'k-rice', level: 'plenty' }]]);
 });
 
 test('removing and undoing are both sent, and the item is back at once', async () => {

@@ -308,6 +308,28 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "meal 5 Stew", list: "- Flour 300 g delivery", kitchen: "Flour pantry 0 g; Flour pantry little"},
 			},
 		},
+		"a tick on an item by level covers no more than it bought": {
+			func(h *home) { h.dish("Bread", 0, "Flour:1 kg"); h.dish("Stew", 0, "Flour:300 g"); h.meal(1, "Bread") },
+			[]step{
+				{do: "create Flour pantry level little", list: "- Flour 1 kg delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry plenty"},
+				{do: "meal 2 Stew", list: "- Flour 300 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "tick Flour", list: "x Flour 1.3 kg delivery", kitchen: "Flour pantry plenty"},
+				{do: "meal 2 Stew", list: "- Flour 300 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "set Flour level plenty", list: "x Flour 1.3 kg delivery", kitchen: "Flour pantry plenty"},
+				{do: "untick Flour", kitchen: "Flour pantry plenty"},
+			},
+		},
+		"what a tick on an item by level bought is eaten by the days it was for": {
+			func(h *home) { h.dish("Stew", 0, "Flour:300 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
+			[]step{
+				{do: "create Flour pantry level little", list: "- Flour 600 g delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 600 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "wait 1", list: "x Flour 600 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "meal 2 Stew", list: "- Flour 300 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "untick Flour", list: "- Flour 600 g delivery", kitchen: "Flour pantry little"},
+			},
+		},
 		"a second phone buys nothing more, and a stale amount buys only what was seen": {
 			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
 			[]step{

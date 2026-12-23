@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nzatsepina/nutrition/internal/amount"
@@ -17,7 +19,7 @@ type stock struct {
 	milli                       int64  // of g, ml, a piece or the unit
 	bought                      int64  // of milli, what ticks put there since a person last typed it
 	level                       string // as a person set it
-	ticked                      string // the keys of the rows whose ticks make it plenty, one on each line
+	ticked                      string // the rows whose ticks make it plenty, as tickedRows reads them
 	byTick                      bool   // made by a tick and not edited since
 
 	key string // of the name
@@ -45,7 +47,24 @@ func perUnit(unit string) (int64, bool) {
 	return q.Milli, true
 }
 
-func (s stock) tickedFor(row string) bool { return slices.Contains(strings.Split(s.ticked, "\n"), row) }
+// tickedRows gives what is left of what ticks bought for each row, in thousandths: 0 for a row
+// without a number.
+func (s stock) tickedRows() map[string]int64 {
+	rows := map[string]int64{}
+	for line := range strings.Lines(s.ticked) {
+		key, bought, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		rows[key], _ = strconv.ParseInt(bought, 10, 64)
+	}
+	return rows
+}
+
+func (s *stock) setTickedRows(rows map[string]int64) {
+	var lines []string
+	for _, key := range slices.Sorted(maps.Keys(rows)) {
+		lines = append(lines, key+"\t"+strconv.FormatInt(rows[key], 10))
+	}
+	s.ticked = strings.Join(lines, "\n")
+}
 
 func (s stock) shownLevel() string {
 	if s.ticked != "" {
@@ -103,13 +122,13 @@ func saveStock(ctx context.Context, t *transaction, s stock) error {
 var levels = []string{LevelNone, LevelAlmostNone, LevelLittle, LevelSome, LevelPlenty}
 
 // short is what the kitchen lacks of a row's need, in thousandths; without a number, 1 when it
-// lacks it. Only items counted in the row's own unit can be taken off. Where there is none, a
-// person's word covers all of it, but never what a tick of another row put there.
+// lacks it. Items counted in the row's own unit are taken off. Where there is none, a person's word
+// covers all of it, and a tick on an item kept by level what it bought for this row.
 func (s shopping) short(r *shopRow) int64 {
 	if len(r.needs) == 0 {
 		return 0
 	}
-	short, counted, covered := int64(1), false, false
+	short, counted, covered, ticked := int64(1), false, false, int64(0)
 	if r.numbered {
 		short = r.quantity.Milli
 	}
@@ -122,12 +141,17 @@ func (s shopping) short(r *shopRow) int64 {
 				short -= k.milli
 			}
 		case k.kind == KindLevel:
-			covered = covered || k.tickedFor(r.key) || k.level == LevelSome || k.level == LevelPlenty
+			bought, ok := k.tickedRows()[r.key]
+			ticked += bought
+			covered = covered || ok && !r.numbered || k.level == LevelSome || k.level == LevelPlenty
 		default:
 			covered = covered || something(s.spare[k.row])
 		}
 	}
-	if counted && !something(short) || !counted && covered {
+	if !counted {
+		short -= ticked
+	}
+	if r.numbered && !something(short) || !counted && covered {
 		return 0
 	}
 	return short
@@ -164,9 +188,12 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p
 		p.kitchenAdded.Int64, p.kitchenAdded.Valid = min(p.amount, mostHeld-into.milli), true
 		into.milli += p.kitchenAdded.Int64
 		into.bought += p.kitchenAdded.Int64
-	} else if !into.tickedFor(r.key) {
-		p.tickedRow = true
-		into.ticked = strings.TrimPrefix(into.ticked+"\n"+r.key, "\n")
+	} else {
+		rows := into.tickedRows()
+		bought, ok := rows[r.key]
+		p.tickedRow = !ok
+		rows[r.key] = min(bought+p.amount, mostHeld)
+		into.setTickedRows(rows)
 	}
 	return saveStock(ctx, t, *into)
 }
@@ -190,9 +217,15 @@ func putBack(ctx context.Context, t *transaction, p purchase) error {
 	case p.kitchenAdded.Valid && s.kind == KindCount && amount.Comparable(inUnit(0, p.unit.String), inUnit(0, s.unit)):
 		s.milli = max(s.milli-p.kitchenAdded.Int64, 0)
 		s.bought = max(s.bought-p.kitchenAdded.Int64, 0)
-	case p.tickedRow && s.kind == KindLevel:
-		s.ticked = strings.Join(slices.DeleteFunc(strings.Split(s.ticked, "\n"),
-			func(row string) bool { return row == p.row }), "\n")
+	case !p.kitchenAdded.Valid && s.kind == KindLevel:
+		rows := s.tickedRows()
+		if bought, ok := rows[p.row]; ok {
+			rows[p.row] = max(bought-p.amount, 0)
+		}
+		if p.tickedRow {
+			delete(rows, p.row)
+		}
+		s.setTickedRows(rows)
 	}
 	if p.madeItem && s.byTick && !s.removed && !something(s.milli) && s.ticked == "" {
 		_, err := t.ExecContext(ctx, "DELETE FROM kitchen WHERE id = ?", s.id)

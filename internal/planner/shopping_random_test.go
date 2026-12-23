@@ -56,7 +56,7 @@ type randomHome struct {
 type heldItem struct {
 	name, kind, unit, level string
 	amount, bought          int64
-	ticked                  []string
+	ticked                  map[string]int64 // what ticks bought, by row
 	removed                 bool
 }
 
@@ -148,7 +148,15 @@ func (h *randomHome) look() scene {
 		var i heldItem
 		var id, ticked, all string
 		scan(&id, &i.name, &i.kind, &i.unit, &i.level, &i.amount, &i.bought, &ticked, &i.removed, &all)
-		i.ticked = strings.Fields(ticked)
+		i.ticked = map[string]int64{}
+		for line := range strings.Lines(ticked) {
+			key, bought, _ := strings.Cut(strings.TrimSpace(line), "\t")
+			milli, err := strconv.ParseInt(bought, 10, 64)
+			if err != nil || milli < 0 {
+				h.fail("%s was ticked for %q", id, line)
+			}
+			i.ticked[key] = milli
+		}
 		s.items[id] = i
 		s.stored += strings.ReplaceAll(all, "\n", " ") + "\n"
 	})
@@ -209,14 +217,16 @@ func (h *randomHome) need(kind, name string) int64 {
 func (h *randomHome) asks(s scene, row string) (asks int64, counted bool) {
 	cut := strings.LastIndex(row, ":")
 	kind, name := row[:cut], row[cut+1:]
-	short, covered := h.need(kind, name), false
+	short, covered, tickedFor := h.need(kind, name), false, int64(0)
 	spare := map[string]int64{}
 	for _, i := range s.items {
 		if i.removed || amount.Key(i.name) != name {
 			continue
 		}
 		if i.kind == KindLevel {
-			covered = covered || slices.Contains(i.ticked, row) || i.level == LevelSome || i.level == LevelPlenty
+			bought, ticked := i.ticked[row]
+			covered = covered || ticked && kind == "other:" || i.level == LevelSome || i.level == LevelPlenty
+			tickedFor += bought
 			continue
 		}
 		spare[kindOfUnit[i.unit]] += i.amount - i.bought
@@ -228,7 +238,10 @@ func (h *randomHome) asks(s scene, row string) (asks int64, counted bool) {
 	for k, milli := range spare {
 		covered = covered || milli-h.need(k, name) >= 10
 	}
-	if counted && short < 10 || !counted && covered {
+	if !counted && !covered {
+		short -= tickedFor
+	}
+	if short < 10 && kind != "other:" || !counted && covered {
 		short = 0
 	}
 	return short + s.left[row], counted
@@ -537,6 +550,13 @@ func (h *randomHome) checkEaten(before int, was scene) {
 	for id, i := range was.items {
 		n := h.now.items[id]
 		if i.kind == KindLevel || i.removed {
+			ticked := n.ticked
+			if !i.removed && slices.Equal(slices.Sorted(maps.Keys(i.ticked)), slices.Sorted(maps.Keys(ticked))) {
+				for row, bought := range i.ticked {
+					sums[row] = held{sums[row].was + bought, sums[row].now + ticked[row]}
+				}
+				n.ticked = i.ticked
+			}
 			if fmt.Sprint(n) != fmt.Sprint(i) {
 				h.fail("a passed day changed %v to %v", i, n)
 			}

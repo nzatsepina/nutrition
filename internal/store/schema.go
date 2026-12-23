@@ -112,7 +112,7 @@ CREATE TABLE kitchen (
 	unit        TEXT NOT NULL DEFAULT '',    -- as typed
 	level       TEXT CHECK (level IN ('none', 'almost-none', 'little', 'some', 'plenty')), -- as a person set it
 	bought      INTEGER NOT NULL DEFAULT 0,  -- of the amount, what ticks put there since a person last typed it
-	ticked_rows TEXT NOT NULL DEFAULT '',    -- the row keys whose ticks make it plenty, one on each line
+	ticked_rows TEXT NOT NULL DEFAULT '',    -- the row keys whose ticks make it plenty, one on each line with a tab and what is left of what they bought
 	by_tick     INTEGER NOT NULL DEFAULT 0 CHECK (by_tick IN (0, 1)), -- made by a tick and not edited since
 	removed_at  TEXT,
 	CHECK ((kind = 'count' AND amount IS NOT NULL AND level IS NULL AND ticked_rows = '' AND bought BETWEEN 0 AND amount)

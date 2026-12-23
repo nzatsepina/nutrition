@@ -45,7 +45,8 @@ func settle(ctx context.Context, t *transaction) (bool, error) {
 	return true, err
 }
 
-// eat takes the needs of the days from the counted items that compare, never below zero.
+// eat takes the needs of the days from the counted items that compare, then from what ticks bought
+// into items kept by level, never below zero.
 func eat(ctx context.Context, t *transaction, first, last string) error {
 	needs, err := plannedNeeds(ctx, t, first, forever)
 	if err != nil {
@@ -91,6 +92,23 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 				s.milli = 0
 			}
 			s.bought = min(s.bought, s.milli)
+			if err := saveStock(ctx, t, *s); err != nil {
+				return err
+			}
+		}
+		for i := range kitchen {
+			s := &kitchen[i]
+			ticked := s.tickedRows()
+			taken := min(left, ticked[key])
+			if taken == 0 {
+				continue
+			}
+			left -= taken
+			ticked[key] -= taken
+			if !something(ticked[key]) {
+				ticked[key] = 0
+			}
+			s.setTickedRows(ticked)
 			if err := saveStock(ctx, t, *s); err != nil {
 				return err
 			}

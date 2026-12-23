@@ -3,15 +3,19 @@
 package mcpserver
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nzatsepina/nutrition/internal/planner"
@@ -36,8 +40,43 @@ func New(p *planner.Planner, log *slog.Logger) http.Handler {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
+		if isList(r) {
+			http.Error(w, "Send one call in each request.", http.StatusBadRequest)
+			return
+		}
 		sameOrigin.ServeHTTP(w, r)
 	})
+}
+
+// isList reports whether the body is a list of calls, which the SDK still takes from a client that
+// names no protocol version. One short list could ask for any amount of work and memory.
+func isList(r *http.Request) bool {
+	body := bufio.NewReader(r.Body)
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{body, r.Body}
+	for {
+		b, err := body.ReadByte()
+		if err != nil {
+			return false // the SDK reads on and meets the same
+		}
+		if !strings.ContainsRune(" \t\r\n", rune(b)) {
+			_ = body.UnreadByte()
+			return b == '['
+		}
+	}
+}
+
+// deaf refuses the request that stays open for news. There is none, the tools never changing, and
+// a stop would wait on it.
+func deaf(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if method == "subscriptions/listen" {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "There is nothing to listen for: the tools never change."}
+		}
+		return next(ctx, method, req)
+	}
 }
 
 // household answers one person's tools.
@@ -53,10 +92,12 @@ type household struct {
 func newServer(h *household, cache *mcp.SchemaCache, log *slog.Logger) *mcp.Server {
 	h.log, h.tools = log, map[string]bool{}
 	h.server = mcp.NewServer(&mcp.Implementation{Name: "nutrition", Title: "Meal planner", Version: "1"},
-		&mcp.ServerOptions{Instructions: instructions, SchemaCache: cache})
+		&mcp.ServerOptions{Instructions: instructions, SchemaCache: cache,
+			// Left to itself the SDK says the tool list may change.
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
 	h.reads()
 	h.writes()
-	h.server.AddReceivingMiddleware(logged(log, h.tools))
+	h.server.AddReceivingMiddleware(logged(log, h.tools), deaf)
 	return h.server
 }
 

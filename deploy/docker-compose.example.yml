@@ -4,6 +4,7 @@ services:
   nutrition:
     image: ghcr.io/nzatsepina/nutrition:latest
     restart: unless-stopped
+    mem_limit: 512m
     user: "65532:65532"
     read_only: true
     security_opt:

@@ -733,3 +733,27 @@ func TestAToolThatPanicsDoesNotEndTheApp(t *testing.T) {
 		t.Errorf("log: %s", buf.String())
 	}
 }
+
+// One request must not be able to ask for any number of answers.
+func TestAListOfCallsInOneRequestIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.url, strings.NewReader(" \r\n\t["+listTools+","+listTools+"]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusBadRequest || strings.Contains(string(body), "read_week") {
+		t.Errorf("%d %s", res.StatusCode, body)
+	}
+}

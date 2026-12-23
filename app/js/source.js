@@ -43,8 +43,8 @@ export function apiSource() {
       const res = await ask('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
       return (await body(res)).snapshot;
     },
-    async upload(file) {
-      const res = await ask('/api/picture', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+    async upload(file, person) {
+      const res = await ask('/api/picture', { method: 'POST', headers: { 'Content-Type': file.type, 'For-Person': person }, body: file });
       return (await body(res)).snapshot;
     },
     listen(revision, online) {

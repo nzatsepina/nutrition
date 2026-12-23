@@ -2,13 +2,14 @@
 //
 // A source gives the store its data:
 //   load()                  a promise of a snapshot
-//   send(command, patch)    a promise of the snapshot after {id, type, args}; patch is for a source with no server
+//   send(command, patch)    a promise of the snapshot after {id, type, for, args}; patch is for a source with no server
 //   listen(revision, online) calls revision(n, epoch) on a change, revision() when word may have been missed,
 //                           and online(bool) as the connection goes and comes
-//   upload(file)            a promise of the snapshot with the person's new picture
+//   upload(file, person)    a promise of the snapshot with the person's new picture
 //   keeps, resends          false for a source whose unsent commands must not outlive the page, or wait for a press
 // A failed call rejects with an error whose kind is 'refused' (final, with code and maybe snapshot),
 // 'expired' (the sign-in ran out), 'failed' (the server's own error) or anything else (not reached).
+// The refusal 'other_person' says that somebody else has signed in since the command was made.
 import { LEVELS, WEEKDAYS, WEEKDAYS_SHORT, nutrients, standingOf } from './data.js';
 
 // The address hash carries a route and a state flag, in any of three forms:
@@ -63,7 +64,8 @@ const goals = {}; // one object for as long as the page is open, refreshed in pl
 
 let source = null;
 let stopListening = null;
-let generation = 0; // answers for an earlier start are dropped
+let generation = 0; // the listening of an earlier start is ignored
+let turn = 0; // answers asked for before a fresh start, or before the person changed, are not theirs
 let server = null; // the last snapshot applied
 let incoming = null; // a newer snapshot waiting for the hold to end
 let incomingByOthers = false;
@@ -124,6 +126,7 @@ function resend() {
 // Starts again from this source; the promise settles when the first load has, well or not.
 export function start(from) {
   generation++;
+  turn++;
   stopListening?.();
   source = from;
   server = null;
@@ -188,13 +191,16 @@ export function refresh() {
     do {
       fetchAgain = false;
       failed = false;
+      const asked = turn;
       try {
         const snapshot = await from.load();
         if (mine !== generation) return;
         loadFailed = false;
         loadWorks = true;
         loadAgain.reset();
-        receive(snapshot, true);
+        // Asked before the person changed, it may still be the earlier one's.
+        if (asked !== turn) fetchAgain = true;
+        else receive(snapshot, true);
       } catch (err) {
         if (mine !== generation) return;
         failed = true;
@@ -226,15 +232,17 @@ function expire() {
 
 function receive(snapshot, byOthers) {
   const latest = incoming ?? server;
+  // Another person's snapshot is always taken, and at once.
+  const other = !!latest && !!snapshot && snapshot.me.id !== latest.me.id;
   // The server starts a new epoch, with revisions of its own, each time it starts.
-  const fresh = snapshot && !pastEpochs.has(snapshot.epoch)
-    && (!latest || snapshot.epoch !== latest.epoch || snapshot.revision > latest.revision);
+  const fresh = snapshot && (other || (!pastEpochs.has(snapshot.epoch)
+    && (!latest || snapshot.epoch !== latest.epoch || snapshot.revision > latest.revision)));
   if (fresh) {
     if (latest && snapshot.epoch !== latest.epoch) pastEpochs.add(latest.epoch);
     incoming = snapshot;
     incomingByOthers = byOthers;
   }
-  if (!holds) flush();
+  if (!holds || other) flush();
   else if (!holdTimer) holdTimer = setTimeout(() => { holds = 0; flush(); }, HOLD_MS);
 }
 
@@ -243,16 +251,38 @@ function flush() {
   clearTimeout(holdTimer);
   holdTimer = 0;
   const before = state.snapshot.days;
-  const mark = incomingByOthers && server?.days;
+  let mark = incomingByOthers && server?.days;
   if (incoming) server = incoming;
   incoming = null;
   queue = queue.filter((c) => !c.done);
+  const changedPerson = !!owner && !!server?.me?.id && server.me.id !== owner;
+  if (changedPerson) {
+    forgetPerson();
+    mark = false;
+  }
   const adopted = server?.me?.id && server.me.id !== owner;
   if (adopted) adopt(server.me.id);
   let changed = recompute();
   if (mark) changed = markChanged(before) || changed;
-  if (changed) emit();
+  if (changed || changedPerson) emit();
   if (adopted && !state.expired) pump();
+  // The screens hold drafts and notices of their own, which only a fresh page is sure to lose.
+  if (changedPerson) globalThis.location?.reload?.();
+}
+
+// Nothing of the person before stays. What the browser keeps for them waits for their next load here;
+// what it never keeps is dropped.
+function forgetPerson() {
+  turn++;
+  for (const command of queue) command.tell(false);
+  queue = [];
+  sending = null;
+  owner = '';
+  renamed.clear();
+  sendAgain.reset();
+  goals.value = null;
+  state.undo = null;
+  state.changedMeals = [];
 }
 
 // A page or sheet that is moving holds updates back, so that they do not stutter it.
@@ -505,7 +535,6 @@ function entry({ id, type, args, label, patch, at, slot }) {
 
 // The first snapshot says who is signed in, and so whose commands to take up again.
 function adopt(person) {
-  if (owner) queue = [];
   owner = person;
   const early = queue;
   queue = kept(person).filter((c) => !early.some((e) => e.id === c.id)).map(entry);
@@ -585,27 +614,32 @@ function pump() {
   if (sending || !owner) return sending ?? Promise.resolve();
   // A loop with nothing to wait for would finish before `sending` is set, and leave it set for good.
   if (!queue.some((c) => !c.done)) return Promise.resolve();
-  const mine = generation;
+  const mine = turn;
   const to = source;
+  const person = owner;
   sending = (async () => {
-    while (mine === generation) {
+    while (mine === turn) {
       dropStale();
       const command = queue.find((c) => !c.done);
       if (!command) break;
       const { id, type, args, patch } = command;
       try {
-        const snapshot = await to.send({ id, type, args }, patch);
-        if (mine !== generation) return;
+        const snapshot = await to.send({ id, type, for: person, args }, patch);
         command.done = true;
         command.failed = false;
         command.tell(true);
-        sendAgain.reset();
         forget(command);
+        if (mine !== turn) return;
+        sendAgain.reset();
         if (type === 'shop.add') settleRow(command, snapshot);
         receive(snapshot, false);
       } catch (err) {
-        if (mine !== generation) return;
-        if (err.kind === 'refused') {
+        if (mine !== turn) return;
+        if (err.code === 'other_person') {
+          // Not a verdict on the command: it stays, unsent, for its owner's next load here.
+          if (err.snapshot) receive(err.snapshot, false); else await refresh();
+          if (mine !== turn) return;
+        } else if (err.kind === 'refused') {
           giveUp(command, err.code);
           if (recompute()) emit();
           if (err.snapshot) receive(err.snapshot, false); else refresh();
@@ -614,7 +648,7 @@ function pump() {
         if (err.kind === 'failed') {
           // Only an error from a server that otherwise answers counts against the command.
           await refresh();
-          if (mine !== generation) return;
+          if (mine !== turn) return;
           if (loadWorks && (command.errors = (command.errors ?? 0) + 1) >= SERVER_ERRORS) {
             giveUp(command);
             sendAgain.reset();
@@ -633,7 +667,7 @@ function pump() {
         break;
       }
     }
-    sending = null;
+    if (mine === turn) sending = null;
   })();
   return sending;
 }
@@ -645,23 +679,26 @@ export function retry() {
   const reachable = state.online && !!owner;
   if (reachable) for (const c of waiting) c.failed = false;
   if (recompute()) emit();
+  const mine = turn;
   const done = pump().then(() => {
-    const pending = waiting.filter((c) => queue.includes(c) && !c.done).length;
+    const pending = waiting.filter((c) => !c.done && (mine !== turn || queue.includes(c))).length;
     return { ok: !pending, saved: waiting.length - pending, pending };
   });
   return { ok: reachable, saved: reachable ? waiting.length : 0, pending: reachable ? 0 : waiting.length, done };
 }
 
 export async function uploadPicture(file) {
-  if (!canChange('profile')) return { ok: false, blocked: true };
-  const mine = generation;
+  if (!canChange('profile') || !owner) return { ok: false, blocked: true };
+  const mine = turn;
   try {
-    const snapshot = await source.upload(file);
-    if (mine === generation) receive(snapshot, false);
+    const snapshot = await source.upload(file, owner);
+    if (mine === turn) receive(snapshot, false);
     return { ok: true };
   } catch (err) {
-    if (err.kind === 'expired') expire();
-    if (err.snapshot) receive(err.snapshot, false);
+    if (mine === turn) {
+      if (err.kind === 'expired') expire();
+      if (err.snapshot) receive(err.snapshot, false);
+    }
     return { ok: false, code: err.code };
   }
 }

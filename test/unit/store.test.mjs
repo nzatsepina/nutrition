@@ -716,3 +716,109 @@ test('a command is not given up while the server cannot be reached', async (t) =
   assert.deepEqual(notices, []);
   assert.equal(source.sends.at(-1).command.type, 'shop.tick');
 });
+
+// The same household, seen by another of its members.
+const robins = (revision) => snapshot(revision, (s) => {
+  s.me = { ...s.me, id: 'p-robin', name: 'Robin', email: 'robin@example.com', body: null, overrides: { kcal: null, protein: null, fibre: null } };
+});
+const otherPerson = (revision) => failure('refused', { code: 'other_person', snapshot: robins(revision) });
+const comeBack = (page) => page.document.dispatchEvent(new Event('visibilitychange'));
+
+test('a command says whose it is, and so does a picture', async () => {
+  const { store, source } = await open();
+  const uploads = [];
+  source.upload = async (file, person) => { uploads.push(person); return snapshot(43); };
+  store.toggleTick('r-beef');
+  await store.uploadPicture({});
+  assert.equal(source.sends[0].command.for, example.me.id);
+  assert.deepEqual(uploads, [example.me.id]);
+});
+
+test('no picture is sent before the person is known', async () => {
+  const { store, source } = await open(null);
+  let sent = 0;
+  source.upload = async () => { sent++; return snapshot(); };
+  assert.deepEqual([(await store.uploadPicture({})).ok, sent], [false, 0]);
+});
+
+for (const [which, revision] of [['the same', example.revision], ['a newer', example.revision + 1]]) {
+  test(`an open page whose person changes, at ${which} revision, keeps nothing of the earlier one`, async () => {
+    const page = await open();
+    const { store, source, st, storage, notices } = page;
+    let reloads = 0;
+    location.reload = () => { reloads++; };
+    store.removeStock('k-rice');
+    source.sends[0].reject(unreachable());
+    await settle();
+    const tick = store.toggleTick('r-beef');
+    store.send('me.targets', { kcal: 1500, protein: null, fibre: null });
+    assert.notEqual(store.goalsOf(), undefined);
+
+    comeBack(page);
+    source.loads.at(-1).resolve(robins(revision));
+    await settle();
+    source.sends.at(-1).reject(otherPerson(revision));
+    await settle();
+
+    assert.equal(st.snapshot.me.id, 'p-robin');
+    assert.equal(st.snapshot.me.body, null);
+    assert.equal(store.goalsOf(), undefined);
+    assert.equal(st.undo, null);
+    assert.equal(row(st, 'r-beef').ticked, false);
+    assert.deepEqual([st.unsaved, notices], [[], []]);
+    assert.equal(await tick.saved, false);
+    assert.equal(leaving(page.window), false);
+    assert.equal(reloads, 1, 'the screens hold drafts of their own');
+    assert.equal(source.sends.length, 2, 'nothing of theirs is sent again');
+    assert.deepEqual(kept(storage).map((c) => c.type), ['kitchen.remove', 'shop.tick'], 'targets are never stored');
+
+    const back = await open(snapshot(), storage);
+    assert.deepEqual([back.source.sends[0].command.type, back.source.sends[0].command.for], ['kitchen.remove', example.me.id]);
+  });
+}
+
+test('a command refused as another person\'s is left for its owner, even while a press holds snapshots', async () => {
+  const storage = fakeStorage();
+  const theirs = await open(robins(42), storage);
+  theirs.store.setTaste('d-plov', 'love');
+  const mine = await open(snapshot(), storage);
+  mine.store.toggleTick('r-beef');
+  mine.source.sends[0].reject(unreachable());
+  await settle();
+  mine.store.hold();
+  const { done } = mine.store.retry();
+  mine.source.sends[1].reject(otherPerson(42));
+  assert.equal((await done).ok, false);
+  assert.equal(mine.st.snapshot.me.id, 'p-robin');
+  assert.deepEqual(mine.source.sends.map((s) => [s.command.type, s.command.for]), [['shop.tick', example.me.id], ['shop.tick', example.me.id], ['taste.set', 'p-robin']]);
+  assert.deepEqual(kept(storage).map((c) => c.type).sort(), ['shop.tick', 'taste.set']);
+  assert.deepEqual(mine.notices, []);
+  mine.store.release();
+});
+
+test('a late answer for the earlier person does not bring them back', async () => {
+  const page = await open();
+  const { store, source, st } = page;
+  store.toggleTick('r-beef');
+  comeBack(page);
+  source.loads.at(-1).resolve(robins(42));
+  await settle();
+  source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.equal(st.snapshot.me.id, 'p-robin');
+  assert.deepEqual(kept(page.storage), [], 'it was saved, so it is not sent again');
+});
+
+test('a load asked before the person changed is not taken for theirs', async () => {
+  const page = await open();
+  const { store, source, st } = page;
+  comeBack(page);
+  const late = source.loads.at(-1);
+  source.upload = async () => { throw otherPerson(42); };
+  await store.uploadPicture({});
+  assert.equal(st.snapshot.me.id, 'p-robin');
+  late.resolve(snapshot(44));
+  await settle();
+  assert.equal(st.snapshot.me.id, 'p-robin');
+  assert.equal(source.loads.length, 3, 'asked again, since that answer says nothing now');
+});

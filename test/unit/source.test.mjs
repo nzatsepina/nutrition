@@ -75,3 +75,15 @@ test('an error from the server is told apart from no connection', async (t) => {
   globalThis.fetch = async () => { throw new TypeError('network'); };
   await assert.rejects(apiSource().send({}), { kind: 'unreachable' });
 });
+
+test('a picture is sent with the person it is for', async (t) => {
+  const was = globalThis.fetch;
+  t.after(() => { globalThis.fetch = was; });
+  let headers;
+  globalThis.fetch = async (path, init) => {
+    ({ headers } = init);
+    return new Response('{"snapshot":{}}', { headers: { 'Content-Type': 'application/json' } });
+  };
+  await apiSource().upload({ type: 'image/png' }, 'p-alex');
+  assert.equal(headers['For-Person'], 'p-alex');
+});

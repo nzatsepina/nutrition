@@ -119,10 +119,10 @@ async function open(t, route, change, { storage = {}, first = true } = {}) {
 
   const source = {
     loads: [], sends: [], uploads: [],
-    load: () => new Promise((resolve) => source.loads.push(resolve)),
+    load: () => new Promise((resolve, reject) => source.loads.push(Object.assign(resolve, { reject }))),
     send: (command) => new Promise((resolve, reject) => source.sends.push({ command, resolve, reject })),
     upload: (file) => new Promise((resolve, reject) => source.uploads.push({ file, resolve, reject })),
-    listen: (revision) => { source.revision = revision; return () => {}; },
+    listen: (revision, online) => { Object.assign(source, { revision, online }); return () => {}; },
   };
   store.onNotice(({ message }) => kit.toast(message));
   const loaded = store.start(source);
@@ -386,4 +386,189 @@ test('the appearance last saved is worn until the first snapshot, which then dec
   await settle();
   assert.equal(document.documentElement.dataset.theme, 'light');
   assert.equal(p.storage.appearance, 'light');
+});
+
+// The open form, its Save button and whether it has been left.
+const form = (p) => {
+  const el = p.page();
+  return {
+    save: all(el).find((x) => shown(x) === 'Save'),
+    inert: () => !!all(el).find((x) => x.tag === 'div' && x.childNodes.some((k) => k.classList?.contains('field')))?.inert,
+    open: () => !el.classList.contains('leave'),
+  };
+};
+const multi = (s) => s.supplements[0];
+const takerIn = (p, name) => p.find((x) => x.attrs.role === 'checkbox' && shown(x).includes(name));
+const refuse = async (p, code, change) => {
+  p.source.sends.at(-1).reject(failure('refused', { code, snapshot: snapshot(change, example.revision + 20) }));
+  await settle();
+};
+
+test('saving a supplement sends only what was changed, with what the form opened on', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  await p.arrive((s) => { multi(s).perDay = 3; multi(s).takers = ['p-alex']; });
+  p.type('Name', 'Multi');
+  p.enter('Iron, mg', '8');
+  form(p).save.fire('click');
+  assert.deepEqual(p.sent(), [{ type: 'supplement.update', args: {
+    id: 's-multi', name: 'Multi', amounts: { vitaminC: 72, iron: 8 },
+    was: { name: 'Multivitamin', amounts: { vitaminC: 72, iron: 5.6 } },
+  } }]);
+});
+
+test('saving a supplement with nothing changed sends nothing', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  takerIn(p, 'Sam').fire('click');
+  takerIn(p, 'Sam').fire('click');
+  const f = form(p);
+  f.save.fire('click');
+  assert.deepEqual(p.sent(), []);
+  assert.equal(f.open(), false);
+});
+
+test('an edit that meets a newer change stays open, and saving again keeps the other change', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  p.enter('Iron, mg', '8');
+  takerIn(p, 'Sam').fire('click');
+  const f = form(p);
+  f.save.fire('click');
+  await refuse(p, 'changed', (s) => { multi(s).perDay = 2; multi(s).amounts = { vitaminC: 90, iron: 5.6 }; multi(s).takers = ['p-alex', 'p-sam', 'p-robin']; });
+  assert.equal(f.open(), true);
+  assert.equal(f.inert(), false);
+  assert.match(p.toasts(), /Multivitamin was not saved/);
+  assert.equal(p.named('Iron, mg').value, '8');
+  assert.equal(p.named('Vitamin C, mg').value, '90');
+  f.save.fire('click');
+  assert.deepEqual(p.sent()[1].args, {
+    id: 's-multi', takers: ['p-alex', 'p-robin'], amounts: { vitaminC: 90, iron: 8 },
+    was: { takers: ['p-alex', 'p-sam', 'p-robin'], amounts: { vitaminC: 90, iron: 5.6 } },
+  });
+});
+
+test('a new supplement stays in its inert form until saved, and keeps everything when refused', async (t) => {
+  const p = await open(t, '#supplement');
+  p.type('Name', 'Zinc');
+  p.type('Serving', 'tablet');
+  p.enter('Zinc, mg', '10');
+  const f = form(p);
+  f.save.fire('click');
+  assert.equal(f.open(), true);
+  assert.equal(f.inert(), true);
+  assert.equal(f.save.disabled, true);
+  await refuse(p, 'invalid');
+  assert.equal(f.open(), true);
+  assert.equal(f.inert(), false);
+  assert.equal(f.save.disabled, false);
+  assert.equal(p.named('Zinc, mg').value, '10');
+  f.save.fire('click');
+  assert.equal(p.sent()[1].args.id, p.sent()[0].args.id);
+  await p.answer();
+  assert.equal(f.open(), false);
+});
+
+test('a supplement kept to be sent later closes its form', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  p.type('Name', 'Multi');
+  const f = form(p);
+  f.save.fire('click');
+  p.source.sends[0].reject(failure('unreachable'));
+  await settle();
+  assert.equal(f.open(), false);
+  assert.match(p.toasts(), /Not saved/);
+});
+
+const notSaved = (p) => /Not saved/.test(shown(p.page()));
+const leaving = () => {
+  const e = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(e);
+  return e.defaultPrevented;
+};
+
+test('body details typed with no connection are marked, and sent when it returns', async (t) => {
+  const p = await open(t, '#goals');
+  assert.equal(notSaved(p), false);
+  p.source.online(false);
+  p.enter('Weight', '70');
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.named('Weight').value, '70');
+  assert.equal(notSaved(p), true);
+  assert.equal(leaving(), true);
+  assert.doesNotMatch(JSON.stringify(p.storage), /weightKg/);
+
+  p.source.online(true);
+  // Each load is answered with what was changed elsewhere meanwhile.
+  for (let answered = 1; answered < p.source.loads.length; answered++) {
+    p.source.loads[answered](snapshot((s) => { s.me.body.age = 50; }, example.revision + 5));
+    await settle();
+  }
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].args.weightKg, 70);
+  assert.equal(p.sent()[0].args.age, 50, 'a change made elsewhere meanwhile is not undone');
+  await p.answer((s) => { s.me.body.weightKg = 70; s.me.body.age = 50; });
+  assert.equal(notSaved(p), false);
+  assert.equal(leaving(), false);
+});
+
+test('a half-filled form of body details is marked as not saved until emptied', async (t) => {
+  const p = await open(t, '#goals', newcomer);
+  p.enter('Age', '38');
+  assert.equal(notSaved(p), true);
+  assert.equal(leaving(), true);
+  p.enter('Age', '');
+  assert.equal(notSaved(p), false);
+  assert.equal(leaving(), false);
+});
+
+test('after the sign-in has run out, a change asks for a reload', async (t) => {
+  const p = await open(t, '#settings');
+  p.source.revision(example.revision + 5);
+  p.source.loads.at(-1).reject(failure('expired'));
+  await settle();
+  p.kit.toast('something else');
+  t.mock.timers.tick(1000);
+  await settle();
+  p.button('Dark').fire('click');
+  assert.match(p.toasts(), /Reload the page to sign in again/);
+  assert.equal(p.sent().length, 0);
+});
+
+test('an edit refused a second time still holds what was typed', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  p.enter('Iron, mg', '8');
+  const f = form(p);
+  f.save.fire('click');
+  await refuse(p, 'changed', (s) => { multi(s).amounts = { vitaminC: 90, iron: 5.6 }; });
+  f.save.fire('click');
+  await refuse(p, 'invalid', (s) => { multi(s).amounts = { vitaminC: 90, iron: 5.6 }; });
+  assert.equal(p.named('Iron, mg').value, '8');
+});
+
+test('body details that have not reached the server are marked', async (t) => {
+  const p = await open(t, '#goals');
+  p.enter('Weight', '70');
+  p.source.sends[0].reject(failure('unreachable'));
+  await settle();
+  assert.equal(notSaved(p), true);
+});
+
+const otherPerson = (s) => { s.me.id = 'p-sam'; s.me.name = 'Sam'; };
+
+test('body details typed by one person are dropped when another signs in', async (t) => {
+  const p = await open(t, '#goals');
+  p.source.online(false);
+  p.enter('Weight', '70');
+  p.source.online(true);
+  for (let answered = 1; answered < p.source.loads.length; answered++) {
+    p.source.loads[answered](snapshot(otherPerson, example.revision + 5));
+    await settle();
+  }
+  assert.equal(p.sent().length, 0);
+  assert.equal(leaving(), false);
+});
+
+test('body details on their way when another signs in are not taken back', async (t) => {
+  const p = await open(t, '#goals');
+  p.enter('Weight', '70');
+  await p.arrive(otherPerson);
+  assert.equal(leaving(), false);
 });

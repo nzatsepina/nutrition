@@ -53,9 +53,8 @@ function retry() {
 
 // Whether the change was taken. A refusal is told by the store's notice, so only the rest is said here.
 function report(result, key) {
-  const { expired } = store.getState();
   if (result.blocked) {
-    if (!expired) toast('No connection');
+    store.blocked();
     return false;
   }
   const say = () => toast('Not saved', { action: { label: 'Retry', onclick: retry } });
@@ -177,7 +176,8 @@ async function sendPicture(file) {
     return;
   }
   const result = await store.uploadPicture(small);
-  if (!result.ok && !store.getState().expired) toast(result.blocked ? 'No connection' : 'Picture not saved');
+  if (result.blocked) store.blocked();
+  else if (!result.ok && !store.getState().expired) toast('Picture not saved');
 }
 
 const saveProfile = (patch) => report(store.send('me.profile', patch, { label: 'Profile' }), 'profile');
@@ -243,10 +243,11 @@ function zonePage(fromProfile) {
 
 // Body details typed and not saved: they are sent only once all of them are there.
 let unsent = {};
+let redrawGoals = () => {};
 
 const details = () => ({ ...me().body, ...unsent });
 
-function saveBody(redraw) {
+function saveBody() {
   const g = details();
   if (!complete(g)) return;
   const args = { ...Object.fromEntries(BODY.map((k) => [k, g[k]])), pace: g.aim === 'maintain' ? null : g.pace ?? 0.25 };
@@ -256,18 +257,15 @@ function saveBody(redraw) {
     return;
   }
   const result = store.send('me.body', args, { label: 'Goals', patch: showTargets });
-  if (!report(result, 'goals')) {
-    // With nothing saved yet, what was typed is all there is, so it stays.
-    if (before) unsent = {};
-    return;
-  }
+  if (!report(result, 'goals')) return;
   // The store holds it from here; only a refusal would lose it.
   const sent = unsent;
+  const person = me().id;
   unsent = {};
   result.saved.then((ok) => {
-    if (ok || store.isUnsaved('goals')) return;
+    if (ok || store.isUnsaved('goals') || me().id !== person) return;
     unsent = { ...sent, ...unsent };
-    redraw();
+    redrawGoals();
   });
 }
 
@@ -278,9 +276,11 @@ function goalsPage() {
   let own = false;
   const isOwn = () => own || Object.values(me().overrides).some((v) => v != null);
   const set = (key, v) => {
-    if (v == null) delete unsent[key]; else unsent[key] = v;
+    if (v == null || v === me().body?.[key]) delete unsent[key]; else unsent[key] = v;
   };
-  const choose = (key, v) => { set(key, v); saveBody(refresh); refresh(); };
+  const choose = (key, v) => { set(key, v); saveBody(); refresh(); };
+  // In the page's bar, so that it is in view wherever the page is scrolled to.
+  const notSaved = h('span.k-unsaved', { role: 'status' }, icon('alert', 14), 'Not saved');
 
   const mode = segmented({ options: [{ value: 'suggested', label: 'Suggested' }, { value: 'own', label: 'My own' }], value: isOwn() ? 'own' : 'suggested',
     onchange: (v) => {
@@ -352,6 +352,7 @@ function goalsPage() {
   };
 
   function refresh() {
+    notSaved.hidden = !Object.keys(unsent).length && !store.isUnsaved('goals');
     const g = details();
     const mine = me().overrides;
     const suggested = complete(g) ? suggest(g) : {};
@@ -393,9 +394,10 @@ function goalsPage() {
     section('Supplements', supplements,
       h('button.btn.soft.small', { type: 'button', onclick: () => supplementPage() }, icon('plus'), 'Add a supplement')));
   refresh();
+  redrawGoals = refresh;
   goalsOpen = true;
-  push({ title: 'Your goals', body, route: 'goals', onClose: () => { goalsOpen = false; } });
-  watch(body, () => [me(), snapshot().supplements], refresh);
+  push({ title: 'Your goals', body, route: 'goals', right: notSaved, onClose: () => { goalsOpen = false; } });
+  watch(body, () => [me(), snapshot().supplements, store.getState().unsaved], refresh);
 }
 
 /* ---------- a supplement ---------- */
@@ -407,16 +409,40 @@ function freeColour(supplements) {
   return colour;
 }
 
+const fieldsOf = (s) => ({ name: s.name, serving: s.serving, perDay: s.perDay, takers: [...s.takers], amounts: { ...s.amounts } });
+
+// Order says nothing about who takes it, nor about what is in it.
+const comparable = (v) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v && typeof v === 'object' ? Object.entries(v).sort() : v);
+const sameValue = (a, b) => comparable(a) === comparable(b);
+
+// What was typed in the form opened on `was`, carried over to what is saved now.
+function rebase(draft, was, now) {
+  const mine = (key) => (sameValue(draft[key], was[key]) ? now[key] : draft[key]);
+  const amounts = { ...now.amounts };
+  for (const { key } of nutrients) {
+    if (draft.amounts[key] === was.amounts[key]) continue;
+    if (draft.amounts[key] == null) delete amounts[key]; else amounts[key] = draft.amounts[key];
+  }
+  const takers = now.takers.filter((id) => draft.takers.includes(id) || !was.takers.includes(id));
+  takers.push(...draft.takers.filter((id) => !was.takers.includes(id) && !takers.includes(id)));
+  return { name: mine('name'), serving: mine('serving'), perDay: mine('perDay'), takers, amounts };
+}
+
 function supplementPage(seed) {
-  const draft = {
-    name: seed?.name || '', serving: seed?.serving || '', perDay: seed?.perDay || 1,
-    takers: new Set(seed?.takers ?? [me().id].filter(Boolean)), amounts: { ...seed?.amounts },
-  };
+  const id = seed?.id ?? store.newId();
+  let opened = seed && fieldsOf(seed);
+  const draft = fieldsOf(seed ?? { name: '', serving: '', perDay: 1, takers: [me().id].filter(Boolean) });
+  // Each puts what the draft holds back into its control.
+  const paints = [];
+  let sending = false;
+  let following = false;
+  let left = false;
   const save = h('button.btn.primary.small', { type: 'button', onclick: submit }, 'Save');
-  const check = () => { save.disabled = !draft.name.trim() || !draft.serving.trim() || !draft.takers.size; };
+  const check = () => { save.disabled = sending || !draft.name.trim() || !draft.serving.trim() || !draft.takers.length; };
   const text = (key, label, maxlength) => {
     const input = h('input.input', { type: 'text', value: draft[key], 'aria-label': label, autocomplete: 'off', maxlength });
     input.addEventListener('input', () => { draft[key] = input.value; check(); });
+    paints.push(() => { input.value = draft[key]; });
     return h('label.field', h('span.label', label), input);
   };
 
@@ -429,16 +455,20 @@ function supplementPage(seed) {
     less.disabled = draft.perDay === 1;
     more.disabled = draft.perDay === 20;
   };
+  paints.push(() => bump(0));
   bump(0);
 
   const { people } = snapshot();
   const taker = (p) => {
     const name = firstName(p.name);
-    const el = h('button.ac-taker', { type: 'button', role: 'checkbox', 'aria-checked': draft.takers.has(p.id), onclick: () => {
-      if (!draft.takers.delete(p.id)) draft.takers.add(p.id);
-      el.setAttribute('aria-checked', draft.takers.has(p.id));
+    const el = h('button.ac-taker', { type: 'button', role: 'checkbox', onclick: () => {
+      draft.takers = draft.takers.includes(p.id) ? draft.takers.filter((x) => x !== p.id) : [...draft.takers, p.id];
+      paint();
       check();
     } }, avatar({ name, photo: p.picture }, { size: 36 }), name, icon('check'));
+    const paint = () => el.setAttribute('aria-checked', draft.takers.includes(p.id));
+    paints.push(paint);
+    paint();
     return el;
   };
 
@@ -452,36 +482,77 @@ function supplementPage(seed) {
     };
     input.addEventListener('input', read);
     input.addEventListener('change', () => { if (!(Number(input.value) > 0)) input.value = ''; });
+    paints.push(() => { input.value = draft.amounts[key] ?? ''; read(); });
     read();
     return h('div.ac-amount', h('span.ac-label', label), h('span.ac-num-wrap', input, h('span.ac-unit', unit)), pct);
   };
 
+  const content = h('div.ac-page',
+    text('name', 'Name', 60),
+    h('div.ac-pair', text('serving', 'Serving', 24),
+      h('div.field', h('span.label', 'A day'), h('div.ac-step', { role: 'group', 'aria-label': 'Servings a day' }, less, count, more))),
+    people.length > 1 && h('div.field', h('span.label', 'Taken by'), h('div.ac-takers', people.map(taker))),
+    section('In one serving', ...nutrients.map(amount)),
+    seed && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove'));
   const page = push({
     title: seed ? 'Edit supplement' : 'Add a supplement', route: seed ? `supplement/${seed.id}` : 'supplement', right: save, label: 'Your goals',
-    body: h('div.ac-page',
-      text('name', 'Name', 60),
-      h('div.ac-pair', text('serving', 'Serving', 24),
-        h('div.field', h('span.label', 'A day'), h('div.ac-step', { role: 'group', 'aria-label': 'Servings a day' }, less, count, more))),
-      people.length > 1 && h('div.field', h('span.label', 'Taken by'), h('div.ac-takers', people.map(taker))),
-      section('In one serving', ...nutrients.map(amount)),
-      seed && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove')),
+    body: content, onClose: () => { left = true; },
   });
   check();
 
-  function submit() {
-    const { perDay, takers, amounts } = draft;
-    const id = seed?.id ?? store.newId();
-    const args = { id, name: draft.name.trim(), serving: draft.serving.trim(), perDay, takers: [...takers], amounts };
+  async function submit() {
+    const fields = fieldsOf({ ...draft, name: draft.name.trim(), serving: draft.serving.trim() });
+    let args = { id, ...fields };
+    if (seed) {
+      // Only what differs is sent: the form may be holding what somebody else has changed since.
+      const changed = Object.keys(fields).filter((key) => !sameValue(fields[key], opened[key]));
+      if (!changed.length) return page.close();
+      const only = (from) => Object.fromEntries(changed.map((key) => [key, from[key]]));
+      args = { id, ...only(fields), was: only(opened) };
+    }
     const patch = seed ? undefined : (s) => {
       const added = s.supplements.find((x) => x.id === id);
       if (added && added.colour == null) added.colour = freeColour(s.supplements);
     };
-    const result = store.send(seed ? 'supplement.update' : 'supplement.create', args, { label: args.name, patch });
-    if (report(result, `supplement:${id}`)) page.close();
+    // Set before the send, which shows the change at once: that is not yet what is saved.
+    sending = true;
+    const result = store.send(seed ? 'supplement.update' : 'supplement.create', args, { label: fields.name, patch });
+    if (!report(result, `supplement:${id}`)) {
+      sending = false;
+      return;
+    }
+    // Nothing typed while the answer is on its way could be sent.
+    content.inert = true;
+    check();
+    const saved = await result.saved;
+    sending = false;
+    content.inert = false;
+    check();
+    if (saved || store.isUnsaved(`supplement:${id}`)) {
+      if (!left) page.close();
+    } else if (seed && !left) {
+      follow();
+    }
+  }
+
+  // After a refusal the form shows what is saved now, under what was typed, so that saving again
+  // undoes nothing. A snapshot still held back is followed when it lands.
+  function follow() {
+    const catchUp = () => {
+      const now = snapshot().supplements.find((s) => s.id === id);
+      if (!now || sending) return;
+      Object.assign(draft, rebase(draft, opened, now));
+      opened = fieldsOf(now);
+      for (const paint of paints) paint();
+      check();
+    };
+    catchUp();
+    if (!following) watch(content, () => [snapshot().supplements], catchUp);
+    following = true;
   }
 
   function remove() {
-    const { id, name } = seed;
+    const { name } = seed;
     const index = snapshot().supplements.findIndex((s) => s.id === id);
     const item = structuredClone(snapshot().supplements[index]);
     const result = store.send('supplement.remove', { id }, { label: name });
@@ -590,6 +661,25 @@ export function mount() {
     wearTheme();
   });
   mountButton();
+  let online = store.getState().online;
+  let person = me().id;
+  store.subscribe((state) => {
+    // What one person typed about their body is never sent or shown for another.
+    if (me().id !== person) {
+      person = me().id;
+      unsent = {};
+    }
+    const back = state.online && !online;
+    online = state.online;
+    // The details go all at once, so what the others are by now is fetched first.
+    if (back && Object.keys(unsent).length) store.refresh().then(() => { saveBody(); redrawGoals(); });
+  });
+  // They are never stored, so leaving the page would lose them.
+  globalThis.window?.addEventListener('beforeunload', (e) => {
+    if (!Object.keys(unsent).length) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   for (const [name, open] of Object.entries({ profile: profilePage, zone: zonePage, goals: goalsPage, household: householdPage, settings: settingsPage })) register(name, () => open());
   register('supplement', openSupplement);
   register('menu', openMenu);

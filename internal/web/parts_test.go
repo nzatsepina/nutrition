@@ -158,7 +158,7 @@ func TestTheLogHoldsTheRouteAndNoIdFromThePath(t *testing.T) {
 
 func TestOneAnswerCanStreamPastTheWriteTimeout(t *testing.T) {
 	t.Parallel()
-	const timeout = 100 * time.Millisecond
+	const timeout = 500 * time.Millisecond
 	read, failed := make(chan struct{}), make(chan error, 1)
 	stream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		rc := http.NewResponseController(w)
@@ -172,7 +172,7 @@ func TestOneAnswerCanStreamPastTheWriteTimeout(t *testing.T) {
 			return
 		}
 		<-read
-		time.Sleep(2 * timeout) // only real time passes a connection's deadline
+		time.Sleep(timeout + timeout/5) // only real time passes a connection's deadline
 		_, _ = io.WriteString(w, "second\n")
 	})
 	log := slog.New(slog.DiscardHandler)

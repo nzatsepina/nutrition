@@ -203,9 +203,24 @@ test('each need names its dish and day, with the date once the weekday alone wou
 });
 
 test('an amount may be missing or be only words', async () => {
-  const { page } = await open((s) => { s.shop[0].amount = ''; s.shop[0].unit = ''; s.shop[2].amount = 'a pinch'; s.shop[2].unit = ''; });
+  const { page } = await open((s) => { Object.assign(s.shop[0], { amount: '', unit: '', buy: '' }); Object.assign(s.shop[2], { amount: 'a pinch', unit: '', buy: 'a pinch' }); });
   assert.equal($('.shop-qty', item(page, 'r-beef')).textContent, '');
   assert.equal($('.shop-qty', item(page, 'r-coffee')).textContent, 'a pinch');
+});
+
+test('a row shows the pack to buy, before a tick and after it, and its sheet how much is needed', async () => {
+  const { source, page } = await open((s) => { s.shop[3].ticked = false; });
+  const shown = () => $('.shop-qty', item(page, 'r-lentils')).textContent;
+  assert.equal(shown(), '250 g');
+  options(page, 'r-lentils');
+  assert.match(sheet().textContent, /Needed240 g/);
+  options(page, 'r-beef');
+  assert.doesNotMatch(sheet().textContent, /Needed/);
+  item(page, 'r-lentils').click();
+  assert.deepEqual([shown(), item(page, 'r-lentils').getAttribute('aria-checked')], ['250 g', 'true']);
+  source.sends[0].resolve(snapshot(++revision, (s) => { Object.assign(s.shop[3], { ticked: true, amount: '250' }); }));
+  await settle();
+  assert.equal(shown(), '250 g');
 });
 
 test('an added item goes where the server puts it unless a list is chosen', async () => {
@@ -430,7 +445,7 @@ test('another change waits for the presses to stop, while each row shows what it
   tap(list, item(page, first));
   const change = (s) => {
     unticked(s);
-    s.shop.find((r) => r.row === second).amount = '7';
+    Object.assign(s.shop.find((r) => r.row === second), { amount: '7', buy: '7' });
     s.shop = s.shop.filter((r) => r.row !== third);
     s.shop.unshift({ ...s.shop[0], row: 'r-new', name: 'Apricots' });
   };
@@ -466,7 +481,7 @@ test('a row just added and ticked stays ticked in place when the server names it
   tap(list, item(page, made));
   source.sends[0].resolve(snapshot(++revision, (s) => {
     unticked(s);
-    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', list: 'market', ticked: false, added: true, needs: [] });
+    s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: false, added: true, needs: [] });
   }));
   await settle();
   assert.equal(checked(page, made), 'true');

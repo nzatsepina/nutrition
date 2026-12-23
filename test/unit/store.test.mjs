@@ -94,7 +94,7 @@ test('a change is shown at once and stays shown over a newer snapshot that does 
 test('a tick does not show a row as bought once it asks for another amount', async () => {
   const { store, source, st } = await open();
   store.toggleTick('r-beef');
-  await arrive(source, snapshot(43, (s) => { s.shop[0].amount = '2'; }));
+  await arrive(source, snapshot(43, (s) => { Object.assign(s.shop[0], { amount: '2', buy: '2 kg' }); }));
   assert.deepEqual([row(st, 'r-beef').amount, row(st, 'r-beef').ticked], ['2', false]);
 });
 
@@ -112,6 +112,36 @@ test('a tick says how much was seen, with its unit', async () => {
   const { store, source } = await open();
   store.toggleTick('r-beef');
   assert.deepEqual(source.sends[0].command.args, { row: 'r-beef', amount: '1.5 kg' });
+});
+
+test('a tick names the pack the row says to buy, shows it bought at once, and an untick takes that back', async () => {
+  const { store, source, st } = await open();
+  store.toggleTick('r-lentils');
+  assert.deepEqual(source.sends[0].command.args, { row: 'r-lentils', amount: '250 g' });
+  assert.deepEqual([row(st, 'r-lentils').ticked, row(st, 'r-lentils').buy], [true, '250 g']);
+  source.sends[0].resolve(snapshot(43, (s) => { Object.assign(s.shop[3], { ticked: true, amount: '250' }); }));
+  await settle();
+  store.toggleTick('r-lentils');
+  assert.deepEqual([source.sends[1].command.type, row(st, 'r-lentils').ticked, row(st, 'r-lentils').buy], ['shop.untick', false, '250 g']);
+});
+
+test('a row somebody else has bought in part is not shown bought by a tick that saw the whole pack', async () => {
+  const { store, source, st } = await open();
+  store.toggleTick('r-lentils');
+  await arrive(source, snapshot(43, (s) => { Object.assign(s.shop[3], { amount: '90', buy: '100 g' }); }));
+  assert.deepEqual([row(st, 'r-lentils').ticked, row(st, 'r-lentils').buy], [false, '100 g']);
+  // What is missing may be another amount and the pack for it still the same.
+  await arrive(source, snapshot(44, (s) => { Object.assign(s.shop[3], { amount: '210', buy: '250 g' }); }));
+  assert.equal(row(st, 'r-lentils').ticked, true);
+});
+
+test('a name is one for its singular and its plural, as the server has it', async () => {
+  const { store } = await open();
+  for (const [a, b, same] of [
+    ['Egg', ' eggs', true], ['Carrot, sliced', 'Carrots, sliced', true], ['Tomato', 'Tomatoes', true], ['Strawberry', 'Strawberries', true],
+    ['Cookie', 'Cookies', true], ['Radish', 'Radishes', true], ['Bay leaf', 'Bay  leaves', true], ['Watercress', 'Watercresses', true],
+    ['Asparagus', 'Asparagu', false], ['Cassis', 'Cassi', false], ['S', '', false],
+  ]) assert.equal(store.nameKey(a) === store.nameKey(b), same, `${a} and ${b}`);
 });
 
 test('commands go one at a time, in order', async () => {
@@ -530,7 +560,7 @@ test('a server that keeps failing is asked again ever more slowly', async (t) =>
 
 // The server's answer to an added item: the row under its real key.
 const withMilk = (revision) => snapshot(revision, (s) => {
-  s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', list: 'market', ticked: false, added: true, needs: [] });
+  s.shop.push({ row: 'volume::oat milk', name: 'Oat milk', amount: '1', unit: 'l', buy: '1 l', list: 'market', ticked: false, added: true, needs: [] });
 });
 const addMilk = (store) => store.send('shop.add', { name: 'Oat  milk', amount: '1 l', list: 'market' });
 
@@ -905,7 +935,7 @@ test('what an edit was made against stays out of the page\'s data', async () => 
 });
 
 test('a removed or unticked row stays only while something still holds it on the list', async () => {
-  const bought = (key, change) => ({ row: key, name: key, amount: '1', unit: '', list: 'market', ticked: true, added: true, needs: [], ...change });
+  const bought = (key, change) => ({ row: key, name: key, amount: '1', unit: '', buy: '1', list: 'market', ticked: true, added: true, needs: [], ...change });
   const need = { date: '2030-03-14', dishId: 'd-plov', dishName: 'Plov' };
   const { store, st } = await open(snapshot(42, (s) => {
     s.shop = [bought('removed-bought'), bought('removed-wanted', { ticked: false }), bought('unticked-leftover', { added: false }),

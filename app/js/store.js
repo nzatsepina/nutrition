@@ -375,8 +375,16 @@ export function reload() {
 
 // ---- commands
 
-export const nameKey = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
-// A row's amount and unit as the person sees them, which a tick names.
+// The form a word shares with its English plural. For comparing only: "cookie" and "cookies" both give "cooky".
+const PLURALS = [['leaves', 'leaf'], ['loaves', 'loaf'], ['halves', 'half'], ['ies', 'y'], ['ie', 'y'], ['oes', 'o'],
+  ['ches', 'ch'], ['shes', 'sh'], ['sses', 'ss'], ['xes', 'x'], ['ss', 'ss'], ['us', 'us'], ['is', 'is'], ['s', '']];
+function singular(word) {
+  const found = PLURALS.find(([ending, one]) => word.endsWith(ending) && word.length - ending.length + one.length > 0);
+  return found ? word.slice(0, word.length - found[0].length) + found[1] : word;
+}
+// One for two spellings of a name, or its singular and plural, as the server has it.
+export const nameKey = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[\p{L}\p{M}]+/gu, singular);
+// How much a row asks for, which is less than its `buy` where the pack that holds it is larger.
 export const amountText = (row) => [row.amount, row.unit].filter(Boolean).join(' ');
 
 // What a command changes, on a snapshot it may write to. It is also run on snapshots that already
@@ -405,7 +413,7 @@ export function applyCommand(s, { type, args, as }) {
     case 'shop.tick': {
       // A row that asks for another amount by now is only bought in part: how much is left is for the server.
       const seen = row();
-      if (seen && amountText(seen) === a.amount) seen.ticked = true;
+      if (seen && seen.buy === a.amount) seen.ticked = true;
       break;
     }
     case 'shop.untick':
@@ -423,7 +431,7 @@ export function applyCommand(s, { type, args, as }) {
       break;
     case 'shop.add':
       if (s.shop && !s.shop.some((r) => nameKey(r.name) === nameKey(a.name))) {
-        s.shop.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', list: a.list, ticked: false, added: true, needs: [] });
+        s.shop.push({ row: as ?? `new:${a.name}`, name: a.name, amount: a.amount, unit: '', buy: a.amount, list: a.list, ticked: false, added: true, needs: [] });
       }
       break;
     case 'dish.create':
@@ -778,7 +786,7 @@ export function toggleTick(rowKey) {
   if (!row) return { ok: false, missing: true };
   return row.ticked
     ? send('shop.untick', { row: row.row }, { label: row.name })
-    : send('shop.tick', { row: row.row, amount: amountText(row) }, { label: row.name });
+    : send('shop.tick', { row: row.row, amount: row.buy }, { label: row.name });
 }
 
 export function setTaste(dish, mark) {

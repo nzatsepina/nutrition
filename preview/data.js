@@ -155,11 +155,11 @@ export const shopLists = [
   { id: 'topup', name: 'Top-up cart', day: 'Wed' },
 ];
 
-// [list, name, qty, unit, stock item it restocks or null, needed-for as dish:day]
+// [list, name, qty, unit, stock item it restocks or null, needed-for as dish:day, the pack to buy where it is larger]
 export const SHOP = [
-  ['market', 'Beef, braising cut', 0.9, 'kg', 'k-beef', ['stroganoff:2', 'plov:1', 'borscht:5']],
-  ['market', 'Minced beef', 0.6, 'kg', 'k-mince', ['burgers:4', 'manti:5']],
-  ['market', 'Chicken breast, skinless', 0.8, 'kg', 'k-chicken', ['chicken-noodle:0', 'cutlets:3']],
+  ['market', 'Beef, braising cut', 1, 'kg', 'k-beef', ['stroganoff:2', 'plov:1', 'borscht:5']],
+  ['market', 'Minced beef', 750, 'g', 'k-mince', ['burgers:4', 'manti:5']],
+  ['market', 'Chicken breast, skinless', 0.8, 'kg', 'k-chicken', ['chicken-noodle:0', 'cutlets:3'], '1 kg'],
   ['market', 'Chestnut mushrooms', 500, 'g', 'k-mushrooms', ['stroganoff:2', 'mushroom-cream:4', 'pizza:6']],
   ['market', 'Mozzarella', 2, 'balls', 'k-mozzarella', ['pizza:6']],
   ['market', 'Carrots', 1.5, 'kg', null, ['plov:1', 'lentil:1', 'chicken-noodle:0', 'lagman:2']],
@@ -172,7 +172,7 @@ export const SHOP = [
 
   ['delivery', 'Long-grain rice', 1, 'kg', 'k-rice', ['plov:1']],
   ['delivery', 'Dried chickpeas', 500, 'g', 'k-chickpeas', ['plov:1']],
-  ['delivery', 'Egg noodles', 400, 'g', 'k-noodles', ['stroganoff:2', 'chicken-noodle:0']],
+  ['delivery', 'Egg noodles', 400, 'g', 'k-noodles', ['stroganoff:2', 'chicken-noodle:0'], '500 g'],
   ['delivery', 'Smoked paprika', 1, 'jar', 'k-paprika', ['lagman:2']],
   ['delivery', 'Frozen pelmeni', 2, 'packs', 'k-pelmeni', ['pelmeni:0']],
   ['delivery', 'Burger buns', 1, 'pack', null, ['burgers:4']],
@@ -180,9 +180,9 @@ export const SHOP = [
   ['delivery', 'Lagman noodles, fresh', 500, 'g', null, ['lagman:2']],
   ['delivery', 'Tomato passata', 2, 'bottles', null, ['pizza:6', 'lagman:2']],
   ['delivery', 'Kidney beans, canned', 2, 'cans', null, ['lagman:2', 'borscht:5']],
-  ['delivery', 'Pumpkin seeds', 200, 'g', null, ['cottage:3', 'cottage:6']],
-  ['delivery', 'Walnuts', 150, 'g', null, ['oats:0', 'oats:4']],
-  ['delivery', 'Parmesan, in a wedge', 150, 'g', null, ['pizza:6']],
+  ['delivery', 'Pumpkin seeds', 200, 'g', null, ['cottage:3', 'cottage:6'], '250 g'],
+  ['delivery', 'Walnuts', 150, 'g', null, ['oats:0', 'oats:4'], '250 g'],
+  ['delivery', 'Parmesan, in a wedge', 150, 'g', null, ['pizza:6'], '250 g'],
   ['delivery', 'Pickled gherkins', 1, 'jar', null, ['burgers:4']],
 
   ['topup', 'Sour cream, 20%', 2, 'tubs', 'k-sourcream', ['stroganoff:2', 'syrniki:1', 'borscht:5']],

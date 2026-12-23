@@ -189,6 +189,7 @@ function openRowSheet(key) {
     title: row.name,
     route: 'shop-row',
     body: [
+      amountText(row) !== row.buy && h('div.field', h('span.label', 'Needed'), h('span.num', { style: { paddingLeft: 'var(--s5)' } }, amountText(row))),
       h('div.field', h('span.label', 'List'), lists),
       removable ? h('button.btn.quiet.block', { type: 'button', onclick: remove }, icon('trash'), 'Remove') : null,
     ],
@@ -268,7 +269,7 @@ function buildRow(key) {
       // An added item is under `shop:` until the server has named its row.
       const unsaved = ['tick', 'row'].some((kind) => store.isUnsaved(`${kind}:${key}`)) || store.isUnsaved(`shop:${row.name}`);
       const days = row.needs.slice(0, 4).map((n) => [n.dishName, dayLabel(n.date)]);
-      const next = JSON.stringify([row.name, row.ticked, amountText(row), days, tag, unsaved]);
+      const next = JSON.stringify([row.name, row.ticked, row.buy, days, tag, unsaved]);
       if (next === seen) return;
       seen = next;
       el.classList.remove('gone');
@@ -285,7 +286,7 @@ function buildRow(key) {
       tags.hidden = !tag;
       // A row the server has not placed yet keeps the line its list's name will take.
       tags.replaceChildren(...(tag ? [h('span.shop-tag', { class: row.list ? '' : 'blank' }, row.list ? tag : '\u00a0')] : []));
-      qty.textContent = amountText(row);
+      qty.textContent = row.buy;
       more.setAttribute('aria-label', `Options for ${row.name}`);
     },
   };

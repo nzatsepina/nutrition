@@ -53,8 +53,8 @@ function dishesFor(flag) {
 
 function shopRows() {
   const names = Object.fromEntries(dishes.map((d) => [d.id, d.name]));
-  return SHOP.map(([list, name, qty, unit, , needs], i) => ({
-    row: `s-${i + 1}`, name, amount: String(qty), unit, list, ticked: DONE_AT_START.has(i), added: false,
+  return SHOP.map(([list, name, qty, unit, , needs, buy], i) => ({
+    row: `s-${i + 1}`, name, amount: String(qty), unit, buy: buy ?? `${qty} ${unit}`, list, ticked: DONE_AT_START.has(i), added: false,
     needs: needs.map((n) => {
       const [dish, day] = n.split(':');
       return { date: addDays(MONDAY, Number(day)), dishId: dish, dishName: names[dish] };

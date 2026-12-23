@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nzatsepina/nutrition/internal/planner"
@@ -68,17 +67,6 @@ func isList(r *http.Request) bool {
 	}
 }
 
-// deaf refuses the request that stays open for news. There is none, the tools never changing, and
-// a stop would wait on it.
-func deaf(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		if method == "subscriptions/listen" {
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "There is nothing to listen for: the tools never change."}
-		}
-		return next(ctx, method, req)
-	}
-}
-
 // household answers one person's tools.
 type household struct {
 	planner *planner.Planner
@@ -93,11 +81,12 @@ func newServer(h *household, cache *mcp.SchemaCache, log *slog.Logger) *mcp.Serv
 	h.log, h.tools = log, map[string]bool{}
 	h.server = mcp.NewServer(&mcp.Implementation{Name: "nutrition", Title: "Meal planner", Version: "1"},
 		&mcp.ServerOptions{Instructions: instructions, SchemaCache: cache,
-			// Left to itself the SDK says the tool list may change.
+			// Left to itself the SDK says the tool list may change, and holds open a request for that news,
+			// which a stop would wait on.
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
 	h.reads()
 	h.writes()
-	h.server.AddReceivingMiddleware(logged(log, h.tools), deaf)
+	h.server.AddReceivingMiddleware(logged(log, h.tools))
 	return h.server
 }
 

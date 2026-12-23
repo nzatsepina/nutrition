@@ -1,0 +1,582 @@
+package planner
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nzatsepina/nutrition/internal/amount"
+)
+
+// home is a household driven by short lines, such as "tick Rice" or "wait 1".
+type home struct {
+	*fixture
+	t       *testing.T
+	members int
+	rows    map[string]ShopRow // by name, as last seen
+	ids     map[string]string  // kitchen and dish ids by name
+}
+
+func newHome(t *testing.T) *home {
+	t.Helper()
+	h := &home{fixture: newFixture(t), t: t, rows: map[string]ShopRow{}, ids: map[string]string{}}
+	h.exec("PRAGMA synchronous = OFF") // nothing here has to survive a crash
+	h.join()
+	return h
+}
+
+func (h *home) join() {
+	h.members++
+	h.clock = h.clock.Add(time.Second)
+	h.see(h.t, context.Background(), []string{alex, sam, "robin@example.com"}[h.members-1])
+}
+
+// dish stores a dish, with no portions when serves is 0. Ingredients are written "name:amount".
+func (h *home) dish(name string, serves int, ingredients ...string) {
+	h.t.Helper()
+	list := []Ingredient{}
+	for _, line := range ingredients {
+		n, a, _ := strings.Cut(line, ":")
+		list = append(list, Ingredient{Name: n, Amount: a})
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var portions any
+	if serves > 0 {
+		portions = serves
+	}
+	h.ids[name] = "dish-" + name
+	h.exec("INSERT INTO dish (id, name, serves, ingredients) VALUES (?, ?, ?, ?)", h.ids[name], name, portions, string(raw))
+}
+
+func (h *home) exec(query string, args ...any) {
+	h.t.Helper()
+	if _, err := h.db.Exec(query, args...); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// meal plans a dish so many days after the Wednesday the fixture starts on.
+func (h *home) meal(day int, dish string) {
+	h.t.Helper()
+	date := addDays("2030-03-13", day)
+	var taken int
+	if err := h.db.QueryRow("SELECT count(*) FROM meal WHERE date = ?", date).Scan(&taken); err != nil {
+		h.t.Fatal(err)
+	}
+	h.exec("INSERT INTO meal (date, slot, dish_id) VALUES (?, ?, ?)", date,
+		[]string{SlotBreakfast, SlotMain, SlotOther}[taken], h.ids[dish])
+}
+
+func (h *home) command(typ string, args map[string]any) error {
+	h.t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	_, err = h.do(alex, typ, string(raw))
+	return err
+}
+
+func (h *home) run(line string) error {
+	h.t.Helper()
+	w := strings.Fields(line)
+	verb, name, rest := w[0], "", []string{}
+	if len(w) > 1 {
+		name, rest = w[1], w[2:]
+	}
+	row := h.rows[name]
+	item := map[string]any{"id": h.ids[name]}
+	switch verb {
+	case "tick":
+		seen := strings.Join(rest, " ")
+		if seen == "" {
+			seen = strings.TrimSpace(row.Amount + " " + row.Unit)
+		}
+		return h.command("shop.tick", map[string]any{"row": row.Row, "amount": seen})
+	case "untick", "remove":
+		return h.command("shop."+verb, map[string]any{"row": row.Row})
+	case "move":
+		return h.command("shop.move", map[string]any{"row": row.Row, "list": rest[0]})
+	case "add":
+		return h.command("shop.add", map[string]any{"name": name, "list": strings.TrimPrefix(rest[0], "-"),
+			"amount": strings.Join(rest[1:], " ")})
+	case "wait":
+		days, err := strconv.Atoi(name)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		h.clock = h.clock.AddDate(0, 0, days)
+	case "meal":
+		day, err := strconv.Atoi(name)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		h.meal(day, rest[0])
+	case "unplan":
+		h.exec("DELETE FROM meal WHERE dish_id = ?", h.ids[name])
+	case "join":
+		h.join()
+	case "create": // create Name place count 2 kg, or create Name place level some
+		args := map[string]any{"id": "item-" + name, "name": name, "place": rest[0], "kind": rest[1]}
+		if rest[1] == KindLevel {
+			args["level"] = rest[2]
+		} else {
+			args["amount"] = json.Number(rest[2])
+			args["unit"] = strings.Join(rest[3:], " ")
+		}
+		h.ids[name] = "item-" + name
+		return h.command("kitchen.create", args)
+	case "step": // step Name was now
+		item["was"], item["now"] = json.Number(rest[0]), json.Number(rest[1])
+		return h.command("kitchen.step", item)
+	case "set": // set Name field value
+		if rest[0] == "amount" {
+			item[rest[0]] = json.Number(rest[1])
+		} else {
+			item[rest[0]] = strings.Join(rest[1:], " ")
+		}
+		return h.command("kitchen.update", item)
+	case "drop":
+		return h.command("kitchen.remove", item)
+	case "restore":
+		return h.command("kitchen.restore", item)
+	case "look":
+	default:
+		h.t.Fatalf("no such step: %s", line)
+	}
+	return nil
+}
+
+// state writes the list as "x Name 2 kg market", x for ticked, - for not, + for added, and the
+// kitchen as "Name place 2 kg".
+func (h *home) state() (list, kitchen string) {
+	h.t.Helper()
+	s := h.see(h.t, context.Background(), alex)
+	var rows, items []string
+	for _, r := range s.Shop {
+		h.rows[r.Name] = r
+		mark := "-"
+		if r.Ticked {
+			mark = "x"
+		}
+		if r.Added {
+			mark += "+"
+		}
+		rows = append(rows, strings.Join(strings.Fields(strings.Join([]string{mark, r.Name, r.Amount, r.Unit, r.List}, " ")), " "))
+	}
+	for _, k := range s.Kitchen {
+		h.ids[k.Name] = k.ID
+		held := ""
+		if k.Level != nil {
+			held = *k.Level
+		} else {
+			held = strings.TrimSpace(fmt.Sprintf("%v %s", *k.Amount, k.Unit))
+		}
+		items = append(items, k.Name+" "+k.Place+" "+held)
+	}
+	return strings.Join(rows, "; "), strings.Join(items, "; ")
+}
+
+type step struct {
+	do, list, kitchen string
+	refused           Code
+}
+
+func (h *home) steps(steps ...step) {
+	h.t.Helper()
+	h.state()
+	for i, s := range steps {
+		err := h.run(s.do)
+		if code(err) != s.refused || (err != nil && s.refused == "") {
+			h.t.Fatalf("step %d, %s: %v, want refusal %q", i, s.do, err, s.refused)
+		}
+		if list, kitchen := h.state(); list != s.list || kitchen != s.kitchen {
+			h.t.Fatalf("step %d, %s:\nlist    %q\nwant    %q\nkitchen %q\nwant    %q",
+				i, s.do, list, s.list, kitchen, s.kitchen)
+		}
+	}
+}
+
+// Every scenario starts on Wednesday 13 March 2030 with one member unless it says otherwise.
+func TestShoppingSequences(t *testing.T) {
+	t.Parallel()
+	for name, sc := range map[string]struct {
+		setup func(h *home)
+		steps []step
+	}{
+		"a counted item is created and removed again": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "look", list: "- Spinach 200 g delivery"},
+				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "untick Spinach", list: "- Spinach 200 g delivery"},
+				{do: "untick Spinach", list: "- Spinach 200 g delivery"},
+			},
+		},
+		"a need with no number creates an item by level": {
+			func(h *home) { h.dish("Stew", 2, "Salt:to taste"); h.meal(1, "Stew") },
+			[]step{
+				{do: "look", list: "- Salt to taste delivery"},
+				{do: "tick Salt", list: "x Salt to taste delivery", kitchen: "Salt pantry plenty"},
+				{do: "untick Salt", list: "- Salt to taste delivery"},
+			},
+		},
+		"a comparable counted item gets the converted amount": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 0.2 kg", list: "- Flour 300 g delivery", kitchen: "Flour pantry 0.2 kg"},
+				{do: "tick Flour", list: "x Flour 300 g delivery", kitchen: "Flour pantry 0.5 kg"},
+				{do: "untick Flour", list: "- Flour 300 g delivery", kitchen: "Flour pantry 0.2 kg"},
+			},
+		},
+		"an empty item in another unit gets one": {
+			func(h *home) { h.dish("Stew", 0, "Milk:200 ml"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Milk fridge count 0 packs", list: "- Milk 200 ml topup", kitchen: "Milk fridge 0 packs"},
+				{do: "tick Milk", list: "x Milk 200 ml topup", kitchen: "Milk fridge 1 packs"},
+				{do: "untick Milk", list: "- Milk 200 ml topup", kitchen: "Milk fridge 0 packs"},
+			},
+		},
+		"an item by level becomes plenty and goes back": {
+			func(h *home) { h.dish("Stew", 0, "Rice:300 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Rice pantry level little", list: "- Rice 300 g delivery", kitchen: "Rice pantry little"},
+				{do: "tick Rice", list: "x Rice 300 g delivery", kitchen: "Rice pantry plenty"},
+				{do: "untick Rice", list: "- Rice 300 g delivery", kitchen: "Rice pantry little"},
+			},
+		},
+		"a second phone buys nothing more, and a stale amount buys only what was seen": {
+			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
+			[]step{
+				{do: "meal 2 Stew", list: "- Eggs 4 delivery"},
+				{do: "tick Eggs 2", list: "- Eggs 2 delivery", kitchen: "Eggs pantry 2"},
+				{do: "tick Eggs 4", list: "x Eggs 4 delivery", kitchen: "Eggs pantry 4"},
+				{do: "tick Eggs 4", list: "x Eggs 4 delivery", kitchen: "Eggs pantry 4"},
+				{do: "untick Eggs", list: "- Eggs 4 delivery"},
+			},
+		},
+		"a plan that grows after a tick shows the difference": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "meal 3 Stew", list: "- Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "tick Spinach", list: "x Spinach 400 g delivery", kitchen: "Spinach pantry 400 g"},
+				{do: "untick Spinach", list: "- Spinach 400 g delivery"},
+			},
+		},
+		"a ticked row stays when the plan drops it": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "unplan Stew", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "remove Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g", refused: NotRemovable},
+				{do: "untick Spinach"},
+			},
+		},
+		"a late tick for a day gone does nothing": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew") },
+			[]step{
+				{do: "wait 1"},
+				{do: "tick Spinach"},
+				{do: "untick Spinach"},
+			},
+		},
+		"a late tick buys what Saturday still needs": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
+			[]step{
+				{do: "look", list: "- Spinach 400 g delivery"},
+				{do: "wait 1", list: "- Spinach 200 g delivery"},
+				{do: "tick Spinach 400 g", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+			},
+		},
+		"a changed item is left as far as it makes sense": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 100 g", list: "- Flour 400 g delivery", kitchen: "Flour pantry 100 g"},
+				{do: "tick Flour", list: "x Flour 400 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "set Flour kind level", list: "x Flour 400 g delivery", kitchen: "Flour pantry some"},
+				{do: "untick Flour", kitchen: "Flour pantry some"},
+			},
+		},
+		"a unit of another family keeps the number and unticking leaves it": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "set Flour unit packs", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 packs"},
+				{do: "untick Flour", kitchen: "Flour pantry 500 packs"},
+			},
+		},
+		"less left than was bought stops at nothing": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Flour pantry count 100 g", list: "- Flour 400 g delivery", kitchen: "Flour pantry 100 g"},
+				{do: "tick Flour", list: "x Flour 400 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "step Flour 500 200", list: "- Flour 300 g delivery", kitchen: "Flour pantry 200 g"},
+				{do: "untick Flour", list: "- Flour 500 g delivery", kitchen: "Flour pantry 0 g"},
+			},
+		},
+		"unticking a removed item changes only the tick": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "drop Spinach", list: "- Spinach 200 g delivery"},
+				{do: "untick Spinach", list: "- Spinach 200 g delivery"},
+				{do: "restore Spinach", kitchen: "Spinach pantry 200 g"},
+			},
+		},
+		"a tick cannot be undone once its day has passed": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew") },
+			[]step{
+				{do: "tick Spinach", list: "x Spinach 200 g delivery", kitchen: "Spinach pantry 200 g"},
+				{do: "wait 1", kitchen: "Spinach pantry 0 g"},
+				{do: "untick Spinach", kitchen: "Spinach pantry 0 g", refused: TooLate},
+			},
+		},
+		"unticking after the first of two days takes back all that was bought": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
+			[]step{
+				{do: "create Spinach fridge count 100 g", list: "- Spinach 300 g market", kitchen: "Spinach fridge 100 g"},
+				{do: "tick Spinach", list: "x Spinach 300 g market", kitchen: "Spinach fridge 400 g"},
+				{do: "wait 1", list: "x Spinach 300 g market", kitchen: "Spinach fridge 200 g"},
+				{do: "untick Spinach", list: "- Spinach 200 g topup", kitchen: "Spinach fridge 0 g"},
+			},
+		},
+		"an added item that is also needed shows the larger amount once": {
+			func(h *home) { h.dish("Stew", 0, "Milk:500 ml"); h.meal(1, "Stew") },
+			[]step{
+				{do: "add Milk - 1 l", list: "-+ Milk 1 l delivery"},
+				{do: "tick Milk", list: "x+ Milk 1 l delivery", kitchen: "Milk pantry 1 l"},
+				{do: "untick Milk", list: "-+ Milk 1 l delivery"},
+				{do: "tick Milk", list: "x+ Milk 1 l delivery", kitchen: "Milk pantry 1 l"},
+				{do: "remove Milk", list: "x Milk 1 l delivery", kitchen: "Milk pantry 1 l"},
+				{do: "untick Milk", list: "- Milk 500 ml delivery"},
+				{do: "remove Milk", list: "- Milk 500 ml delivery", refused: NotRemovable},
+			},
+		},
+		"an added item is bought, and leaves the list the next day": {
+			func(*home) {},
+			[]step{
+				{do: "add Coffee delivery 1 pack", list: "-+ Coffee 1 pack delivery"},
+				{do: "tick Coffee", list: "x+ Coffee 1 pack delivery", kitchen: "Coffee pantry 1 pack"},
+				{do: "wait 1", kitchen: "Coffee pantry 1 pack"},
+				{do: "drop Coffee"},
+				{do: "untick Coffee", refused: TooLate},
+			},
+		},
+		"adding more of what was just bought asks for the new amount only": {
+			func(*home) {},
+			[]step{
+				{do: "add Milk market 2 l", list: "-+ Milk 2 l market"},
+				{do: "tick Milk", list: "x+ Milk 2 l market", kitchen: "Milk fridge 2 l"},
+				{do: "add Milk market 1 l", list: "-+ Milk 1 l market", kitchen: "Milk fridge 2 l"},
+				{do: "untick Milk", list: "-+ Milk 3 l market"},
+				{do: "add Milk market 1 l", list: "-+ Milk 1 l market"},
+				{do: "remove Milk"},
+				{do: "remove Milk"},
+			},
+		},
+		"a part bought addition keeps the rest after its day": {
+			func(*home) {},
+			[]step{
+				{do: "add Milk market 2 l", list: "-+ Milk 2 l market"},
+				{do: "tick Milk 500 ml", list: "-+ Milk 1.5 l market", kitchen: "Milk fridge 0.5 l"},
+				{do: "wait 1", list: "-+ Milk 1.5 l market", kitchen: "Milk fridge 0.5 l"},
+			},
+		},
+		"an addition with no amount added again after buying asks again": {
+			func(*home) {},
+			[]step{
+				{do: "add Bread delivery", list: "-+ Bread delivery"},
+				{do: "tick Bread", list: "x+ Bread delivery", kitchen: "Bread pantry plenty"},
+				{do: "add Bread delivery", list: "-+ Bread delivery", kitchen: "Bread pantry plenty"},
+				{do: "tick Bread", list: "x+ Bread delivery", kitchen: "Bread pantry plenty"},
+				{do: "untick Bread", list: "-+ Bread delivery", kitchen: "Bread pantry plenty"},
+			},
+		},
+		"an added item the kitchen holds in another unit is kept beside it": {
+			func(*home) {},
+			[]step{
+				{do: "create Eggs fridge count 3", kitchen: "Eggs fridge 3"},
+				{do: "add Eggs market 2 boxes", list: "-+ Eggs 2 boxes market", kitchen: "Eggs fridge 3"},
+				{do: "tick Eggs", list: "x+ Eggs 2 boxes market", kitchen: "Eggs fridge 2 boxes; Eggs fridge 3"},
+				{do: "untick Eggs", list: "-+ Eggs 2 boxes market", kitchen: "Eggs fridge 3"},
+			},
+		},
+		"two ticks on one new item, undone in the order they were made, leave no item": {
+			func(*home) {},
+			[]step{
+				{do: "add Bread delivery", list: "-+ Bread delivery"},
+				{do: "tick Bread", list: "x+ Bread delivery", kitchen: "Bread pantry plenty"},
+				{do: "add Buns delivery 2", list: "x+ Bread delivery; -+ Buns 2 delivery", kitchen: "Bread pantry plenty"},
+				{do: "set Bread name Buns", list: "x+ Bread delivery; -+ Buns 2 delivery", kitchen: "Buns pantry plenty"},
+				{do: "tick Buns", list: "x+ Bread delivery; x+ Buns 2 delivery", kitchen: "Buns pantry plenty"},
+				{do: "untick Bread", list: "-+ Bread delivery; x+ Buns 2 delivery", kitchen: "Buns pantry plenty"},
+				{do: "untick Buns", list: "-+ Bread delivery; -+ Buns 2 delivery"},
+			},
+		},
+		"packs and tubs are two rows, pack and packs one": {
+			func(h *home) {
+				h.dish("Stew", 0, "Curd:1 pack", "Curd:2 tubs")
+				h.dish("Cake", 0, "Curd:2 packs")
+				h.meal(1, "Stew")
+				h.meal(2, "Cake")
+			},
+			[]step{{do: "look", list: "- Curd 3 pack delivery; - Curd 2 tubs delivery"}},
+		},
+		"the same ingredient across meals adds up, next week included": {
+			func(h *home) {
+				h.dish("Stew", 0, "Onion:2", "  onion :1", "Carrot:1")
+				h.meal(1, "Stew")
+				h.meal(12, "Stew")
+			},
+			[]step{{do: "look", list: "- Carrot 2 delivery; - Onion 6 delivery"}},
+		},
+		"one, two and three members scale a dish of four portions": {
+			func(h *home) { h.dish("Stew", 4, "Beef:1 kg"); h.meal(1, "Stew") },
+			[]step{
+				{do: "look", list: "- Beef 250 g delivery"},
+				{do: "join", list: "- Beef 500 g delivery"},
+				{do: "join", list: "- Beef 750 g delivery"},
+			},
+		},
+		"with no portions the amount is as written": {
+			func(h *home) { h.join(); h.join(); h.dish("Stew", 0, "Beef:1 kg"); h.meal(1, "Stew") },
+			[]step{{do: "look", list: "- Beef 1 kg delivery"}},
+		},
+		"a third of a portion each day leaves nothing over": {
+			func(h *home) {
+				h.join()
+				h.dish("Stew", 3, "Rice:100 g")
+				h.meal(0, "Stew")
+				h.meal(1, "Stew")
+				h.meal(2, "Stew")
+			},
+			[]step{
+				{do: "look", list: "- Rice 200.01 g delivery"},
+				{do: "tick Rice", list: "x Rice 200.01 g delivery", kitchen: "Rice pantry 200.001 g"},
+				{do: "wait 1", list: "x Rice 200.01 g delivery", kitchen: "Rice pantry 133.334 g"},
+				{do: "wait 1", list: "x Rice 200.01 g delivery", kitchen: "Rice pantry 66.667 g"},
+				{do: "wait 1", kitchen: "Rice pantry 0 g"},
+			},
+		},
+		"a moved row is remembered for next time": {
+			func(h *home) { h.dish("Stew", 0, "Spinach:200 g"); h.meal(0, "Stew") },
+			[]step{
+				{do: "move Spinach topup", list: "- Spinach 200 g topup"},
+				{do: "tick Spinach", list: "x Spinach 200 g topup", kitchen: "Spinach fridge 200 g"},
+				{do: "move Spinach market", list: "x Spinach 200 g market", kitchen: "Spinach fridge 200 g"},
+				{do: "wait 1", kitchen: "Spinach fridge 0 g"},
+				{do: "meal 8 Stew", list: "- Spinach 200 g market", kitchen: "Spinach fridge 0 g"},
+			},
+		},
+		"the fridge goes to the market early in the week and to the top-up later": {
+			func(h *home) {
+				h.dish("Stew", 0, "Kefir:1 l")
+				h.dish("Cake", 0, "Cream:1 l")
+				h.meal(1, "Stew") // Thursday
+				h.meal(6, "Cake") // Tuesday
+			},
+			[]step{
+				{do: "create Kefir fridge count 0 l", list: "- Cream 1 l delivery; - Kefir 1 l topup", kitchen: "Kefir fridge 0 l"},
+				{do: "create Cream fridge count 0 l", list: "- Cream 1 l market; - Kefir 1 l topup", kitchen: "Cream fridge 0 l; Kefir fridge 0 l"},
+			},
+		},
+		"anything in another unit covers a need": {
+			func(h *home) { h.dish("Stew", 0, "Milk:200 ml", "Salt:5 g", "Oil:a drop"); h.meal(1, "Stew") },
+			[]step{
+				{do: "create Milk fridge count 1 packs", list: "- Oil a drop delivery; - Salt 5 g delivery", kitchen: "Milk fridge 1 packs"},
+				{do: "create Salt pantry level some", list: "- Oil a drop delivery", kitchen: "Milk fridge 1 packs; Salt pantry some"},
+				{do: "create Oil pantry level little", list: "- Oil a drop delivery", kitchen: "Milk fridge 1 packs; Oil pantry little; Salt pantry some"},
+				{do: "set Oil level some", kitchen: "Milk fridge 1 packs; Oil pantry some; Salt pantry some"},
+			},
+		},
+		"a row the list no longer has cannot be moved": {
+			func(*home) {},
+			[]step{
+				{do: "add Tea delivery", list: "-+ Tea delivery"},
+				{do: "remove Tea"},
+				{do: "move Tea market", refused: NotFound},
+				{do: "add Tea elsewhere", refused: Invalid},
+				{do: "add Tea delivery 0 g", refused: Invalid},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			sc.setup(h)
+			h.steps(sc.steps...)
+		})
+	}
+}
+
+func TestShopRowKeysAgreeWithWhatCompares(t *testing.T) {
+	t.Parallel()
+	units := []string{"pack", "Packs", "tub", "loaf", "loaves", "leaf", "leaves", "half", "halves", "bunch",
+		"bunches", "dish", "dishes", "glass", "glasses", "box", "boxes", "g", "kg", "ml", "pcs", ""}
+	for _, a := range units {
+		for _, b := range units {
+			qa, okA := amount.Read("2 " + a)
+			qb, okB := amount.Read("3 " + b)
+			if !okA || !okB {
+				t.Fatalf("cannot read %q or %q", a, b)
+			}
+			same := rowKey("milk", qa, true) == rowKey("Milk ", qb, true)
+			if same != amount.Comparable(qa, qb) {
+				t.Errorf("%q and %q: one row %v", a, b, same)
+			}
+		}
+	}
+}
+
+func TestShopRowListsEachNeedWithItsDate(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("Stew", 0, "Onion:1", "Onion:1")
+	h.dish("Borscht", 0, "Onion:1")
+	h.meal(2, "Stew")
+	h.meal(1, "Stew")
+	h.meal(1, "Borscht")
+	h.meal(-1, "Borscht")
+
+	s := h.see(t, context.Background(), alex)
+	var got []string
+	for _, n := range s.Shop[0].Needs {
+		got = append(got, n.Date+" "+n.DishName+" "+n.DishID)
+	}
+	want := "2030-03-14 Borscht dish-Borscht, 2030-03-14 Stew dish-Stew, 2030-03-15 Stew dish-Stew"
+	if strings.Join(got, ", ") != want {
+		t.Errorf("needs %v", got)
+	}
+	if len(s.Lists) != 3 || s.Lists[0].ID != ListMarket || s.Lists[2].Day != "Wed" {
+		t.Errorf("lists %+v", s.Lists)
+	}
+}
+
+func TestShopNeverListsASettledDayWhenTheZoneMovesBack(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("Stew", 0, "Onion:1")
+	h.meal(0, "Stew")
+	h.clock = time.Date(2030, 3, 14, 0, 30, 0, 0, time.UTC)
+	h.state()
+	h.exec("UPDATE household SET time_zone = 'America/Lima'")
+
+	if list, _ := h.state(); list != "" {
+		t.Errorf("listed %q", list)
+	}
+	// What is added on the repeated day can still be ticked and unticked.
+	h.steps(
+		step{do: "add Tea delivery", list: "-+ Tea delivery"},
+		step{do: "tick Tea", list: "x+ Tea delivery", kitchen: "Tea pantry plenty"},
+		step{do: "untick Tea", list: "-+ Tea delivery"},
+	)
+}

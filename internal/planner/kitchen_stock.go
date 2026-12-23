@@ -1,0 +1,241 @@
+package planner
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"strconv"
+
+	"github.com/nzatsepina/nutrition/internal/amount"
+)
+
+// stock is a kitchen item that has not been removed.
+type stock struct {
+	id, name, key, place, kind, unit, level string
+	useSoon                                 bool
+	milli                                   int64 // of g, ml, a piece or the unit
+}
+
+// quantity of a counted item.
+func (s stock) quantity() amount.Quantity {
+	q, _ := amount.Read("1 " + s.unit)
+	q.Milli = s.milli
+	return q
+}
+
+// perUnit is how many thousandths of the base unit make one of the unit, and false for a text
+// that cannot be a unit.
+func perUnit(unit string) (int64, bool) {
+	q, ok := amount.Read("1 " + unit)
+	if !ok || q.Unit != unit || q.Milli%1000 != 0 {
+		return 1000, false
+	}
+	return q.Milli, true
+}
+
+// inUnit writes thousandths of the base unit as a number of the unit, with nothing rounded away.
+func inUnit(milli int64, unit string) string {
+	per, _ := perUnit(unit)
+	return strconv.FormatFloat(float64(milli)/float64(per), 'f', -1, 64)
+}
+
+// exact is a quantity as its number and unit, to be read back by joined.
+func exact(q amount.Quantity) (number, unit string) {
+	return inUnit(q.Milli, q.Unit), q.Unit
+}
+
+// readStock gives the kitchen, oldest item first: where one name has several, the oldest answers.
+func readStock(ctx context.Context, t *transaction) ([]stock, error) {
+	rows, err := t.QueryContext(ctx, `SELECT id, name, place, use_soon, kind, coalesce(amount, 0), unit,
+		coalesce(level, '') FROM kitchen WHERE removed_at IS NULL ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var all []stock
+	for rows.Next() {
+		var s stock
+		if err := rows.Scan(&s.id, &s.name, &s.place, &s.useSoon, &s.kind, &s.milli, &s.unit, &s.level); err != nil {
+			return nil, err
+		}
+		s.key = amount.Key(s.name)
+		all = append(all, s)
+	}
+	return all, rows.Err()
+}
+
+var levels = []string{LevelNone, LevelAlmostNone, LevelLittle, LevelSome, LevelPlenty}
+
+// lacking is what the kitchen lacks of a need: the need less the counted items that compare, or
+// all of it or nothing when none does.
+func lacking(kitchen []stock, name string, need amount.Quantity, numbered bool) (short amount.Quantity, covered bool) {
+	short = need
+	compared, some := false, false
+	for _, s := range kitchen {
+		switch {
+		case s.key != amount.Key(name):
+		case s.kind == KindLevel:
+			some = some || s.level == LevelSome || s.level == LevelPlenty
+		case numbered && amount.Comparable(need, s.quantity()):
+			compared = true
+			short, _ = amount.Sub(short, s.quantity())
+		default:
+			some = some || s.milli > 0
+		}
+	}
+	if compared && short.Milli > 0 {
+		return short, false
+	}
+	if compared || some {
+		short.Milli = 0
+		return short, true
+	}
+	return need, false
+}
+
+// stockUp puts a purchase into the kitchen and records on it exactly what that changed.
+func stockUp(ctx context.Context, t *transaction, kitchen []stock, p *purchase, q amount.Quantity, numbered bool) error {
+	var comparable, byLevel, empty *stock
+	held := false
+	for i := range kitchen {
+		s := &kitchen[i]
+		switch {
+		case s.key != amount.Key(p.name):
+		case s.kind == KindLevel:
+			byLevel = cmp.Or(byLevel, s)
+		case numbered && amount.Comparable(q, s.quantity()):
+			comparable = cmp.Or(comparable, s)
+		case s.milli == 0:
+			empty = cmp.Or(empty, s)
+		default:
+			held = true
+		}
+	}
+	add := func(s *stock, milli int64) error {
+		p.kitchenID = sql.NullString{String: s.id, Valid: true}
+		sum, _ := amount.Add(s.quantity(), amount.Quantity{Milli: milli, Family: s.quantity().Family, Unit: s.unit})
+		p.kitchenAdded = sql.NullInt64{Int64: sum.Milli - s.milli, Valid: true}
+		_, err := t.ExecContext(ctx, "UPDATE kitchen SET amount = ? WHERE id = ?", sum.Milli, s.id)
+		return err
+	}
+	switch {
+	case comparable != nil:
+		return add(comparable, q.Milli)
+	case byLevel != nil:
+		p.kitchenID = sql.NullString{String: byLevel.id, Valid: true}
+		p.levelBefore = sql.NullString{String: byLevel.level, Valid: true}
+		_, err := t.ExecContext(ctx, "UPDATE kitchen SET level = ? WHERE id = ?", LevelPlenty, byLevel.id)
+		return err
+	case empty != nil:
+		one, _ := perUnit(empty.unit)
+		return add(empty, one)
+	case held && !numbered:
+		// Nothing says how much to add to what is there.
+		return nil
+	}
+
+	s := stock{id: rand.Text(), name: p.name, place: PlacePantry, kind: KindLevel, level: LevelPlenty}
+	if p.list == ListMarket || p.list == ListTopUp {
+		s.place = PlaceFridge
+	}
+	p.kitchenID, p.createdItem = sql.NullString{String: s.id, Valid: true}, true
+	if numbered {
+		s.kind, s.level, s.unit, s.milli = KindCount, "", q.Unit, q.Milli
+		p.kitchenAdded = sql.NullInt64{Int64: q.Milli, Valid: true}
+	}
+	return insertStock(ctx, t, s)
+}
+
+func insertStock(ctx context.Context, t *transaction, s stock) error {
+	var counted, level any
+	if s.kind == KindCount {
+		counted = s.milli
+	} else {
+		level = s.level
+	}
+	_, err := t.ExecContext(ctx, `INSERT INTO kitchen (id, name, place, use_soon, kind, amount, unit, level)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, s.id, s.name, s.place, s.useSoon, s.kind, counted, s.unit, level)
+	return err
+}
+
+// putBack undoes one purchase: its record goes, and with it what it did to the kitchen. What a
+// later or another purchase of the same item rests on is handed on to that one.
+func putBack(ctx context.Context, t *transaction, id int64) error {
+	// Read again: undoing a newer purchase may have handed something to this one.
+	all, err := purchases(ctx, t, "id = ?", id)
+	if err != nil || len(all) == 0 {
+		return err
+	}
+	p := all[0]
+	if _, err := t.ExecContext(ctx, "DELETE FROM purchase WHERE id = ?", id); err != nil {
+		return err
+	}
+	var kind string
+	var milli int64
+	err = t.QueryRowContext(ctx, "SELECT kind, coalesce(amount, 0) FROM kitchen WHERE id = ? AND removed_at IS NULL",
+		p.kitchenID).Scan(&kind, &milli)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	handedOn := false
+	if p.createdItem {
+		res, err := t.ExecContext(ctx, `UPDATE purchase SET created_item = 1 WHERE id = (SELECT min(id) FROM purchase
+			WHERE kitchen_id = ? AND last_needed > (SELECT settled_through FROM household))`, p.kitchenID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		handedOn = n > 0
+	}
+
+	switch {
+	case p.kitchenAdded.Valid && kind == KindCount:
+		milli = max(milli-p.kitchenAdded.Int64, 0)
+		if _, err := t.ExecContext(ctx, "UPDATE kitchen SET amount = ? WHERE id = ?", milli, p.kitchenID); err != nil {
+			return err
+		}
+	case p.levelBefore.Valid && kind == KindLevel:
+		var later sql.NullInt64
+		if err := t.QueryRowContext(ctx, `SELECT min(id) FROM purchase WHERE kitchen_id = ? AND id > ?`,
+			p.kitchenID, id).Scan(&later); err != nil {
+			return err
+		}
+		if !later.Valid {
+			_, err = t.ExecContext(ctx, "UPDATE kitchen SET level = ? WHERE id = ?", p.levelBefore, p.kitchenID)
+		} else {
+			// The later tick found this one's Plenty, so what was there before this one is now before it.
+			_, err = t.ExecContext(ctx, "UPDATE purchase SET level_before = ? WHERE id = ? AND level_before = ?",
+				p.levelBefore, later, LevelPlenty)
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	if !p.createdItem || handedOn {
+		return nil
+	}
+	empty := kind == KindCount && milli == 0
+	if kind == KindLevel {
+		// One the purchase made by level is nothing without it, unless a later tick bought it too.
+		var others bool
+		if err := t.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM purchase WHERE kitchen_id = ?)",
+			p.kitchenID).Scan(&others); err != nil {
+			return err
+		}
+		empty = !others
+	}
+	if empty {
+		_, err = t.ExecContext(ctx, "DELETE FROM kitchen WHERE id = ?", p.kitchenID)
+	}
+	return err
+}

@@ -43,6 +43,20 @@ func forward[In any](h *household, kind, unchanged, invalid string) func(context
 	}
 }
 
+// onRow is forward for a change to a shopping row, which may have left the list meanwhile.
+func onRow[In any](h *household, kind, invalid string) func(context.Context, In, json.RawMessage) (any, error) {
+	return func(ctx context.Context, _ In, raw json.RawMessage) (any, error) {
+		r, err := h.do(ctx, kind, raw)
+		if err != nil {
+			return nil, otherwise(err, planner.Invalid, invalid)
+		}
+		if r.Before == nil {
+			return answer(r, "Nothing changed: the list has no such row. Read it again.")
+		}
+		return answer(r, "Nothing changed: the row was already so.")
+	}
+}
+
 type dishFields struct {
 	OneLine     string             `json:"oneLine,omitempty" jsonschema:"a short line about the dish, at most 200 characters"`
 	Serves      *int               `json:"serves,omitempty" jsonschema:"how many portions the ingredients make, 1 to 100"`
@@ -88,6 +102,12 @@ type planned struct {
 	Dish string `json:"dish" jsonschema:"a dish id"`
 }
 
+type removal struct {
+	Date string `json:"date" jsonschema:"YYYY-MM-DD, from 14 days before today to 14 after"`
+	Slot string `json:"slot" jsonschema:"breakfast, main or other"`
+	Dish string `json:"dish" jsonschema:"the id of the dish on that meal now, which the person agreed to remove"`
+}
+
 type replacement struct {
 	planned
 	Replaces string `json:"replaces" jsonschema:"the id of the dish on that meal now, which the person agreed to replace"`
@@ -108,10 +128,12 @@ type newItem struct {
 }
 
 type itemEdit struct {
-	ID    string `json:"id" jsonschema:"the item's id, from get_kitchen"`
-	Name  string `json:"name,omitempty"`
-	Place string `json:"place,omitempty" jsonschema:"fridge, freezer or pantry"`
-	Kind  string `json:"kind,omitempty" jsonschema:"count or level; switching starts the amount or level afresh"`
+	Was     *float64 `json:"was,omitempty" jsonschema:"with amount on a counted item: the amount get_kitchen showed"`
+	WasUnit *string  `json:"wasUnit,omitempty" jsonschema:"with amount on a counted item, always: the unit get_kitchen showed, empty for pieces"`
+	ID      string   `json:"id" jsonschema:"the item's id, from get_kitchen"`
+	Name    string   `json:"name,omitempty"`
+	Place   string   `json:"place,omitempty" jsonschema:"fridge, freezer or pantry"`
+	Kind    string   `json:"kind,omitempty" jsonschema:"count or level; switching starts the amount or level afresh"`
 	itemFields
 }
 
@@ -120,8 +142,8 @@ const (
 		"and suits holds only breakfast, main and other."
 	mealLimits = "Meals can be changed from 14 days before today to 14 after, written YYYY-MM-DD, on breakfast, main or other."
 	itemLimits = "A kitchen item needs a name, a place (fridge, freezer or pantry) and a kind: count, with an amount of 0 or more " +
-		"and a unit such as g, kg, ml, l or none for pieces, or level, one of none, almost-none, little, some, plenty."
-	noRow = "Nothing changed: the list has no such row. Read it again."
+		"and a unit such as g, kg, ml, l or none for pieces, or level, one of none, almost-none, little, some, plenty. " +
+		"A new amount of a counted item also needs wasUnit."
 )
 
 // putMeal puts dish on a slot that holds was, either of them empty for no dish.
@@ -170,7 +192,7 @@ func (h *household) writes() {
 		"ingredients, steps, suits and vitamins are replaced whole. Figures you change are marked as estimates.",
 		forward[dishEdit](h, "claude.dish.update", "Nothing changed: the dish was already so.", dishLimits))
 	add(h, "remove_dish", changing(true, true), "Remove a saved dish. Meals that already have it keep it. Ask the person first.",
-		forward[byID](h, "dish.remove", "Nothing changed: the dish was already removed.", dishLimits))
+		forward[byID](h, "dish.remove", "Nothing changed: the dish was already removed.", messages[planner.Invalid]))
 
 	add(h, "put_meal", changing(false, true), "Put a dish on an empty meal. Where a dish is planned already this is refused and says which.",
 		func(ctx context.Context, in planned, _ json.RawMessage) (any, error) {
@@ -183,7 +205,7 @@ func (h *household) writes() {
 				"Another dish is planned there, given here. Ask the person before replacing it.")
 		})
 	add(h, "remove_meal", changing(true, true), "Take the dish off a planned meal. Ask the person first.",
-		func(ctx context.Context, in planned, _ json.RawMessage) (any, error) {
+		func(ctx context.Context, in removal, _ json.RawMessage) (any, error) {
 			return h.putMeal(ctx, in.Date, in.Slot, "", in.Dish,
 				"Another dish is planned there, given here. Ask the person before removing it.")
 		})
@@ -202,16 +224,17 @@ func (h *household) writes() {
 			List   string `json:"list,omitempty" jsonschema:"market, delivery or topup; left out, the app chooses"`
 		}](h, "shop.add", "Nothing changed: it was already on the list like that.", itemRules))
 	add(h, "tick_shopping_item", changing(false, false), "Tick a row as bought, which puts it in the kitchen.",
-		forward[struct {
+		onRow[struct {
 			Row    string `json:"row" jsonschema:"the row id from get_shopping_list"`
 			Amount string `json:"amount,omitempty" jsonschema:"the amount bought with its unit, such as 500 g: the row's own unless less was bought; needed when the row has a number"`
-		}](h, "shop.tick", noRow, "Give the amount bought with the row's unit, as get_shopping_list shows it."))
+		}](h, "shop.tick", "Give the amount bought with the row's unit, as get_shopping_list shows it."))
 	add(h, "untick_shopping_item", changing(true, true), "Undo a tick, which takes what it added out of the kitchen again.",
-		forward[byRow](h, "shop.untick", noRow, messages[planner.Invalid]))
+		onRow[byRow](h, "shop.untick", messages[planner.Invalid]))
 	add(h, "remove_shopping_item", changing(true, true), "Remove what was added to the list by hand. What planned meals need stays. Ask the person first.",
-		forward[byRow](h, "shop.remove", noRow, messages[planner.Invalid]))
+		onRow[byRow](h, "shop.remove", messages[planner.Invalid]))
 
-	const kept = "This item is kept the other way, by level or by count. Give kind as well to switch it."
+	const kept = "The item is no longer what this change was made for: read the kitchen again. " +
+		"To switch an item between level and count, give kind as well."
 	add(h, "add_kitchen_item", changing(false, false), "Add something to the kitchen.",
 		forward[newItem](h, "kitchen.create", "", itemLimits))
 	add(h, "change_kitchen_item", changing(true, true), "Change a kitchen item. What is left out stays as it is; an amount given is the new total, not a change to it.",

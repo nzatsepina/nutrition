@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -193,6 +194,7 @@ func (c claude) ok(tool string, args any, out any) {
 		c.t.Fatalf("%s %v refused: %s", tool, args, text)
 	}
 	if out != nil {
+		reflect.ValueOf(out).Elem().SetZero()
 		if err := json.Unmarshal([]byte(text), out); err != nil {
 			c.t.Fatalf("%s: %v in %s", tool, err, text)
 		}
@@ -365,6 +367,10 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 	if !row.Before.Ticked || row.After.Ticked {
 		t.Errorf("untick: %+v", row)
 	}
+	c.ok("untick_shopping_item", args{"row": milk}, &row)
+	if row.After == nil || row.Note == "" || strings.Contains(row.Note, "no such row") {
+		t.Errorf("a second untick is not told as what it is: %+v", row)
+	}
 	c.ok("remove_shopping_item", args{"row": milk}, &row)
 	if row.Before == nil || row.After != nil || row.Note != "" {
 		t.Errorf("remove_shopping_item: %+v", row)
@@ -380,11 +386,13 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 		t.Fatalf("add_kitchen_item: %+v", item)
 	}
 	flour := item.After.ID
-	c.ok("change_kitchen_item", args{"id": flour, "amount": 1.5}, &item)
+	c.ok("change_kitchen_item", args{"id": flour, "amount": 1.5, "was": 2, "wasUnit": "kg"}, &item)
 	if *item.Before.Amount != 2 || *item.After.Amount != 1.5 || item.After.Place != "pantry" {
 		t.Errorf("change_kitchen_item: %+v", item)
 	}
-	c.ok("change_kitchen_item", args{"id": flour, "amount": 1.5}, &item)
+	// Typed over an amount somebody else has changed since.
+	c.refused("change_kitchen_item", args{"id": flour, "amount": 3, "was": 2, "wasUnit": "kg"}, "changed")
+	c.ok("change_kitchen_item", args{"id": flour, "amount": 1.5, "was": 1.5, "wasUnit": "kg"}, &item)
 	if item.Note == "" {
 		t.Errorf("a change to what is already so does not say so: %+v", item)
 	}

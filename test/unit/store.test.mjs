@@ -932,3 +932,17 @@ test('anybody\'s kept changes are removed from the browser once they are too old
   storage.removeItem('nutrition.other');
   assert.deepEqual(kept(storage).map((c) => c.args.name), ['Sam B']);
 });
+
+test('a picture saved after the person changed does not bring the earlier one back', async () => {
+  const page = await open();
+  const { store, source, st } = page;
+  const answer = Promise.withResolvers();
+  source.upload = () => answer.promise;
+  const upload = store.uploadPicture({});
+  comeBack(page);
+  source.loads.at(-1).resolve(robins(42));
+  await settle();
+  answer.resolve(snapshot(43));
+  await upload;
+  assert.equal(st.snapshot.me.id, 'p-robin');
+});

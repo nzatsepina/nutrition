@@ -4,7 +4,9 @@ Claude reaches the app at `/mcp` and signs in through Cloudflare Access, as the 
 same kind of proof as from a browser, so it needs no key for Claude.
 
 **Not tried against a real Cloudflare Access team.** The steps below follow Cloudflare's and Claude's
-documentation; the app's own side is covered by its tests.
+documentation; the app's own side is covered by its tests. It has been
+[reported](https://github.com/anthropics/claude-ai-mcp/issues/410) that the Claude website and apps may fail to sign
+in through Managed OAuth while Claude Code works, so try the connection early.
 
 ## In Cloudflare, once
 
@@ -21,7 +23,8 @@ documentation; the app's own side is covered by its tests.
 4. Copy the application's
    [audience tag](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
    into `NUTRITION_AUDIENCE_MCP` in `deploy/.env`, then
-   `docker compose -f deploy/docker-compose.example.yml up -d`.
+   `docker compose -f deploy/docker-compose.example.yml up -d`. If the tunnel's route has **Protect with Access**
+   on, add this tag there beside the site's, or `/mcp` is refused before it reaches the app.
 
 Claude calls from Anthropic's servers, not from your device, so the address must be reachable from the internet. If
 a firewall or bot rule sits in front, let [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses)

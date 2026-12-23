@@ -26,6 +26,8 @@ You need a server with Docker, and a domain on Cloudflare with a `cloudflared` t
 
 1. In Cloudflare Zero Trust, make a self-hosted Access application for the site's whole host, such as
    `meals.example.com`, with a policy that allows the household's email addresses. No path needs a Bypass policy.
+   If the tunnel's route has **Protect with Access** on, give it both audience tags, this application's and
+   [the one for `/mcp`](docs/claude.md), or `/mcp` is refused before it reaches the app.
 2. `cp deploy/.env.example deploy/.env` and fill it in. A missing or malformed setting is named in the log and
    the app exits.
 
@@ -59,7 +61,8 @@ the app makes, and it honours `HTTPS_PROXY`.
 **Sign in first yourself.** Whoever Access admits joins the household at their first sign-in, and the first is the
 admin. A member cannot be removed and counts for one portion of every meal, so admit only the people who eat there.
 
-To update: `docker compose -f deploy/docker-compose.example.yml pull`, then `up -d`.
+To update, update the checkout first, since a new version may need what its compose file gained: `git pull`, then
+`docker compose -f deploy/docker-compose.example.yml pull` and `up -d`.
 
 ## Connect Claude
 

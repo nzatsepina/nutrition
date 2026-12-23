@@ -102,8 +102,9 @@ body.addEventListener = () => {};
 globalThis.document.addEventListener = () => {};
 globalThis.window = new EventTarget();
 globalThis.location = { pathname: '/', search: '', hash: '' };
-const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
-globalThis.history = { pushState: write, replaceState: write };
+const write = (state, title, url = location.hash) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
+globalThis.history = { pushState: write, replaceState: write, back() {} };
+globalThis.addEventListener = () => {};
 globalThis.requestAnimationFrame = () => 0;
 
 const example = JSON.parse(readFileSync(new URL('../../internal/planner/testdata/snapshot.json', import.meta.url), 'utf8'));
@@ -170,7 +171,6 @@ const edit = (page, id) => ctl(page, id, 'name').click();
 test('a link to the add form shows it first, then the kitchen behind it', async (t) => {
   const source = fakeSource();
   await store.start(source);
-  globalThis.addEventListener = () => {};
   kitchen.mount();
   location.hash = '#add';
   kit.startRouting();

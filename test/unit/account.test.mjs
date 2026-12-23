@@ -92,7 +92,7 @@ async function open(t, route, change, { storage = {}, first = true } = {}) {
     Node,
     window: new EventTarget(),
     location: { pathname: '/', search: '', hash: route },
-    history: { pushState() {}, replaceState() {} },
+    history: { pushState() {}, replaceState() {}, back() {} },
     requestAnimationFrame() {},
     addEventListener() {},
     localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = v; }, removeItem: (k) => { delete storage[k]; } },

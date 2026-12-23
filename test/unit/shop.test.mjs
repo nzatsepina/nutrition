@@ -655,3 +655,34 @@ test('adding a new name again before it is saved shows the new amount and marks 
   assert.match(row.textContent, /Market.*Not saved|Not saved.*Market/);
   assert.equal(keys(page).filter((key) => key.startsWith('new:')).length, 1);
 });
+
+test('"All" sorts the list at once, whatever was just pressed', async () => {
+  const { page } = await open(unticked);
+  $('.shop-all', page).click();
+  const [first] = keys(page);
+  tap($('.shop-list', page), item(page, first));
+  assert.equal(keys(page)[0], first);
+  $('.shop-all', page).click();
+  assert.equal(keys(page).at(-1), first);
+});
+
+test('the progress bar fills from the left by the share that is ticked', async () => {
+  const { source, page } = await open(unticked);
+  $('.shop-all', page).click();
+  const fill = () => $('.shop-summary .track i', page).style.transform;
+  assert.equal(fill(), 'translateX(-100%)');
+  const count = keys(page).length;
+  await arrive(source, (s) => { s.shop.forEach((r, i) => { r.ticked = i === 0; }); });
+  assert.equal(fill(), `translateX(${100 / count - 100}%)`);
+  await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = true; }); });
+  assert.equal(fill(), 'translateX(0%)');
+});
+
+test('offline with nothing to send offers no Retry', async () => {
+  const { source } = await open();
+  source.online(false);
+  await settle();
+  assert.equal(notice().hidden, false);
+  assert.equal(button('Retry', notice()).hidden, true);
+  source.online(true);
+});

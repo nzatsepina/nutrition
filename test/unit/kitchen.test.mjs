@@ -497,3 +497,18 @@ test('the page that holds the kitchen list does not anchor its scroll to a row',
   const css = readFileSync(new URL('../../app/css/kitchen.css', import.meta.url), 'utf8');
   assert.match(css, /\.page-scroll:has\(\.k-list\)\s*\{[^}]*overflow-anchor:\s*none/);
 });
+
+test('a search or a place filter is drawn at once, whatever was just pressed', async () => {
+  const { page } = await open();
+  const list = $('.k-list', page);
+  const shown = () => $$('.k-row', page).map((r) => r.dataset.id);
+  const all = shown();
+  tap(list, ctl(page, 'k-peas', 'more'));
+  $('.k-input', page).type('rice');
+  assert.deepEqual(shown(), ['k-rice']);
+  $('.k-input', page).type('');
+  assert.deepEqual(shown(), all);
+  tap(list, ctl(page, 'k-peas', 'more'));
+  button('Pantry', $('.k-filter', page)).click();
+  assert.ok(!shown().includes('k-peas'));
+});

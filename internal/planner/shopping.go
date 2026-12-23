@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,8 +42,15 @@ type shopRow struct {
 	quantity  amount.Quantity // the sum of the needs, when numbered
 	texts     []string        // the needs' amounts, when not
 	needs     []Need
+	shares    []share // of the quantity, in date order
 	added     *addition
 	open      []purchase // oldest first
+}
+
+// share is what one meal asks of a row, in thousandths.
+type share struct {
+	date  string
+	milli *big.Rat
 }
 
 // addition is what a person put on the list.
@@ -110,6 +118,9 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 			sums[r] = new(big.Rat).Set(n.share)
 		default:
 			sums[r].Add(sums[r], n.share)
+		}
+		if n.numbered {
+			r.shares = append(r.shares, share{n.date, n.share})
 		}
 		need := Need{Date: n.date, DishID: n.dishID, DishName: n.dishName}
 		if !slices.Contains(r.needs, need) {
@@ -190,8 +201,8 @@ func (s shopping) listed(r *shopRow) (ShopRow, bool) {
 	short, left := s.asks(r)
 	total := short + left
 	row := ShopRow{
-		Row: r.key, Name: r.name, List: r.list(s.kitchen, s.choices),
-		Ticked: total == 0, Added: r.added != nil, Needs: append([]Need{}, r.needs...),
+		Row: r.key, Name: r.name, List: s.list(r),
+		Ticked: total == 0, Added: r.added != nil, AddedAmount: r.added.text(), Needs: append([]Need{}, r.needs...),
 	}
 	if row.Ticked && len(r.open) == 0 {
 		return ShopRow{}, false
@@ -222,30 +233,63 @@ func (s shopping) listed(r *shopRow) (ShopRow, bool) {
 	return row, true
 }
 
-func (r *shopRow) list(kitchen []stock, choices map[string]string) string {
-	if list, ok := choices[amount.Key(r.name)]; ok {
+func (s shopping) list(r *shopRow) string {
+	if list, ok := s.choices[amount.Key(r.name)]; ok {
 		return list
 	}
 	// A bought row stays where it was bought, whatever that did to the kitchen.
 	if len(r.open) > 0 {
 		return r.open[len(r.open)-1].list
 	}
-	for _, s := range kitchen {
-		if s.key != amount.Key(r.name) {
-			continue
-		}
-		if s.place != PlaceFridge {
+	place := placeOf(r.name, r.quantity.Unit)
+	for _, k := range s.kitchen {
+		if k.key == amount.Key(r.name) {
+			place = k.place
 			break
 		}
-		if len(r.needs) > 0 {
-			first, err := time.Parse(dateLayout, r.needs[0].Date)
-			if err == nil && (first.Weekday() >= time.Thursday || first.Weekday() == time.Sunday) {
-				return ListTopUp
-			}
-		}
-		return ListMarket
 	}
-	return ListDelivery
+	if place != PlaceFridge {
+		return ListDelivery
+	}
+	first, err := time.Parse(dateLayout, s.runsShort(r))
+	if err == nil && (first.Weekday() >= time.Thursday || first.Weekday() == time.Sunday) {
+		return ListTopUp
+	}
+	return ListMarket
+}
+
+// runsShort is the first day whose meals the kitchen does not cover, empty when it covers them all.
+func (s shopping) runsShort(r *shopRow) string {
+	short := s.short(r)
+	if short == 0 {
+		return ""
+	}
+	covered := r.quantity.Milli - short
+	sum := new(big.Rat)
+	for _, of := range r.shares {
+		if sum.Add(sum, of.milli); something(toHundredths(sum) - covered) {
+			return of.date
+		}
+	}
+	return r.needs[0].Date
+}
+
+// text is what of an addition is still to be bought, as shop.add takes it, and nil for none.
+func (a *addition) text() *string {
+	if a == nil || a.toBuy == 0 {
+		return nil
+	}
+	text := a.words
+	if a.unit.Valid {
+		q := inUnit(a.toBuy, a.unit.String)
+		text = q.String()
+		// Shown to two decimals, it may say more than there is.
+		if back, _ := amount.Read(text); back.Milli != q.Milli {
+			unit := map[string]string{amount.Mass: "g", amount.Volume: "ml", amount.Other: q.Unit}[q.Family]
+			text = strings.TrimSpace(strconv.FormatFloat(float64(q.Milli)/1000, 'f', -1, 64) + " " + unit)
+		}
+	}
+	return &text
 }
 
 func listChoices(ctx context.Context, t *transaction) (map[string]string, error) {
@@ -357,7 +401,7 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 			return false, nil
 		}
 		buys := short + left
-		p := purchase{row: r.key, name: r.name, list: r.list(s.kitchen, s.choices)}
+		p := purchase{row: r.key, name: r.name, list: s.list(r)}
 		if r.numbered {
 			seen, ok := amount.Read(a.Amount)
 			if !ok || !amount.Comparable(r.quantity, seen) {

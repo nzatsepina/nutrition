@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"iter"
 	"math/big"
 	"regexp"
 	"strings"
@@ -9,7 +10,7 @@ import (
 )
 
 // spoonfuls are the measures a cook fills, in ml.
-var spoonfuls = map[string]int64{"cup": 250, "tbsp": 15, "tablespoon": 15, "tsp": 5, "teaspoon": 5}
+var spoonfuls = map[string]int64{"cup": 250, "tbsp": 15, "tsp": 5}
 
 // known says by the end of a food's name whether it is bought by weight or by volume: the grams in
 // a litre of it, as amount.Key writes the name, or 0 for a liquid. The grams are those of the
@@ -21,6 +22,80 @@ var known = map[string]int64{
 	"paste": 1350, "guava paste": 1700,
 	"oil": 0, "milk": 0, "water": 0, "cream": 0, "vinegar": 0, "stock": 0, "broth": 0, "sauce": 0, "juice": 0,
 }
+
+// kept says where a food is kept, by the end of its name as amount.Key writes it. The foods of known
+// that are not here are kept in the pantry.
+var kept = byPlace(map[string][]string{
+	PlaceFridge: {
+		"milk", "buttermilk", "kefir", "yoghurt", "yogurt", "cream", "crème fraîche", "butter", "cheese", "cheddar", "feta",
+		"mozzarella", "parmesan", "egg", "tofu",
+		"meat", "beef", "pork", "lamb", "veal", "chicken", "turkey", "duck", "mince", "breast", "thigh", "drumstick", "fillet",
+		"steak", "chop", "bacon", "ham", "sausage", "fish", "salmon", "cod", "trout", "prawn", "shrimp",
+		"salad", "salad leaf", "lettuce", "rocket", "spinach", "green bean", "parsley", "coriander", "basil", "dill", "mint", "chive",
+	},
+	PlaceFreezer: {"ice cream"},
+	PlacePantry: {
+		"coconut milk", "coconut cream", "condensed milk", "evaporated milk", "cocoa butter",
+		"pasta", "spaghetti", "noodle", "couscous", "bulgur", "quinoa", "buckwheat", "lentil", "bean", "chickpea", "breadcrumb",
+		"cornflour", "starch", "powder", "baking soda", "yeast", "cocoa", "chocolate", "nut", "walnut", "almond", "raisin", "seed",
+		"stock cube", "passata", "ketchup", "mustard", "jam", "syrup",
+		"spice", "black pepper", "white pepper", "peppercorn", "cumin", "paprika", "cinnamon", "turmeric", "nutmeg", "oregano",
+		"ground coriander", "ground ginger", "bay leaf",
+	},
+})
+
+// keptAs says it by one word anywhere in the name or the unit, whatever the food.
+var keptAs = byPlace(map[string][]string{
+	PlaceFreezer: {"frozen"},
+	PlacePantry:  {"tin", "tinned", "can", "canned", "dried"},
+	PlaceFridge:  {"fresh"},
+})
+
+func byPlace(words map[string][]string) map[string]string {
+	places := map[string]string{}
+	for place, list := range words {
+		for _, word := range list {
+			places[word] = place
+		}
+	}
+	return places
+}
+
+// placeOf is where a food bought in a unit is kept, and empty where its name does not say.
+func placeOf(name, unit string) string {
+	for _, word := range wordPattern.FindAllString(amount.Key(name+" "+unit), -1) {
+		if place, ok := keptAs[word]; ok {
+			return place
+		}
+	}
+	for end := range endings(name) {
+		if place, ok := kept[end]; ok {
+			return place
+		}
+		if _, ok := known[end]; ok {
+			return PlacePantry
+		}
+	}
+	return ""
+}
+
+// endings gives what a food's name ends in, the whole of it first and its last word last, as
+// amount.Key writes it. What follows a comma or a bracket is not the food.
+func endings(name string) iter.Seq[string] {
+	name = amount.Key(name)
+	if end := strings.IndexAny(name, ",("); end >= 0 {
+		name = name[:end]
+	}
+	return func(yield func(string) bool) {
+		for name := strings.TrimSpace(name); name != ""; _, name, _ = strings.Cut(name, " ") {
+			if !yield(name) {
+				return
+			}
+		}
+	}
+}
+
+var wordPattern = regexp.MustCompile(`\pL+`)
 
 var firstWord = regexp.MustCompile(`^\pL*`)
 
@@ -41,12 +116,8 @@ func inBase(name string, q amount.Quantity, exact *big.Rat) (amount.Quantity, *b
 	if q.Family != amount.Other || !spooned {
 		return q, exact
 	}
-	name = amount.Key(name)
-	if end := strings.IndexAny(name, ",("); end >= 0 {
-		name = name[:end]
-	}
-	for name = strings.TrimSpace(name); name != ""; _, name, _ = strings.Cut(name, " ") {
-		grams, ok := known[name]
+	for end := range endings(name) {
+		grams, ok := known[end]
 		if !ok {
 			continue
 		}
@@ -60,8 +131,7 @@ func inBase(name string, q amount.Quantity, exact *big.Rat) (amount.Quantity, *b
 	return q, exact
 }
 
-// pack is the least of the usual sizes that holds a quantity. A unit that is a word is a size of
-// its own.
+// pack is the least of the usual sizes that holds a quantity: whole ones where it is not in g or ml.
 func pack(q amount.Quantity) amount.Quantity {
 	switch q.Family {
 	case amount.Mass, amount.Volume:
@@ -72,7 +142,7 @@ func pack(q amount.Quantity) amount.Quantity {
 			}
 		}
 		q.Milli = (q.Milli + 499_999) / 500_000 * 500_000
-	case amount.Pieces:
+	default:
 		q.Milli = (q.Milli + 999) / 1000 * 1000
 	}
 	return q

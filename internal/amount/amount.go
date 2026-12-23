@@ -25,26 +25,25 @@ const most = 1_000_000_000_000
 type Quantity struct {
 	Milli  int64
 	Family string
-	// Unit is the unit as typed, empty for a bare number.
+	// Unit is the unit under its usual name, "l" for litres, or as typed where it has no other.
+	// It is empty for a bare number.
 	Unit string
 }
 
+// units holds the words read as a unit, each as Singular writes it, with the unit's usual name.
 var units = map[string]struct {
-	family string
-	factor uint64
+	name, family string
+	factor       uint64
 }{
-	"":      {Pieces, 1},
-	"g":     {Mass, 1},
-	"kg":    {Mass, 1000},
-	"ml":    {Volume, 1},
-	"cl":    {Volume, 10},
-	"dl":    {Volume, 100},
-	"l":     {Volume, 1000},
-	"pc":    {Pieces, 1},
-	"pcs":   {Pieces, 1},
-	"piece": {Pieces, 1},
-
-	"pieces": {Pieces, 1},
+	"g": {"g", Mass, 1}, "gr": {"g", Mass, 1}, "gm": {"g", Mass, 1}, "gram": {"g", Mass, 1},
+	"kg": {"kg", Mass, 1000}, "kilo": {"kg", Mass, 1000}, "kilogram": {"kg", Mass, 1000},
+	"ml": {"ml", Volume, 1}, "millilitre": {"ml", Volume, 1}, "milliliter": {"ml", Volume, 1}, //nolint:misspell // as it may be typed
+	"cl": {"cl", Volume, 10}, "dl": {"dl", Volume, 100},
+	"l": {"l", Volume, 1000}, "ltr": {"l", Volume, 1000}, "litre": {"l", Volume, 1000}, "liter": {"l", Volume, 1000}, //nolint:misspell // as it may be typed
+	"tb": {"tbsp", Other, 1}, "tbsp": {"tbsp", Other, 1}, "tablespoon": {"tbsp", Other, 1},
+	"tsp": {"tsp", Other, 1}, "teaspoon": {"tsp", Other, 1},
+	// Shown as typed: a kitchen item may be counted in "pieces".
+	"pc": {"", Pieces, 1}, "piece": {"", Pieces, 1},
 }
 
 var fractions = strings.NewReplacer(
@@ -58,8 +57,10 @@ var (
 	// A number, perhaps the larger end of a range, then whatever follows it.
 	amountPattern = regexp.MustCompile(`^(` + number + `)(?: *(?:-|–|—|to) *(` + number + `))? *(.*)$`)
 	unitPattern   = regexp.MustCompile(`^\pL*`)
-	groupPattern  = regexp.MustCompile(`^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$`)
-	morePattern   = regexp.MustCompile(`^(?:[/\-–—0-9]|to *[.,]?\d)`)
+	// A size is one of a piece only where it does not go on to say of what, as in "1 small bunch".
+	sizePattern  = regexp.MustCompile(`(?i)^((?:small|medium|large|extra[ -]large|whole)s?) *(?:$|[,;:(])`)
+	groupPattern = regexp.MustCompile(`^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$`)
+	morePattern  = regexp.MustCompile(`^(?:[/\-–—0-9]|to *[.,]?\d)`)
 	// Anywhere in what follows: a number joined on by a word or sign, or a slash that is not a
 	// fraction's.
 	joinedPattern = regexp.MustCompile(`(?i)(?:(?:^|\PL)(?:x|and|or|plus|times)|[×*&]) *(?:[.,]?\d|an? +(?:half|quarter)\b)|[^\d ] */ *\d`)
@@ -84,23 +85,16 @@ func parse(text string) (Quantity, *big.Rat, bool) {
 		return Quantity{}, nil, false
 	}
 	rest := strings.TrimRight(m[3], " .,;:")
-	word := unitPattern.FindString(rest)
+	unit, word, family, factor := unitOf(rest)
 	after := strings.TrimLeft(rest[len(word):], " .,;:")
 	// A second number or a sum would be left out, and the need would come up short.
 	if strings.HasPrefix(m[3], ".") || strings.HasPrefix(m[3], ",") || morePattern.MatchString(after) || strings.Contains(rest, "+") || joinedPattern.MatchString(rest) {
 		return Quantity{}, nil, false
 	}
-	unit, known := units[strings.ToLower(word)]
-	// An empty word before more text, as in "(large)", is not a bare number.
-	if known && (word != "" || rest == "") {
-		rest = word
-	} else {
-		unit.family, unit.factor = Other, 1
-	}
 
-	milli, exact, ok := thousandths(m[1], unit.factor)
+	milli, exact, ok := thousandths(m[1], factor)
 	if ok && m[2] != "" {
-		upper, exactUpper, okUpper := thousandths(m[2], unit.factor)
+		upper, exactUpper, okUpper := thousandths(m[2], factor)
 		ok = okUpper
 		if ok && exactUpper.Cmp(exact) > 0 {
 			milli, exact = upper, exactUpper
@@ -109,7 +103,36 @@ func parse(text string) (Quantity, *big.Rat, bool) {
 	if !ok {
 		return Quantity{}, nil, false
 	}
-	return Quantity{milli, unit.family, rest}, exact, true
+	return Quantity{milli, family, unit}, exact, true
+}
+
+// unitOf reads what follows a number: the unit, and the word that says it as it was typed.
+func unitOf(rest string) (unit, word, family string, factor uint64) {
+	if rest == "" {
+		return "", "", Pieces, 1
+	}
+	if size := sizePattern.FindStringSubmatch(rest); size != nil {
+		return size[1], size[1], Pieces, 1
+	}
+	word = unitPattern.FindString(rest)
+	known, ok := units[Singular(word)]
+	switch {
+	case !ok:
+		return rest, word, Other, 1
+	case known.family == Other:
+		return known.name + rest[len(word):], word, Other, 1
+	case known.family == Pieces:
+		return word, word, Pieces, 1
+	}
+	return known.name, word, known.family, known.factor
+}
+
+// Unit gives a unit its usual name, and any other text as it is.
+func Unit(text string) string {
+	if unit, word, family, _ := unitOf(text); word == text || family == Other {
+		return unit
+	}
+	return text
 }
 
 // thousandths turns a number matched by the pattern into thousandths of the base unit, rounded up
@@ -188,7 +211,7 @@ func mulDivUp(a, b, c uint64) int64 {
 
 // Comparable reports whether two quantities can be added together.
 func Comparable(a, b Quantity) bool {
-	return a.Family == b.Family && (a.Family != Other || Singular(a.Unit) == Singular(b.Unit))
+	return a.Family == b.Family && (a.Family != Other || Key(a.Unit) == Key(b.Unit))
 }
 
 // Singular is the form two words share when one is the English plural of the other. It is for
@@ -220,7 +243,25 @@ func (q Quantity) String() string {
 	if q.Family == Pieces || q.Unit == "" {
 		return decimal(q.Milli, 1000)
 	}
-	return decimal(q.Milli, 1000) + " " + q.Unit
+	number := decimal(q.Milli, 1000)
+	if number == "1" {
+		return number + " " + one(q.Unit)
+	}
+	return number + " " + q.Unit
+}
+
+// one writes a unit for a single one of it: the first word that is a plural loses its ending.
+func one(unit string) string {
+	done := false
+	return wordPattern.ReplaceAllStringFunc(unit, func(word string) string {
+		single := Singular(word)
+		// Without this "cookie" would be written as it is compared.
+		if done || single == strings.ToLower(word) || !strings.HasSuffix(strings.ToLower(word), "s") {
+			return word
+		}
+		done = true
+		return single
+	})
 }
 
 func metric(milli int64, small, large string) string {

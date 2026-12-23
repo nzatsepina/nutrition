@@ -42,10 +42,17 @@ func inUnit(milli int64, unit string) amount.Quantity {
 // that cannot be a unit.
 func perUnit(unit string) (int64, bool) {
 	q, ok := amount.Read("1 " + unit)
-	if !ok || q.Unit != unit || q.Milli%1000 != 0 {
+	if !ok || q.Unit != amount.Unit(unit) || q.Milli%1000 != 0 {
 		return 1000, false
 	}
 	return q.Milli, true
+}
+
+// sameUnit reports whether a number means the same in either unit.
+func sameUnit(a, b string) bool {
+	one, ok1 := perUnit(a)
+	other, ok2 := perUnit(b)
+	return ok1 && ok2 && one == other && amount.Comparable(inUnit(0, a), inUnit(0, b))
 }
 
 // toBase holds a counted item in g or ml where it was given in cups or spoons of a known food, so
@@ -228,9 +235,14 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p
 	}
 	if into == nil {
 		p.madeItem = true
-		into = &stock{id: rand.Text(), name: r.name, place: PlacePantry, kind: KindLevel, level: LevelNone, byTick: true}
-		if p.list == ListMarket || p.list == ListTopUp {
+		into = &stock{id: rand.Text(), name: r.name, place: placeOf(r.name, r.quantity.Unit), kind: KindLevel,
+			level: LevelNone, byTick: true}
+		switch {
+		case into.place != "":
+		case p.list == ListMarket || p.list == ListTopUp:
 			into.place = PlaceFridge
+		default:
+			into.place = PlacePantry
 		}
 		if r.numbered {
 			into.kind, into.unit = KindCount, p.unit.String

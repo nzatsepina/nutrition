@@ -18,7 +18,7 @@ func TestRead(t *testing.T) {
 	}{
 		{"200 g", Quantity{200_000, Mass, "g"}},
 		{"200g", Quantity{200_000, Mass, "g"}},
-		{"1.5 KG", Quantity{1_500_000, Mass, "KG"}},
+		{"1.5 KG", Quantity{1_500_000, Mass, "kg"}},
 		{"0,9 kg", Quantity{900_000, Mass, "kg"}},
 		{"1,000 g", Quantity{1_000_000, Mass, "g"}},
 		{"1,500ml", Quantity{1_500_000, Volume, "ml"}},
@@ -47,7 +47,7 @@ func TestRead(t *testing.T) {
 		{"50 ml", Quantity{50_000, Volume, "ml"}},
 		{"5 cl", Quantity{50_000, Volume, "cl"}},
 		{"2 dl", Quantity{200_000, Volume, "dl"}},
-		{"1 L", Quantity{1_000_000, Volume, "L"}},
+		{"1 L", Quantity{1_000_000, Volume, "l"}},
 		{"2", Quantity{2000, Pieces, ""}},
 		{"3 pcs.", Quantity{3000, Pieces, "pcs"}},
 		{"1 Piece", Quantity{1000, Pieces, "Piece"}},
@@ -63,6 +63,23 @@ func TestRead(t *testing.T) {
 		{"1.0000000000000000000001 g", Quantity{1001, Mass, "g"}},
 		{"0 g", Quantity{0, Mass, "g"}},
 		{"2-3", Quantity{3000, Pieces, ""}},
+		{"500 grams", Quantity{500_000, Mass, "g"}},
+		{"500 Gr", Quantity{500_000, Mass, "g"}},
+		{"1 kilo", Quantity{1_000_000, Mass, "kg"}},
+		{"2 kilograms", Quantity{2_000_000, Mass, "kg"}},
+		{"1 litre", Quantity{1_000_000, Volume, "l"}},
+		{"1.5 liters, warm", Quantity{1_500_000, Volume, "l"}}, //nolint:misspell // as it may be typed
+		{"2 ltr", Quantity{2_000_000, Volume, "l"}},
+		{"250 millilitres", Quantity{250_000, Volume, "ml"}},
+		{"2 tbs", Quantity{2000, Other, "tbsp"}},
+		{"2 tablespoons, chopped", Quantity{2000, Other, "tbsp, chopped"}},
+		{"3 tsps", Quantity{3000, Other, "tsp"}},
+		{"2 large", Quantity{2000, Pieces, "large"}},
+		{"1 Medium, sliced", Quantity{1000, Pieces, "Medium"}},
+		{"1 extra large (60 g)", Quantity{1000, Pieces, "extra large"}},
+		{"1 extra-large", Quantity{1000, Pieces, "extra-large"}},
+		{"1/2 whole", Quantity{500, Pieces, "whole"}},
+		{"1 whole chicken", Quantity{1000, Other, "whole chicken"}},
 		{"3 – 2 cloves", Quantity{3000, Other, "cloves"}},
 		{"200 to 250 g", Quantity{250_000, Mass, "g"}},
 	} {
@@ -102,6 +119,7 @@ func TestComparable(t *testing.T) {
 		{"1 bunch", "2 bunches", true},
 		{"1 loaf", "2 loaves", true},
 		{"1 glass", "2 glasses", true},
+		{"1 clove, crushed", "2 cloves, crushed", true},
 		{"1 g", "1 ml", false},
 		{"2", "2 packs", false},
 		{"1 tub", "1 carton", false},
@@ -127,6 +145,14 @@ func TestString(t *testing.T) {
 		{"0.001 g", "0.01 g"},
 		{"1/3 tsp", "0.34 tsp"},
 		{"0 g", "0 g"},
+		{"1 cans", "1 can"},
+		{"1 handfuls", "1 handful"},
+		{"1 small bunches", "1 small bunch"},
+		{"1 cloves, crushed", "1 clove, crushed"},
+		{"1 cookie", "1 cookie"},
+		{"1 glass", "1 glass"},
+		{"0.5 cans", "0.5 cans"},
+		{"2 large", "2"},
 	} {
 		if got := read(t, c.text).String(); got != c.want {
 			t.Errorf("%q shows as %q; want %q", c.text, got, c.want)
@@ -166,7 +192,7 @@ func TestKeyIsOneForASingularAndItsPlural(t *testing.T) {
 
 // What is shown is bought against what is needed, so reading it back must give no less.
 func FuzzRead(f *testing.F) {
-	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1,000,000 g", "1,250 kg", "1 to 2", "3 x 400 g", "400 g or 1 kg", "1 tin/2"} {
+	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1,000,000 g", "1,250 kg", "1 to 2", "3 x 400 g", "400 g or 1 kg", "1 tin/2", "1 wholes", "1 tbs"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, text string) {

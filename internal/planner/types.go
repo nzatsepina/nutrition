@@ -193,6 +193,9 @@ type ShopRow struct {
 	List   string `json:"list"`
 	Ticked bool   `json:"ticked"`
 	Added  bool   `json:"added"`
+	// AddedAmount is what of Amount was added by hand, as shop.add takes it: empty where it was added
+	// without one, and null where nothing added is left to buy.
+	AddedAmount *string `json:"addedAmount"`
 	// Needs is in date order, then dish name.
 	Needs []Need `json:"needs"`
 }

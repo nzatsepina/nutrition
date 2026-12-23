@@ -37,14 +37,13 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 			held[s.row] += s.milli
 		}
 	}
-	// By name, a need that no item is counted in the unit of: the first one that is short, if any.
+	// By name, a need to show on an item that no need is in the unit of: the first that is short, if any.
 	others := map[string]*shopRow{}
 	short := map[string]bool{} // the names of which any need is short
 	for _, key := range slices.Sorted(maps.Keys(all.rows)) {
 		r := all.rows[key]
 		name, lacks := amount.Key(r.name), all.short(r) > 0
-		if _, counted := held[key]; len(r.needs) > 0 && !counted &&
-			(others[name] == nil || lacks && all.short(others[name]) == 0) {
+		if len(r.needs) > 0 && (others[name] == nil || lacks && all.short(others[name]) == 0) {
 			others[name] = r
 		}
 		short[name] = short[name] || lacks
@@ -193,7 +192,7 @@ func (a itemArgs) apply(s *stock) error {
 		}
 	case KindCount:
 		if a.Unit != nil {
-			unit := strings.TrimRight(tidy(*a.Unit), " .,;:")
+			unit := amount.Unit(strings.TrimRight(tidy(*a.Unit), " .,;:"))
 			per, ok := perUnit(unit)
 			if !ok || utf8.RuneCountInString(unit) > longestItemAmount {
 				return refuse(Invalid)
@@ -290,7 +289,7 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 			return change{}, err
 		}
 		// Shown in cups and held in grams: a new number alone was typed in cups too.
-		if a.Amount != nil && a.Unit == nil && a.WasUnit != nil && *a.WasUnit != was.unit {
+		if a.Amount != nil && a.Unit == nil && a.WasUnit != nil && !sameUnit(*a.WasUnit, was.unit) {
 			a.Unit = a.WasUnit
 		}
 	}
@@ -326,7 +325,7 @@ func replaces(s stock, was *json.Number, unit *string, newKind bool) error {
 		return refuse(Invalid)
 	}
 	shown := stock{name: s.name, kind: KindCount, unit: *unit, milli: s.milli}
-	if shown.toBase(); shown.unit != s.unit {
+	if shown.toBase(); !sameUnit(shown.unit, s.unit) {
 		return refuse(Changed)
 	}
 	if was == nil {

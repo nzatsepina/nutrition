@@ -107,7 +107,7 @@ func TestKitchenItemsSayWhatThePlanUsesAndHowTheyStand(t *testing.T) {
 	want := []string{
 		"Apple 3 enough", "Beet 4 might-run-short", "Cream 1 l enough", "Flour some buy-more", "Kale 4 buy-more", "Milk 400 ml buy-more",
 		"Oats some enough", "Peas - not-in-plan", "Rice some might-run-short", "Salt to taste buy-more",
-		"Spinach - not-in-plan", "Spinach 300 g might-run-short",
+		"Spinach 300 g buy-more", "Spinach 300 g might-run-short",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, "; "), strings.Join(want, "; "))

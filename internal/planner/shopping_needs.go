@@ -81,7 +81,7 @@ func rowKey(name string, q amount.Quantity, numbered bool) string {
 	if numbered {
 		family = q.Family
 		if family == amount.Other {
-			word = amount.Singular(q.Unit)
+			word = amount.Key(q.Unit)
 		}
 	}
 	return family + ":" + word + ":" + amount.Key(name)

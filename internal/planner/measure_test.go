@@ -65,7 +65,7 @@ func TestPackIsTheNextUsualSize(t *testing.T) {
 	for _, c := range []struct{ asked, want string }{
 		{"0 g", "0 g"}, {"0.01 g", "10 g"}, {"10 g", "10 g"}, {"10.01 g", "25 g"}, {"45 ml", "50 ml"}, {"51 g", "100 g"},
 		{"101 g", "250 g"}, {"251 g", "500 g"}, {"510 g", "750 g"}, {"800 g", "1 kg"}, {"1 l", "1 l"}, {"1.01 l", "1.5 l"},
-		{"3.6 kg", "4 kg"}, {"1000000 kg", "1000000 kg"}, {"2.67", "3"}, {"3", "3"}, {"0.67 packs", "0.67 packs"},
+		{"3.6 kg", "4 kg"}, {"1000000 kg", "1000000 kg"}, {"2.67", "3"}, {"3", "3"}, {"0.67 packs", "1 pack"}, {"1.2 cans", "2 cans"},
 	} {
 		q, _ := amount.Read(c.asked)
 		if got := pack(q).String(); got != c.want {
@@ -176,8 +176,8 @@ func TestOneFoodIsOneRowBoughtInAUsualPack(t *testing.T) {
 				h.meal(2, "Bowl")
 			},
 			[]step{
-				{do: "look", list: "- Eggs 3 delivery; - Quinoa 200 g delivery; - Quinoa 1 cup delivery", buy: "3; 250 g; 1 cup"},
-				{do: "unplan Bowl", list: "- Eggs 2.67 delivery", buy: "3"},
+				{do: "look", list: "- Eggs 3 topup; - Quinoa 200 g delivery; - Quinoa 1 cup delivery", buy: "3; 250 g; 1 cup"},
+				{do: "unplan Bowl", list: "- Eggs 2.67 topup", buy: "3"},
 			},
 		},
 	} {

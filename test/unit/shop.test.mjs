@@ -220,6 +220,16 @@ test('an added item goes where the server puts it unless a list is chosen', asyn
   ]);
 });
 
+test('an item added with no list chosen is on screen before the server places it', async () => {
+  const { page } = await open();
+  $('[aria-label="Add item"]', page).click();
+  field('Name').type('Tea');
+  button('Add').click();
+  assert.ok(item(page, 'new:Tea'));
+  options(page, 'new:Tea');
+  assert.ok(button('Remove'));
+});
+
 test('only an added item the plan does not need can be removed, and undoing adds it again', async () => {
   const { source, page } = await open((s) => { s.shop[0].added = true; });
   for (const key of ['r-beef', 'r-lentils']) {

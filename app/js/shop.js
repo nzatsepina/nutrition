@@ -98,7 +98,7 @@ function openRowSheet(key) {
   const row = findRow(key);
   if (!row) return;
   const lists = segmented({
-    options: listOptions(), value: row.list,
+    options: listOptions(), value: row.list || 'none',
     onchange: (list) => {
       if (store.send('shop.move', { row: key, list }, { label: row.name }).blocked) {
         lists.value = row.list;
@@ -107,6 +107,7 @@ function openRowSheet(key) {
       sheet.close();
     },
   });
+  if (!row.list) lists.classList.add('shop-unset');
   // What the plan needs stays, and a bought row stays until the tick is taken back.
   const removable = row.added && !row.needs.length && !row.ticked;
   const sheet = openSheet({
@@ -283,12 +284,13 @@ function render() {
     const { short } = store.dayOf(date);
     return Date.parse(date) - Date.parse(today) >= 7 * 864e5 ? `${short} ${Number(date.slice(8))}` : short;
   };
-  const shown = shop.filter((r) => ids.includes(r.list)).sort((a, b) => a.ticked - b.ticked); // stable: ticked sink below pending
+  // A row just added may have no list until the server places it, so it shows in every view.
+  const shown = shop.filter((r) => !r.list || ids.includes(r.list)).sort((a, b) => a.ticked - b.ticked); // stable: ticked sink below pending
   const byId = Object.fromEntries(lists.map((l) => [l.id, l]));
   const nodes = shown.map((row) => {
     if (!ui.rows.has(row.row)) ui.rows.set(row.row, buildRow(row.row));
     const view = ui.rows.get(row.row);
-    view.update(row, ids.length > 1 && `${SHORT[row.list]} · ${byId[row.list].day}`, dayLabel);
+    view.update(row, ids.length > 1 && row.list && `${SHORT[row.list]} · ${byId[row.list].day}`, dayLabel);
     return view.el;
   });
   arrange(ui.list, nodes);

@@ -62,3 +62,28 @@ func TestEveryProblemIsNamedAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSignInForClaudeIsOptional(t *testing.T) {
+	t.Parallel()
+	without, err := load(env(nil))
+	if err != nil || without.Audiences[access.MCP] != "" {
+		t.Errorf("unset: %+v, %v", without, err)
+	}
+	tag := strings.Repeat("c", 64)
+	with, err := load(env(map[string]string{"NUTRITION_AUDIENCE_MCP": tag}))
+	if err != nil || with.Audiences[access.MCP] != tag {
+		t.Errorf("set: %+v, %v", with, err)
+	}
+}
+
+func TestASignInForClaudeThatCannotBeUsedStopsTheStart(t *testing.T) {
+	t.Parallel()
+	for name, value := range map[string]string{"malformed": "abc", "the site's own": good["NUTRITION_AUDIENCE_SITE"]} {
+		_, err := load(env(map[string]string{"NUTRITION_AUDIENCE_MCP": value}))
+		if err == nil || !strings.Contains(err.Error(), "NUTRITION_AUDIENCE_MCP") {
+			t.Errorf("%s: %v", name, err)
+		} else if len(value) > 60 && strings.Contains(err.Error(), value) {
+			t.Errorf("%s: the error repeats the value", name)
+		}
+	}
+}

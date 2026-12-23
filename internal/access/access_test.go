@@ -24,7 +24,7 @@ const team = "example.cloudflareaccess.com"
 
 var (
 	noon      = time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
-	audiences = map[Part]string{Site: "tag-site", "other": "tag-other-part"}
+	audiences = map[Part]string{Site: "tag-site", MCP: "tag-mcp"}
 	firstKey  = newKey()
 	secondKey = newKey()
 )
@@ -152,7 +152,7 @@ func TestAProofOpensOnlyThePartItWasMadeFor(t *testing.T) {
 	c, _, _ := start(t)
 	for madeFor, tag := range audiences {
 		h := sign(jwt.SigningMethodRS256, "first", firstKey, with("aud", []string{tag}))
-		for _, part := range []Part{Site, "other", "elsewhere", ""} {
+		for _, part := range []Part{Site, MCP, "elsewhere", ""} {
 			if _, err := c.Email(h, part); (err == nil) != (part == madeFor) {
 				t.Errorf("a proof for %q at %q: error %v", madeFor, part, err)
 			}

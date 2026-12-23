@@ -4,6 +4,7 @@ package devaccess
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -24,6 +25,9 @@ const (
 	keysPath = "/cdn-cgi/access/certs"
 	lasts    = 24 * time.Hour
 )
+
+// EmailHeader names, on a request through Front, somebody else to sign in.
+const EmailHeader = "Dev-Email"
 
 // Access is one team with a signing key of its own. It is a transport as well: put in the place of
 // http.DefaultTransport, it answers for the team's host, and nothing reaches any other.
@@ -82,15 +86,21 @@ func (a *Access) Proof(email string, part access.Part) (string, error) {
 	return t.SignedString(a.key)
 }
 
-// Front stands before the app and puts the proof of one person on everything it passes on.
+// Front stands before the app and puts a proof on everything it passes on, for the part the path
+// belongs to. It signs in email, unless the request names somebody else in EmailHeader.
 func (a *Access) Front(app http.Handler, email string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		proof, err := a.Proof(email, access.Site)
+		part := access.Site
+		if r.URL.Path == "/mcp" {
+			part = access.MCP
+		}
+		proof, err := a.Proof(cmp.Or(r.Header.Get(EmailHeader), email), part)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		r = r.Clone(r.Context())
+		r.Header.Del(EmailHeader)
 		r.Header.Set(access.Header, proof)
 		app.ServeHTTP(w, r)
 	})

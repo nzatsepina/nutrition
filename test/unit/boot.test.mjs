@@ -129,5 +129,6 @@ test('a plan with no dishes to choose from says that, not that something was not
   await settle();
   assert.equal(said.length, 1, 'the store did not give its general message');
   const showing = document.body.querySelectorAll('.toast').filter((el) => el.classList.contains('on'));
-  assert.deepEqual(showing.map((el) => el.textContent), ['No dishes to plan with']);
+  // The way to the dishes is in the same message.
+  assert.deepEqual(showing.map((el) => el.textContent), ['No dishes to plan withDishes']);
 });

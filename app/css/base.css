@@ -26,9 +26,9 @@ h1, h2, h3, p { margin: 0; }
 .app {
   position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain;
   display: flex; flex-direction: column; background: var(--hero-b);
-  transition: transform .5s var(--ease-push), filter .5s var(--ease-push);
+  transition: transform .5s var(--ease-push);
 }
-.app.under { transform: translateX(-26%); filter: brightness(.82); }
+.app.under { transform: translateX(-26%); }
 
 /* ---- Header ---- */
 .hero {
@@ -40,10 +40,8 @@ h1, h2, h3, p { margin: 0; }
   content: ""; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none;
   width: 130%; aspect-ratio: 1; filter: blur(8px);
 }
-.hero::before { top: -70%; right: -55%; background: radial-gradient(closest-side, var(--hero-glow), transparent); animation: drift-a 22s ease-in-out infinite alternate; }
-.hero::after { bottom: -80%; left: -60%; background: radial-gradient(closest-side, var(--hero-glow-2), transparent); animation: drift-b 28s ease-in-out infinite alternate; }
-@keyframes drift-a { to { transform: translate(-14%, 12%) scale(1.15); } }
-@keyframes drift-b { to { transform: translate(16%, -10%) scale(1.1); } }
+.hero::before { top: -70%; right: -55%; background: radial-gradient(closest-side, var(--hero-glow), transparent); }
+.hero::after { bottom: -80%; left: -60%; background: radial-gradient(closest-side, var(--hero-glow-2), transparent); }
 .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); min-height: 48px; }
 .hero-title { font: 500 var(--fs-lg) / 1.2 var(--font-display); }
 .hero-sub { margin-top: 2px; color: var(--on-hero-dim); font-size: var(--fs-base); }
@@ -85,10 +83,16 @@ h1, h2, h3, p { margin: 0; }
 .page {
   position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--sheet); pointer-events: auto;
   box-shadow: -12px 0 40px -12px rgb(0 0 0 / .3);
-  transition: transform .5s var(--ease-push), filter .5s var(--ease-push);
+  transition: transform .5s var(--ease-push);
 }
 .page.enter, .page.leave { transform: translateX(100%); }
-.page.under { transform: translateX(-26%); filter: brightness(.82); }
+.page.under { transform: translateX(-26%); }
+/* Dims what shows beside the page. A layer of its own fades without repainting what is under it. */
+.page::before {
+  content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 100%; pointer-events: none;
+  background: #000; opacity: 0; transition: opacity .5s var(--ease-push);
+}
+.page:not(.enter, .leave)::before { opacity: .18; }
 .page-bar {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s4);
   padding: calc(var(--s3) + env(safe-area-inset-top)) var(--gutter) var(--s1); min-height: 52px;
@@ -101,9 +105,10 @@ h1, h2, h3, p { margin: 0; }
 
 .scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity .3s ease; }
 .scrim.on { opacity: 1; }
+/* No shadow on a phone: none of it would show, and drawing it stalls the first sheet opened. */
 .bsheet {
   position: absolute; left: 0; right: 0; bottom: 0; max-height: 88%; display: flex; flex-direction: column; background: var(--sheet);
-  border-radius: var(--r-sheet) var(--r-sheet) 0 0; box-shadow: var(--shadow-pop);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   transform: translateY(100%); transition: transform .45s var(--ease-push);
 }
 .bsheet.on { transform: none; }
@@ -203,9 +208,14 @@ button.avatar { padding: 0; }
 .track > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .5s var(--ease-push); }
 .hero .track { background: var(--on-hero-fill); }
 .hero .track > i { background: var(--on-hero); }
-.bone { display: block; border-radius: var(--r-sm); background: linear-gradient(100deg, var(--fill) 30%, var(--fill-2) 50%, var(--fill) 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
-.hero .bone { background: linear-gradient(100deg, var(--on-hero-fill) 30%, var(--on-hero-fill-strong) 50%, var(--on-hero-fill) 70%) 0 0 / 300% 100%; }
-@keyframes shimmer { to { background-position: -300% 0; } }
+.bone { display: block; position: relative; overflow: hidden; border-radius: var(--r-sm); }
+.bone::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -300%; width: 600%;
+  background: linear-gradient(100deg, var(--fill) 30%, var(--fill-2) 50%, var(--fill) 70%) 0 0 / 50% 100%;
+  animation: shimmer .7s linear infinite;
+}
+.hero .bone::after { background-image: linear-gradient(100deg, var(--on-hero-fill) 30%, var(--on-hero-fill-strong) 50%, var(--on-hero-fill) 70%); }
+@keyframes shimmer { to { transform: translateX(50%); } }
 
 /* ---- Segmented control with a sliding thumb ---- */
 .seg { --i: 0; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); padding: 4px; border-radius: var(--r-pill); background: var(--fill); isolation: isolate; }
@@ -236,7 +246,7 @@ button.avatar { padding: 0; }
   }
   .desk { display: grid; place-items: center; }
   .app { overflow: hidden; display: grid; grid-template-columns: 400px minmax(0, 1fr); background: var(--sheet); padding: 12px; gap: 12px; }
-  .app.under { transform: none; filter: none; }
+  .app.under { transform: none; }
   .hero { display: flex; flex-direction: column; border-radius: 24px; padding: var(--s7) var(--s7) var(--s7); }
   .hero-figure { margin-top: auto; }
   .hero-extra { margin-top: var(--s7); }
@@ -244,12 +254,13 @@ button.avatar { padding: 0; }
   .slim { display: none; }
   .pages { left: 412px; right: 0; top: 0; bottom: 0; border-radius: 0 32px 32px 0; }
   .page { box-shadow: none; }
-  .bsheet { left: 50%; right: auto; width: min(520px, 100%); margin-left: calc(min(520px, 100%) / -2); border-radius: var(--r-sheet); bottom: var(--s6); max-height: calc(100% - 48px); }
+  /* The overview beside the first page neither moves nor dims. */
+  .page:not(.over)::before { display: none; }
+  .bsheet { box-shadow: var(--shadow-pop); left: 50%; right: auto; width: min(520px, 100%); margin-left: calc(min(520px, 100%) / -2); border-radius: var(--r-sheet); bottom: var(--s6); max-height: calc(100% - 48px); }
   .bsheet-body { padding-bottom: var(--s6); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero::before, .hero::after { animation: none; }
-  .app, .page, .bsheet, .scrim, .toast, .seg-thumb, .slim { transition-duration: .01s; }
+  .app, .page, .page::before, .bsheet, .scrim, .toast, .seg-thumb, .slim { transition-duration: .01s; }
   .pop, .pop > * { animation-duration: .01s; animation-delay: 0s; }
 }

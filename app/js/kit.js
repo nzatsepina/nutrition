@@ -19,7 +19,7 @@
 // its forms ('#offline', '#state=offline', '#day/2?state=offline') is kept, once, as
 // '#route?state=flag'.
 
-import { parseHash } from './store.js';
+import { parseHash, hold, release } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -181,39 +181,74 @@ const restoreHash = () => setHash(pages.at(-1)?.route, 'replaceState');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/* ---------- movement ---------- */
+
+// What is building gets a frame to be laid out and painted before it starts to move.
+const afterBuild = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
+
+const moving = new WeakMap(); // element -> ends its movement
+const stop = (el) => moving.get(el)?.();
+
+// Updates are held back while the element moves; a new movement of it takes over from the old.
+function move(el, ms) {
+  stop(el);
+  hold();
+  const end = () => {
+    if (!moving.delete(el)) return;
+    clearTimeout(timer);
+    release();
+  };
+  const timer = setTimeout(end, ms);
+  moving.set(el, end);
+}
+
+// Focus leaves with what is closing, unless it has already gone somewhere else.
+function giveBack(closing, to) {
+  const at = document.activeElement;
+  if ((at === document.body || closing.contains(at)) && to?.isConnected) to.focus({ preventScroll: true });
+}
+
 /* ---------- pushed pages ---------- */
 
 export function push({ title = '', body, route, right, onClose, label = 'Back' } = {}) {
   const content = h('div.page-body');
   fill(content, body);
   const bar = h('div.page-bar', h('button.back', { type: 'button', onclick: () => page.close() }, icon('back'), label), right);
-  const scroll = h('div.page-scroll', h('h1.page-title', title), content);
-  const el = h('section.page.enter', { 'aria-label': title }, bar, scroll);
+  const scroll = h('div.page-scroll', { tabindex: '-1' }, h('h1.page-title', title), content);
+  const el = h('section.page.enter', { class: pages.length ? 'over' : '', 'aria-label': title }, bar, scroll);
   const below = pages.at(-1)?.el || shell.app;
-  const page = { el, body: content, route, onClose, title: scroll.firstChild, close: () => (pages.at(-1) === page ? closeTop() : undefined) };
+  const page = { el, body: content, route, onClose, opener: document.activeElement, title: scroll.firstChild, close: () => (pages.at(-1) === page ? closeTop() : undefined) };
   pages.push(page);
   shell.pages.append(el);
   shell.pages.style.pointerEvents = 'auto';
   below.inert = true;
-  el.getBoundingClientRect();
-  el.classList.remove('enter');
-  below.classList.add('under');
   if (route) writeHash(route);
-  scroll.focus?.();
+  scroll.focus({ preventScroll: true });
+  afterBuild(() => {
+    if (!pages.includes(page)) return;
+    move(el, 500);
+    el.classList.remove('enter');
+    below.classList.add('under');
+  });
   return page;
 }
 
 async function closeTop() {
   const page = pages.pop();
   const below = pages.at(-1)?.el || shell.app;
-  below.classList.remove('under');
   below.inert = false;
+  giveBack(page.el, page.opener);
+  page.el.inert = true;
+  if (!pages.length) shell.pages.style.pointerEvents = '';
+  stop(page.el);
+  // A page closed before it ever moved has nowhere to go back from.
+  if (!page.el.classList.contains('enter')) move(page.el, 480);
+  below.classList.remove('under');
   page.el.classList.add('leave');
   restoreHash();
   page.onClose?.();
   await wait(480);
   page.el.remove();
-  if (!pages.length) shell.pages.style.pointerEvents = '';
 }
 
 export function back() {
@@ -232,7 +267,7 @@ function claim(route, close) {
   overlays.set(bare(route), close);
   writeHash(route);
 }
-function release(route) {
+function unclaim(route) {
   if (!route) return;
   overlays.delete(bare(route));
   restoreHash();
@@ -246,18 +281,27 @@ export function openSheet({ title, body, route, onClose } = {}) {
     h('div.bsheet-grip'),
     h('div.bsheet-head', h('h2.bsheet-title', title), h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: () => close() }, icon('close'))),
     content);
+  const opener = document.activeElement;
   shell.layer.append(scrim, el);
-  el.getBoundingClientRect();
-  scrim.classList.add('on');
-  el.classList.add('on');
   let open = true;
+  afterBuild(() => {
+    if (!open) return;
+    move(el, 450);
+    scrim.classList.add('on');
+    el.classList.add('on');
+  });
   async function close() {
     if (!open) return;
     open = false;
     untrack(close);
+    giveBack(el, opener);
+    scrim.inert = true;
+    el.inert = true;
+    stop(el);
+    if (el.classList.contains('on')) move(el, 460);
     scrim.classList.remove('on');
     el.classList.remove('on');
-    release(route);
+    unclaim(route);
     onClose?.();
     await wait(460);
     scrim.remove();
@@ -285,10 +329,12 @@ export function popover(anchor, items, { route } = {}) {
     if (!open) return;
     open = false;
     untrack(close);
-    el.classList.add('closing');
-    release(route);
-    await wait(150);
+    giveBack(el, anchor);
     catcher.remove();
+    el.inert = true;
+    el.classList.add('closing');
+    unclaim(route);
+    await wait(150);
     el.remove();
   }
   track(close);
@@ -312,6 +358,7 @@ export function toast(message, { action, duration = 5000 } = {}) {
     if (!open) return;
     open = false;
     clearTimeout(toastTimer);
+    el.inert = true;
     el.classList.remove('on');
     await wait(300);
     el.remove();

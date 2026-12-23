@@ -154,7 +154,6 @@ export function mount({ store }) {
   }
 
   register('dish', ([id]) => openDish(id));
-  // Old links name a day by its place in this week.
-  register('vitamins', ([day]) => openVitamins(/^[0-6]$/.test(day) ? store.week(0)?.[day].date : day));
+  register('vitamins', ([date]) => openVitamins(date));
   return { openDish, openVitamins };
 }

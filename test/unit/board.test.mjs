@@ -220,13 +220,13 @@ test('a removed dish still shows on its meal', async () => {
   assert.match(control(`m-${TODAY}-main`).textContent, /Lentil soup/);
 });
 
-test('a link by date or by the old position opens that day, in whichever week it is', async () => {
+test('a link by date opens that day, in whichever week it is, and a position in the week is no day', async () => {
   await open(household(), `day/${day(1)}`);
   assert.match(stripDay(), /Thursday.*24 Dec/);
   control('vitamins').click();
   assert.equal(location.hash, `#vitamins/${day(1)}`);
   await open(household(), 'day/4');
-  assert.match(stripDay(), /Friday.*25 Dec/);
+  assert.doesNotMatch(stripDay(), /Friday/);
   await open(household(), `day/${day(6)}`);
   assert.match(stripDay(), /Tuesday.*29 Dec/);
   assert.equal(title.textContent, 'Next week');

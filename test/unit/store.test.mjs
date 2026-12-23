@@ -560,18 +560,6 @@ test('a refused add takes the ticks on its row with it', async () => {
   assert.deepEqual(kept(storage), []);
 });
 
-test('a change of one thing sends that thing alone', async () => {
-  const { store, source, st } = await open();
-  const next = async () => {
-    const { command } = source.sends.at(-1);
-    source.sends.at(-1).resolve(snapshot(43));
-    await settle();
-    return command.args;
-  };
-  store.setLevel('k-rice', 'out');
-  assert.deepEqual(await next(), { id: 'k-rice', level: 'out' });
-});
-
 test('a dish typed in by hand is never new to you', async () => {
   const { store } = await open();
   store.send('dish.create', { id: 'd-typed', name: 'Typed in by hand' });
@@ -602,7 +590,8 @@ test('a shopping or kitchen change is given up after a day, and any other is sti
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 2, 13, 12) });
   const first = await open();
   first.store.toggleTick('r-beef');
-  first.store.changeCount(first.st.snapshot.kitchen.find((i) => i.kind === 'count').id, 1);
+  const counted = first.st.snapshot.kitchen.find((i) => i.kind === 'count');
+  first.store.send('kitchen.step', { id: counted.id, was: counted.amount, now: counted.amount + 1 });
   first.store.setTaste('d-plov', 'love');
   first.source.sends[0].reject(unreachable());
   await settle();

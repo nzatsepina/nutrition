@@ -20,13 +20,12 @@ const writeHash = (route) => history.replaceState(null, '', location.pathname + 
 
 /* ---------- the week and day shown ---------- */
 
-// picked is the day as the address names it, a date or (in old links) a position in this week; null follows today.
+// picked is the date the address names; null follows today.
 let picked = null;
 let weekShown = 0; // weeks from this one, while no day is picked
 
 function pickedDate() {
   if (picked == null) return null;
-  if (/^[0-6]$/.test(picked)) return store.week(0)?.[picked].date ?? null;
   return Number.isNaN(Date.parse(picked)) ? null : picked;
 }
 
@@ -66,7 +65,7 @@ function unpick(offset) {
 let lastRoute = '';
 function onHash() {
   const route = store.parseHash(location.hash).route;
-  const m = /^day\/([0-6]|\d{4}-\d\d-\d\d)$/.exec(route);
+  const m = /^day\/(\d{4}-\d\d-\d\d)$/.exec(route);
   if (m) picked = m[1];
   else if (!route && lastRoute.startsWith('day/')) { picked = null; weekShown = 0; }
   lastRoute = route;

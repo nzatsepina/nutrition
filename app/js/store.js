@@ -767,22 +767,6 @@ export function toggleTick(rowKey) {
     : send('shop.tick', { row: row.row, amount: [row.amount, row.unit].filter(Boolean).join(' ') }, { label: row.name });
 }
 
-const kitchenItem = (id) => state.snapshot.kitchen.find((i) => i.id === id);
-
-export function changeCount(id, delta) {
-  const item = kitchenItem(id);
-  if (!item) return { ok: false, missing: true };
-  const now = Math.max(0, item.amount + delta);
-  return send('kitchen.step', { id, was: item.amount, now }, { label: item.name });
-}
-
-export function setLevel(id, level) {
-  const item = kitchenItem(id);
-  if (!item) return { ok: false, missing: true };
-  if (item.level === level) return { ok: true };
-  return send('kitchen.update', { id, level }, { label: item.name, offline: true });
-}
-
 export function setTaste(dish, mark) {
   return send('taste.set', { dish, mark: mark || null }, { label: dishOf(dish)?.name ?? dish });
 }

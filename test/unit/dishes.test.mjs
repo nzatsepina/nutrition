@@ -101,9 +101,10 @@ globalThis.document = {
 body.addEventListener = () => {};
 globalThis.document.addEventListener = () => {};
 globalThis.window = new EventTarget();
+globalThis.addEventListener = () => {};
 globalThis.location = { pathname: '/', search: '', hash: '' };
-const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
-globalThis.history = { pushState: write, replaceState: write };
+const write = (state, title, url) => { location.hash = url?.includes('#') ? url.slice(url.indexOf('#')) : ''; };
+globalThis.history = { pushState: write, replaceState: write, back() {} };
 globalThis.requestAnimationFrame = () => 0;
 
 const store = await import('../../app/js/store.js');

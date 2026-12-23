@@ -1,5 +1,5 @@
 // The list of dishes, adding or editing one, and putting one on a day.
-import { back, h, icon, push, openSheet, register, toast, segmented } from './kit.js';
+import { back, h, icon, open, push, openSheet, register, toast, segmented, topRoute } from './kit.js';
 import * as store from './store.js';
 
 const SLOTS = [{ value: 'breakfast', label: 'Breakfast' }, { value: 'main', label: 'Main' }, { value: 'other', label: 'Small' }];
@@ -285,6 +285,7 @@ function openForm(dish, name = '') {
     const figuresChanged = original && FIGURES.some(([key]) => key in changes);
     unwatch?.();
     present.replaceChildren();
+    present.classList.remove('field');
     let code = '';
     const stop = store.onNotice((n) => { code = n.code; });
     const result = store.send(original ? 'dish.update' : 'dish.create', { id, ...changes, ...(original && { was }) }, {
@@ -310,7 +311,8 @@ function openForm(dish, name = '') {
     }
     if (!left) {
       page.close();
-      if (!original) go(`dish/${id}`);
+      // Through the kit, so that the new page takes the closed form's place in history.
+      if (!original) open(`dish/${id}`);
     }
     if (how === 'saved') toast('Saved');
     else notSaved();
@@ -329,6 +331,8 @@ function openForm(dish, name = '') {
         moved.add(key);
       }
       present.replaceChildren(...[...moved].map((key) => h('p.ds-replaces', `${NAMES[key]} now: ${shownValue(key, opened[key])}`)));
+      // A field only while it says something, so that it takes no room in the form otherwise.
+      present.classList.toggle('field', moved.size > 0);
       if (moved.size) present.scrollIntoView?.({ block: 'nearest' });
     };
     // The refusal's snapshot may still be held back by a press or a movement.
@@ -344,7 +348,7 @@ function openForm(dish, name = '') {
     if (result.blocked) return store.blocked();
     page.close();
     // The page of the dish lies under its form, and goes with it.
-    if (store.parseHash(location.hash).route === `dish/${id}`) back();
+    if (topRoute() === `dish/${id}`) back();
     toast(`${label} removed`, {
       action: {
         label: 'Undo',

@@ -103,8 +103,8 @@ body.addEventListener = () => {};
 globalThis.document.addEventListener = () => {};
 globalThis.window = new EventTarget();
 globalThis.location = { pathname: '/', search: '', hash: '' };
-const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
-globalThis.history = { pushState: write, replaceState: write };
+const write = (state, title, url) => { location.hash = url?.includes('#') ? url.slice(url.indexOf('#')) : ''; };
+globalThis.history = { pushState: write, replaceState: write, back() {} };
 globalThis.requestAnimationFrame = () => 0;
 
 globalThis.addEventListener = () => {};

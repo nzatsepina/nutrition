@@ -31,10 +31,17 @@ class El extends Node {
     this.dataset = {};
   }
   append(...kids) { for (const k of kids) { k.parent = this; this.childNodes.push(k); } }
-  replaceChildren(...kids) { this.childNodes = []; this.append(...kids); }
+  replaceChildren(...kids) {
+    for (const k of this.childNodes) k.parent = null;
+    this.childNodes = [];
+    this.append(...kids);
+  }
   remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((k) => k !== this); this.parent = null; }
   get firstChild() { return this.childNodes[0] ?? null; }
   get isConnected() { return this.root || !!this.parent?.isConnected; }
+  get parentNode() { return this.parent; }
+  get localName() { return this.tag; }
+  querySelectorAll(tag) { return this.childNodes.flatMap((k) => [...(k.tag === tag ? [k] : []), ...k.querySelectorAll(tag)]); }
   get isInert() { return this.inert || !!this.parent?.isInert; }
   contains(other) { return other === this || this.childNodes.some((k) => k.contains?.(other)); }
   setAttribute(k, v) { this.attrs[k] = v; }
@@ -46,8 +53,51 @@ class El extends Node {
 let frames = [];
 let kits = 0;
 
+// The tab's history as a browser keeps it: a step back or forward lands later, telling popstate first
+// and then, where the address after # differs, hashchange.
+function browser() {
+  let entries = [{ hash: '', state: null }];
+  let at = 0;
+  const heard = {};
+  globalThis.addEventListener = (type, fn) => { (heard[type] ??= []).push(fn); };
+  const tell = (type) => (heard[type] ?? []).forEach((fn) => fn({ type }));
+  const hashOf = (url) => (url.includes('#') ? url.slice(url.indexOf('#')) : '');
+  const add = (hash, state) => { entries = [...entries.slice(0, at + 1), { hash, state }]; at++; };
+  const arrive = (from) => {
+    tell('popstate');
+    if (entries[at].hash !== from) setImmediate(tell, 'hashchange');
+  };
+  const step = (by) => setImmediate(() => {
+    if (!entries[at + by]) return;
+    const from = entries[at].hash;
+    at += by;
+    arrive(from);
+  });
+  globalThis.location = {
+    pathname: '/',
+    search: '',
+    get hash() { return entries[at].hash; },
+    set hash(value) {
+      const from = entries[at].hash;
+      add(value.startsWith('#') ? value : `#${value}`, null);
+      setImmediate(arrive, from);
+    },
+    replace(value) { entries[at].hash = value; },
+  };
+  globalThis.history = {
+    get state() { return entries[at].state; },
+    get at() { return at; },
+    pushState: (state, title, url) => add(hashOf(url), state),
+    replaceState: (state, title, url) => { entries[at] = { hash: url === undefined ? entries[at].hash : hashOf(url), state }; },
+    back: () => step(-1),
+    forward: () => step(1),
+  };
+}
+const arrived = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+const where = () => [history.at, location.hash];
+
 // A fresh page and a fresh kit, with time and frames stepped by hand.
-async function start(t) {
+async function start(t, address = '') {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const byId = {};
   const body = Object.assign(new El('body'), { root: true });
@@ -64,11 +114,10 @@ async function start(t) {
       return byId[id];
     },
   };
-  globalThis.location = { pathname: '/', search: '', hash: '' };
-  const write = (state, title, url) => { location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; };
-  globalThis.history = { pushState: write, replaceState: write };
+  browser();
   frames = [];
   globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  if (address) location.replace(address);
   const kit = await import(moduleOf(`${source}\n// ${++kits}`));
   const opener = new El('button');
   kit.shell.app.append(opener);
@@ -131,9 +180,11 @@ test('one press closes one page, also while another is still closing', async (t)
   second.close();
   second.close();
   assert.equal(takesClicks(first.el), true);
+  await arrived();
   assert.equal(location.hash, '#profile');
   kit.back();
   assert.equal(takesClicks(first.el), false);
+  await arrived();
   assert.equal(location.hash, '');
 });
 
@@ -180,4 +231,137 @@ test('an interrupted movement leaves no hold behind and releases none twice', as
   }
   assert.equal(holds.low, 0);
   assert.ok(holds.total > 0, 'nothing was ever held');
+});
+
+// The kit with routes that open pages by name, started as the app starts it.
+async function routed(t, address) {
+  const { kit, opener } = await start(t, address);
+  const opened = {};
+  for (const name of ['shop', 'dishes', 'dish', 'dish-new', 'profile']) {
+    kit.register(name, (args) => {
+      const route = [name, ...args].join('/');
+      opened[route] = kit.push({ title: name, route });
+    });
+  }
+  kit.startRouting();
+  await arrived();
+  const showing = () => kit.shell.pages.childNodes.filter((el) => !el.classList.contains('leave')).map((el) => el.attrs['aria-label']);
+  const go = async (route) => { location.hash = route; await arrived(); paint(); };
+  return { kit, opener, opened, showing, go };
+}
+
+test('closing with the button on screen leaves nothing for Back to step through, and Forward reopens', async (t) => {
+  const { opened, showing, go } = await routed(t);
+  await go('dishes');
+  await go('dish/a');
+  opened['dish/a'].close();
+  await arrived();
+  assert.deepEqual(where(), [1, '#dishes']);
+  assert.deepEqual(showing(), ['dishes']);
+  history.forward();
+  await arrived();
+  assert.deepEqual(showing(), ['dishes', 'dish']);
+});
+
+test('Back closes exactly one page, one press at a time', async (t) => {
+  const { showing, go } = await routed(t);
+  await go('dishes');
+  await go('dish/a');
+  history.back();
+  await arrived();
+  assert.deepEqual([showing(), where()], [['dishes'], [1, '#dishes']]);
+  history.back();
+  await arrived();
+  assert.deepEqual([showing(), where()], [[], [0, '']]);
+});
+
+test('closing two at once steps back past both and reopens neither', async (t) => {
+  const { kit, opened, showing, go } = await routed(t);
+  await go('dishes');
+  await go('dish/a');
+  await go('dish-new');
+  opened['dish-new'].close();
+  kit.back();
+  await arrived();
+  assert.deepEqual([showing(), where()], [['dishes'], [1, '#dishes']]);
+});
+
+test('what is opened in place of something closing takes over its step in history', async (t) => {
+  const { kit, opener, opened, showing, go } = await routed(t);
+  kit.popover(opener, [{ label: 'Profile' }], { route: 'menu' }).close();
+  kit.open('profile');
+  await arrived();
+  assert.deepEqual([showing(), where()], [['profile'], [1, '#profile']]);
+  await go('dish-new');
+  opened['dish-new'].close();
+  kit.open('dish/b');
+  await arrived();
+  assert.deepEqual([showing(), where()], [['profile', 'dish'], [2, '#dish/b']]);
+});
+
+for (const [how, close] of [['Back', () => history.back()], ['its button', (page) => page.close()]]) {
+  test(`a page opened by its address closes to the home screen by ${how}`, async (t) => {
+    const { opened, showing } = await routed(t, '#shop');
+    assert.deepEqual(showing(), ['shop']);
+    close(opened.shop);
+    await arrived();
+    assert.deepEqual([showing(), where()], [[], [0, '']]);
+  });
+}
+
+test('Back to a day of the week closes the page over it, and closing leaves the day chosen', async (t) => {
+  const { opened, showing, go } = await routed(t);
+  await go('day/2');
+  await go('dish/a');
+  history.back();
+  await arrived();
+  assert.deepEqual([showing(), where()], [[], [1, '#day/2']]);
+  await go('dish/b');
+  opened['dish/b'].close();
+  await arrived();
+  assert.deepEqual([showing(), where()], [[], [1, '#day/2']]);
+});
+
+test('Forward onto a sheet that nothing can reopen steps straight back', async (t) => {
+  const { kit, showing, go } = await routed(t);
+  await go('shop');
+  kit.openSheet({ title: 'Item', route: 'shop-row' }).close();
+  await arrived();
+  history.forward();
+  await arrived();
+  assert.deepEqual([showing(), where()], [['shop'], [1, '#shop']]);
+});
+
+// A list as a screen draws it: every row's controls carry the same name, the row says which row it is.
+function listed(kit) {
+  const list = new El();
+  kit.shell.sheet.append(list);
+  const draw = () => {
+    list.replaceChildren(...['oats', 'rice'].map((id) => {
+      const row = new El();
+      row.dataset.id = id;
+      const name = new El('button');
+      name.dataset.ctl = 'name';
+      row.append(name);
+      return row;
+    }));
+    return list.childNodes.map((row) => row.childNodes[0]);
+  };
+  return draw;
+}
+
+test('focus goes back to the control that opened a form, also when it has been drawn again', async (t) => {
+  const { kit } = await start(t);
+  kit.shell.app.append(kit.shell.sheet);
+  const draw = listed(kit);
+  for (const open of [() => kit.push({ title: 'Edit' }), () => kit.openSheet({ title: 'Edit' })]) {
+    draw()[1].focus();
+    const thing = open();
+    paint();
+    document.activeElement = document.body;
+    const [, rice] = draw();
+    thing.close();
+    assert.equal(document.activeElement, rice);
+    await pass(t, 600);
+  }
 });

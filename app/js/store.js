@@ -92,7 +92,8 @@ if (typeof window !== 'undefined') {
   // A route change must not wipe ticks and counts; only a different state flag restarts.
   window.addEventListener('hashchange', () => {
     const next = parseHash(location.hash);
-    if (next.flag === state.flag) { state.route = next.route; emit(); } else init();
+    // A move between pages changes no data, so it redraws nothing.
+    if (next.flag === state.flag) state.route = next.route; else init();
   });
   init();
 }

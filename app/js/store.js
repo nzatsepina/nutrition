@@ -43,6 +43,8 @@ const FIRST_WAIT_MS = 1000;
 const LONGEST_WAIT_MS = 60000;
 // The server forgets a command's id after 30 days; sent later than that it would be applied again.
 const KEPT_MS = 29 * 864e5;
+// A tick or a counted step means little once the shop or the kitchen has moved on.
+const SHOP_KEPT_MS = 864e5;
 // Body details are private and the device may be shared.
 const NEVER_KEPT = ['me.body', 'me.targets'];
 
@@ -539,9 +541,9 @@ function giveUp(command, code) {
   notice({ kind: 'refused', code, message: command.label ? `${command.label} was not saved` : 'Not saved' });
 }
 
-// The server no longer knows the ids of commands this old, so sending one might apply it twice.
+// The server forgets old ids, so a very old command might be applied twice.
 function dropStale() {
-  const stale = queue.filter((c) => !c.done && Date.now() - c.at > KEPT_MS);
+  const stale = queue.filter((c) => !c.done && Date.now() - c.at > (/^(shop|kitchen)\./.test(c.type) ? SHOP_KEPT_MS : KEPT_MS));
   for (const command of stale) if (queue.includes(command)) giveUp(command, 'too-late');
   if (stale.length && recompute()) emit();
 }

@@ -611,3 +611,22 @@ test('a kept command that cannot be replayed goes to the server to be refused', 
   await settle();
   assert.deepEqual(kept(first.storage), []);
 });
+
+test('a shopping or kitchen change is given up after a day, and any other is still sent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 2, 13, 12) });
+  const first = await open();
+  first.store.toggleTick('r-beef');
+  first.store.changeCount(first.st.snapshot.kitchen.find((i) => i.kind === 'count').id, 1);
+  first.store.setTaste('d-plov', 'love');
+  first.source.sends[0].reject(unreachable());
+  await settle();
+
+  t.mock.timers.setTime(Date.UTC(2030, 2, 14, 12));
+  const atADay = await open(snapshot(), first.storage);
+  assert.equal(atADay.source.sends[0].command.type, 'shop.tick', 'a day old is not yet too old');
+
+  t.mock.timers.setTime(Date.UTC(2030, 2, 14, 12, 0, 1));
+  const next = await open(snapshot(), first.storage);
+  assert.deepEqual(next.source.sends.map((s) => s.command.type), ['taste.set']);
+  assert.equal(next.notices.length, 2);
+});

@@ -560,3 +560,11 @@ test('a counted item says its unit in the plural above one', async () => {
   await arrive(source, (s) => { Object.assign(s.kitchen[1], { amount: 1, unit: 'bunches' }); });
   assert.match(row(page, 'k-beet').textContent, /1bunch(?!es)/);
 });
+
+test('a quantity typed with a thousands comma is not read as a decimal', async () => {
+  const { source, page } = await open();
+  edit(page, 'k-beet');
+  field('Quantity').type('1,040');
+  button('Save').click();
+  assert.equal(commands(source)[0][1].amount, 1040);
+});

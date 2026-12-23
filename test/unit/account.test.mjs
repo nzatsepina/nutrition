@@ -272,6 +272,14 @@ test('a target and a weight typed with a decimal comma keep their fraction', asy
   assert.equal(p.sent()[1].args.weightKg, 65.5);
 });
 
+test('a thousands comma is not read as a decimal point', async () => {
+  const { numberOf } = await import('../../app/js/account.js');
+  for (const [text, n] of [
+    ['1,040', 1040], ['1,800', 1800], ['12,500', 12500], ['1,040.5', 1040.5], ['1,000,000', 1000000],
+    ['0,125', 0.125], ['12,5', 12.5], ['1,25', 1.25], ['1040,5', 1040.5], ['1,04,0', NaN],
+  ]) assert.equal(numberOf(text), n, text);
+});
+
 test('a supplement amount takes a decimal comma, and what is not a number holds back Save', async (t) => {
   const p = await open(t, '#supplement/s-multi');
   const { save } = form(p);

@@ -1,6 +1,7 @@
 // The kitchen page: what is in the fridge, freezer and pantry, and what to buy more of.
 import { h, icon, push, openSheet, toast, register, segmented, unloaded } from './kit.js';
 import * as store from './store.js';
+import { numberOf } from './account.js';
 import { arrange, steadyList } from './shop.js';
 
 const PLACES = [
@@ -19,8 +20,8 @@ const standingLabel = (id) => ({ enough: 'Enough', 'buy-more': 'Buy more', 'migh
 
 function singular(unit) {
   if (unit === 'loaves') return 'loaf';
-  if (/(x|ch|sh|ss)es$/.test(unit)) return unit.slice(0, -2);
   if (unit === 'leaves') return 'leaf';
+  if (/(x|ch|sh|ss)es$/.test(unit)) return unit.slice(0, -2);
   return unit.replace(/s$/, '');
 }
 // The words of a unit that take a plural, the same as the server's.
@@ -340,8 +341,8 @@ function levels(id) {
 
 // What a typed quantity says, or null when it is not a number of zero or more.
 function quantity(text) {
-  const n = text.trim() ? Number(text.trim().replace(',', '.')) : NaN;
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  const n = numberOf(text);
+  return Number.isNaN(n) ? null : n;
 }
 
 // What the form says that differs from what it opened with. A new kind starts the item afresh, so it

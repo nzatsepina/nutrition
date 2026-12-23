@@ -135,7 +135,9 @@ const row = (label, value) => h('div.ac-row', h('span.ac-label', label), value);
 export function numberOf(text) {
   const typed = text.trim();
   if (!typed) return null;
-  const n = /^(\d+([.,]\d*)?|[.,]\d+)$/.test(typed) ? Number(typed.replace(',', '.')) : NaN;
+  // Commas before groups of three are thousands, as in "1,040"; "0,125" and "12,5" are decimals.
+  const n = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(typed) ? Number(typed.replaceAll(',', ''))
+    : /^(\d+([.,]\d*)?|[.,]\d+)$/.test(typed) ? Number(typed.replace(',', '.')) : NaN;
   return Number.isFinite(n) ? n : NaN;
 }
 

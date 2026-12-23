@@ -1,21 +1,19 @@
 // The kit's opening and closing, on a small stand-in for the document. That an inert element lets a
 // real pointer through is the browser's part, not shown here.
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// The kit's store is replaced by one that counts the holds, keeping the real hash parsing.
+// The kit is loaded with its store swapped for one that counts the holds and keeps the real hash
+// parsing. Rewriting the import does this on any Node, where loader hooks need a recent one.
+const moduleOf = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const real = new URL('../../app/js/store.js', import.meta.url).href;
-const counting = `data:text/javascript,${encodeURIComponent(`
+const counting = moduleOf(`
   export { parseHash } from '${real}';
   export function hold() { globalThis.holds.now++; globalThis.holds.total++; }
   export function release() { globalThis.holds.now--; globalThis.holds.low = Math.min(globalThis.holds.low, globalThis.holds.now); }
-`)}`;
-registerHooks({
-  resolve: (specifier, context, next) => (specifier === './store.js' && context.parentURL?.includes('/app/js/kit.js')
-    ? { url: counting, shortCircuit: true }
-    : next(specifier, context)),
-});
+`);
+const source = readFileSync(new URL('../../app/js/kit.js', import.meta.url), 'utf8').replace("'./store.js'", `'${counting}'`);
 
 class Node {}
 class El extends Node {
@@ -71,7 +69,7 @@ async function start(t) {
   globalThis.history = { pushState: write, replaceState: write };
   frames = [];
   globalThis.requestAnimationFrame = (fn) => frames.push(fn);
-  const kit = await import(`../../app/js/kit.js?${++kits}`);
+  const kit = await import(moduleOf(`${source}\n// ${++kits}`));
   const opener = new El('button');
   kit.shell.app.append(opener);
   opener.focus();

@@ -686,3 +686,15 @@ test('offline with nothing to send offers no Retry', async () => {
   assert.equal(button('Retry', notice()).hidden, true);
   source.online(true);
 });
+
+// Assistive technology may click without a pointer having gone down first.
+test('a click with no press of its own is not sent to where an earlier one was', async (t) => {
+  const { clock, source, page, list, order, places, pressAt } = await still(t);
+  pressAt(places[2]);
+  t.mock.timers.tick(1500);
+  clock.now += 1000;
+  await arrive(source, (s) => { unticked(s); s.shop.reverse(); });
+  clock.now += 1000;
+  up(list, item(page, order[0]));
+  assert.equal(checked(page, order[0]), 'true');
+});

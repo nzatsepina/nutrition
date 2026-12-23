@@ -79,9 +79,12 @@ export function steadyList(list, selector, controls, rest) {
     keep(e.target);
   }, true);
   list.addEventListener('click', (e) => {
-    // A click from a key has no detail. The rows may also have moved while the pointer was down.
-    if (e.detail && pointer.at - moved?.at < SETTLE_MS) {
-      const { x, y } = pointer;
+    // A click from a key has no detail, and one may come with no pointer gone down for it.
+    const down = e.detail ? pointer : null;
+    if (e.detail) pointer = null;
+    // Negative where the rows moved while the pointer was down, which counts too.
+    if (down && down.at - moved?.at < SETTLE_MS) {
+      const { x, y } = down;
       const meant = moved.buttons.find(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.el;
       if (!meant || meant !== e.target.closest('button')) {
         e.stopPropagation();

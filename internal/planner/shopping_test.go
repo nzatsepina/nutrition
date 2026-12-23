@@ -352,6 +352,26 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "meal 4 Stew", list: "- Flour 500 g delivery", kitchen: "Flour pantry plenty; Rye pantry plenty"},
 			},
 		},
+		"undoing a tick on an item by level keeps what a later, closed one bought": {
+			func(h *home) {
+				h.dish("Soup", 0, "Flour:100 g")
+				h.dish("Bread", 0, "Flour:800 g")
+				h.dish("Stew", 0, "Flour:500 g")
+				h.meal(6, "Soup")
+			},
+			[]step{
+				{do: "create Flour pantry level little", list: "- Flour 100 g delivery", kitchen: "Flour pantry little"},
+				{do: "tick Flour", list: "x Flour 100 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "unplan Soup", list: "x Flour 100 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "meal 1 Bread", list: "- Flour 700 g delivery", buy: "750 g", kitchen: "Flour pantry plenty"},
+				{do: "buy Flour", list: "x Flour 850 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "unplan Bread", list: "x Flour 850 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "wait 3", list: "x Flour 100 g delivery", kitchen: "Flour pantry plenty"},
+				{do: "untick Flour", kitchen: "Flour pantry plenty"},
+				{do: "meal 5 Stew", kitchen: "Flour pantry plenty"},
+				{do: "meal 5 Stew", list: "- Flour 250 g delivery", kitchen: "Flour pantry plenty"},
+			},
+		},
 		"a second phone buys nothing more, and a stale amount buys only what was seen": {
 			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
 			[]step{

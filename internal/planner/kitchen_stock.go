@@ -235,7 +235,7 @@ func putBack(ctx context.Context, t *transaction, p purchase) (kept bool, err er
 		s.bought = max(s.bought-p.kitchenAdded.Int64, 0)
 	case !p.kitchenAdded.Valid && ticked:
 		rows[p.row] = max(bought-p.amount, 0)
-		if p.tickedRow {
+		if p.tickedRow && rows[p.row] == 0 {
 			delete(rows, p.row)
 		}
 		s.setTickedRows(rows)

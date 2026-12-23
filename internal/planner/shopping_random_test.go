@@ -66,7 +66,8 @@ type heldItem struct {
 }
 
 type ticket struct {
-	row, item string // the item is empty when it is kept by level
+	row, item string
+	level     bool // the item was kept by level
 	amount    int64
 	toAdded   int64
 	open      bool
@@ -174,12 +175,12 @@ func (h *randomHome) look() scene {
 			s.left[row] = left
 			s.stored += all + "\n"
 		})
-	read(`SELECT id, row_key, amount, to_added, iif(kitchen_added IS NULL, '', kitchen_id),
+	read(`SELECT id, row_key, amount, to_added, kitchen_id, kitchen_added IS NULL,
 		last_needed > (SELECT settled_through FROM household), concat_ws('|', row_key, name, amount, unit, words,
 		last_needed, ticked_on, to_added, kitchen_id, kitchen_added, ticked_row, made_item) FROM purchase`, func(scan func(...any)) {
 		var id int64
 		var p ticket
-		scan(&id, &p.row, &p.amount, &p.toAdded, &p.item, &p.open, &p.all)
+		scan(&id, &p.row, &p.amount, &p.toAdded, &p.item, &p.level, &p.open, &p.all)
 		s.tickets[id] = p
 	})
 	for _, k := range snapshot.Kitchen {
@@ -515,10 +516,14 @@ func (h *randomHome) checkPack(row ShopRow, was scene) {
 // checkTaken sees that an untick took what the row showed as bought, or all there was.
 func (h *randomHome) checkTaken(row string, was, now scene) {
 	h.t.Helper()
-	shown := map[string]int64{}
+	shown, ticked := map[string]int64{}, map[string]int64{}
 	for id, p := range was.tickets {
 		if p.open && p.row == row {
-			shown[p.item] += p.amount
+			if p.level {
+				ticked[p.item] += p.amount
+			} else {
+				shown[p.item] += p.amount
+			}
 			if _, still := now.tickets[id]; still {
 				h.fail("a purchase of %s is still there", row)
 			}
@@ -531,6 +536,11 @@ func (h *randomHome) checkTaken(row string, was, now scene) {
 		}
 		if got := now.items[id].amount; got != max(old.amount-amount, 0) && got+amount-old.amount >= 10 {
 			h.fail("untick of %s took %d, the row showed %d", row, old.amount-got, amount)
+		}
+	}
+	for id, amount := range ticked {
+		if old, got := was.items[id].ticked[row], now.items[id].ticked[row]; got != max(old-amount, 0) {
+			h.fail("untick of %s took %d of the %d ticked, the row showed %d", row, old-got, old, amount)
 		}
 	}
 }

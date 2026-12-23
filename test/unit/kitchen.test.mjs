@@ -330,7 +330,7 @@ test('a live update leaves unchanged rows alone and focus where it was', async (
   assert.equal(untouched.detached, 0);
   assert.ok(document.activeElement === ctl(page, 'k-beet', 'more'));
   const before = writes;
-  await arrive(source, (s) => { s.kitchen[1].amount = 3; s.shop = []; });
+  await arrive(source, (s) => { s.kitchen[1].amount = 3; s.shop[0].name = 'Veal'; });
   assert.equal(writes, before);
 });
 
@@ -526,4 +526,16 @@ test('a search or a place filter is drawn at once, whatever was just pressed', a
   tap(list, ctl(page, 'k-peas', 'more'));
   button('Pantry', $('.k-filter', page)).click();
   assert.ok(!shown().includes('k-peas'));
+});
+
+test('the headline counts the lines still open on the shopping list', async () => {
+  const { source, page } = await open((s) => { s.kitchen.forEach((i) => { i.standing = 'enough'; }); });
+  const headline = () => $('.k-fig', page).textContent;
+  const lines = snapshot().shop.filter((r) => !r.ticked).length;
+  assert.equal(headline(), String(lines));
+  await arrive(source, (s) => {
+    s.kitchen.forEach((i) => { i.standing = 'enough'; });
+    s.shop.find((r) => !r.ticked).ticked = true;
+  });
+  assert.equal(headline(), String(lines - 1));
 });

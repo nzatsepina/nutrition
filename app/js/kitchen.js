@@ -101,14 +101,15 @@ function render() {
   if (!ui) return;
   const state = store.getState();
   const { kitchen } = state.snapshot;
-  const from = [state.ready.stock, kitchen, state.online, state.unsaved];
+  const missing = store.missingCount();
+  const from = [state.ready.stock, kitchen, missing, state.online, state.unsaved];
   if (from.every((v, i) => v === drawn[i])) return;
   drawn = from;
   const has = state.ready.stock && kitchen.length > 0;
   ui.figure.hidden = !has;
   ui.bar.hidden = !has;
   ui.filter.hidden = !has;
-  ui.figure.querySelector('.k-fig').textContent = store.missingCount();
+  ui.figure.querySelector('.k-fig').textContent = missing;
   const soon = kitchen.filter((it) => it.useSoon).length;
   ui.figure.querySelector('.k-summary').textContent = `${store.standingCounts()['might-run-short']} might run short, ${soon} to use soon`;
   renderNotice(state);

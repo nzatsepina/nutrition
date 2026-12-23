@@ -878,7 +878,7 @@ export function standingCounts() {
   for (const item of state.snapshot.kitchen) counts[item.standing]++;
   return counts;
 }
-export const missingCount = () => standingCounts()['buy-more'];
+export const missingCount = () => state.snapshot.shop.filter((r) => !r.ticked).length;
 
 // A use-soon item sits in the use-soon group only; its place stays on the item.
 export function kitchenGroups() {

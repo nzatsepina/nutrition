@@ -278,6 +278,20 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "untick Rice", list: "- Rice 300 g delivery", kitchen: "Rice pantry little"},
 			},
 		},
+		"a stale tick on an item by level buys what was seen, and the rest is still asked": {
+			func(h *home) {
+				h.dish("Stew", 0, "Flour:100 g")
+				h.dish("Loaf", 0, "Flour:900 g")
+				h.meal(1, "Stew")
+			},
+			[]step{
+				{do: "create Flour pantry level none", list: "- Flour 100 g delivery", kitchen: "Flour pantry none"},
+				{do: "meal 2 Loaf", list: "- Flour 1 kg delivery", kitchen: "Flour pantry none"},
+				{do: "tick Flour 100 g", list: "- Flour 900 g delivery", kitchen: "Flour pantry 100 g; Flour pantry none"},
+				{do: "tick Flour", list: "x Flour 1 kg delivery", kitchen: "Flour pantry 1000 g; Flour pantry none"},
+				{do: "untick Flour", list: "- Flour 1 kg delivery", kitchen: "Flour pantry none"},
+			},
+		},
 		"a second phone buys nothing more, and a stale amount buys only what was seen": {
 			func(h *home) { h.dish("Stew", 0, "Eggs:2"); h.meal(1, "Stew") },
 			[]step{
@@ -847,6 +861,15 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "wait 1", list: "- Flour 400 g delivery", kitchen: "Flour pantry 600 g"},
 				{do: "tick Flour 100 g", list: "- Flour 300 g delivery", kitchen: "Flour pantry 700 g"},
 				{do: "untick Flour", list: "- Flour 1 kg delivery"},
+			},
+		},
+		"what was added and bought is asked for again when its tick is undone on a later day": {
+			func(h *home) { h.dish("Stew", 0, "Rice:200 g"); h.meal(3, "Stew") },
+			[]step{
+				{do: "add Rice delivery 100 g", list: "-+ Rice 300 g delivery"},
+				{do: "tick Rice", list: "x+ Rice 300 g delivery", kitchen: "Rice pantry 300 g"},
+				{do: "wait 1", list: "x+ Rice 300 g delivery", kitchen: "Rice pantry 300 g"},
+				{do: "untick Rice", list: "-+ Rice 300 g delivery"},
 			},
 		},
 		"a member who joins after a tick asks for their share alone": {

@@ -133,7 +133,8 @@ func (s shopping) short(r *shopRow) int64 {
 }
 
 // stockUp puts what a tick bought into the kitchen, and notes on the purchase what that changed.
-func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p *purchase) error {
+// Less than the whole of what the row asked is always counted: a level would hide the rest.
+func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p *purchase, whole bool) error {
 	var into *stock
 	for i := range kitchen {
 		k := &kitchen[i]
@@ -143,7 +144,7 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p
 			if into == nil || into.kind == KindLevel {
 				into = k
 			}
-		case k.kind == KindLevel && (!r.numbered || !k.byTick):
+		case k.kind == KindLevel && (!r.numbered || whole && !k.byTick):
 			into = cmp.Or(into, k)
 		}
 	}

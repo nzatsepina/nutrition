@@ -358,7 +358,7 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 			p.words = listed.Amount
 		}
 		p.toAdded = max(buys-short, 0)
-		if err := stockUp(ctx, t, s.kitchen, r, &p); err != nil {
+		if err := stockUp(ctx, t, s.kitchen, r, &p, buys == short+left); err != nil {
 			return false, err
 		}
 		if _, err := t.ExecContext(ctx, "UPDATE added_item SET to_buy = to_buy - ? WHERE row_key = ?",

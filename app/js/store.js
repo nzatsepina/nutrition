@@ -96,7 +96,8 @@ export function subscribe(fn) {
 export function emit() {
   for (const fn of [...listeners]) fn(state);
 }
-// fn({kind, message}), kind being 'refused' (with its code), 'expired' or 'offline': something to tell the person.
+// fn({kind, message}), kind being 'refused' (with its code and the change's key, type and args), 'expired'
+// or 'offline': something to tell the person.
 export function onNotice(fn) {
   noticeListeners.add(fn);
   return () => noticeListeners.delete(fn);
@@ -648,7 +649,9 @@ function giveUp(command, code) {
   queue = queue.filter((c) => c !== command);
   forget(command);
   if (command.type === 'shop.add') settleRow(command, null);
-  notice({ kind: 'refused', code, message: command.label ? `${command.label} was not saved` : 'Not saved' });
+  // The change itself goes with the word of it, for a screen to keep what was typed.
+  const { key, type, args } = command;
+  notice({ kind: 'refused', code, key, type, args, message: command.label ? `${command.label} was not saved` : 'Not saved' });
 }
 
 // The server forgets old ids, so a very old command might be applied twice.

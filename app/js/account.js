@@ -55,12 +55,47 @@ function retry() {
   });
 }
 
+// Keys of the changes the server gave up on or refused, until a page that said so is left.
+const lost = new Set();
+
+// The mark in a page's bar for the changes whose key `mine` picks. `held` says that something typed is
+// not sent yet, and `send` sends it when `ready` says it can.
+function unsavedMark(mine, { held = () => false, ready, send } = {}) {
+  const told = new Set();
+  let shown = '';
+  let again = null;
+  const el = h('button.k-unsaved.ac-unsaved', { type: 'button', onclick: () => again?.() });
+  const forget = (keys) => {
+    if ([...keys].filter((key) => lost.delete(key)).length) store.emit();
+  };
+  function draw() {
+    const gone = [...lost].filter(mine);
+    for (const key of gone) told.add(key);
+    const waiting = store.getState().unsaved.some((e) => mine(e.key));
+    const typed = held();
+    el.hidden = !waiting && !typed && !gone.length;
+    if (waiting) again = () => (store.getState().expired ? store.blocked() : retry());
+    else if (typed) again = ready?.() ? send : null;
+    else again = () => forget(gone);
+    const next = waiting || (typed && again) ? 'refresh' : typed ? 'alert' : 'close';
+    if (next === shown) return;
+    shown = next;
+    el.setAttribute('aria-label', `Not saved${next === 'refresh' ? '. Retry' : next === 'close' ? '. Dismiss' : ''}`);
+    el.replaceChildren(icon(next, 14), h('span', 'Not saved'));
+  }
+  draw();
+  const stop = store.subscribe(() => (el.isConnected ? draw() : stop()));
+  return { el, draw, seen: () => forget(told) };
+}
+
 // Whether the change was taken. A refusal is told by the store's notice, so only the rest is said here.
 function report(result, key) {
   if (result.blocked) {
     store.blocked();
     return false;
   }
+  // Made again, so what went back before is no longer news.
+  if (lost.delete(key)) store.emit();
   const say = () => toast('Not saved', { action: { label: 'Retry', onclick: retry } });
   if (result.queued) say();
   else result.saved.then((ok) => { if (!ok && store.isUnsaved(key) && !store.getState().expired) say(); });
@@ -234,7 +269,8 @@ function profilePage() {
     h('div.ac-stack', h('span.ac-label', 'Email address'), email),
     h('button.ac-stack.ac-link', { type: 'button', onclick: () => zonePage(true) },
       h('span.ac-label', 'Time zone'), zone, icon('forward')));
-  push({ title: 'Your profile', body, route: 'profile' });
+  const mark = unsavedMark((key) => key === 'profile');
+  push({ title: 'Your profile', body, route: 'profile', right: mark.el, onClose: mark.seen });
   watch(body, () => [me(), pictureOf()], draw);
 }
 
@@ -253,7 +289,8 @@ function zonePage(fromProfile) {
         h('span.row-title', z), h('span.ac-radio', { class: z === now ? 'on' : '' }, z === now ? icon('check') : null))));
   };
   query.addEventListener('input', draw);
-  const page = push({ title: 'Time zone', body: [h('div.ac-search', query, icon('search')), list], route: 'zone', label: fromProfile ? 'Your profile' : 'Back' });
+  const mark = unsavedMark((key) => key === 'profile');
+  const page = push({ title: 'Time zone', body: [h('div.ac-search', query, icon('search')), list], route: 'zone', label: fromProfile ? 'Your profile' : 'Back', right: mark.el, onClose: mark.seen });
   draw();
   watch(list, () => [me().timeZone], draw);
 }
@@ -298,8 +335,9 @@ function goalsPage() {
     if (v == null || v === me().body?.[key]) delete unsent[key]; else unsent[key] = v;
   };
   const choose = (key, v) => { set(key, v); saveBody(); refresh(); };
-  // In the page's bar, so that it is in view wherever the page is scrolled to.
-  const notSaved = h('span.k-unsaved', { role: 'status' }, icon('alert', 14), 'Not saved');
+  const mark = unsavedMark((key) => key === 'goals' || key.startsWith('supplement:'), {
+    held: () => Object.keys(unsent).length > 0, ready: () => complete(details()), send: () => { saveBody(); refresh(); },
+  });
 
   const mode = segmented({ options: [{ value: 'suggested', label: 'Suggested' }, { value: 'own', label: 'My own' }], value: isOwn() ? 'own' : 'suggested',
     onchange: (v) => {
@@ -374,7 +412,7 @@ function goalsPage() {
   };
 
   function refresh() {
-    notSaved.hidden = !Object.keys(unsent).length && !store.isUnsaved('goals');
+    mark.draw();
     const g = details();
     const mine = me().overrides;
     const suggested = complete(g) ? suggest(g) : {};
@@ -418,7 +456,7 @@ function goalsPage() {
   refresh();
   redrawGoals = refresh;
   goalsOpen = true;
-  push({ title: 'Your goals', body, route: 'goals', right: notSaved, onClose: () => { goalsOpen = false; } });
+  push({ title: 'Your goals', body, route: 'goals', right: mark.el, onClose: () => { goalsOpen = false; mark.seen(); } });
   watch(body, () => [me(), snapshot().supplements, store.getState().unsaved], refresh);
 }
 
@@ -543,9 +581,10 @@ function supplementPage(seed) {
     people.length > 1 && h('div.field', h('span.label', 'Taken by'), h('div.ac-takers', people.map(taker))),
     section('In one serving', ...nutrients.map(amount)),
     seed && h('button.btn.quiet.block.ac-remove', { type: 'button', onclick: remove }, icon('trash'), 'Remove'));
+  const mark = unsavedMark((key) => key === `supplement:${id}`);
   const page = push({
-    title: seed ? 'Edit supplement' : 'Add a supplement', route: seed ? `supplement/${seed.id}` : 'supplement', right: save, label: 'Your goals',
-    body: content, onClose: () => { left = true; },
+    title: seed ? 'Edit supplement' : 'Add a supplement', route: seed ? `supplement/${seed.id}` : 'supplement', right: h('span.ac-bar-end', mark.el, save), label: 'Your goals',
+    body: content, onClose: () => { left = true; mark.seen(); },
   });
   check();
 
@@ -682,7 +721,8 @@ function householdPage() {
     }
   };
   draw();
-  push({ title: 'Household', body, route: 'household' });
+  const mark = unsavedMark((key) => key.startsWith('role:'));
+  push({ title: 'Household', body, route: 'household', right: mark.el, onClose: mark.seen });
   watch(body, () => [snapshot().people, me().role], draw);
 }
 
@@ -699,7 +739,8 @@ function settingsPage() {
   const appearance = setting('appearance', [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]);
   const weekStart = setting('weekStart', [{ value: 'monday', label: 'Monday' }, { value: 'sunday', label: 'Sunday' }]);
   const body = h('div.ac-page', section('Appearance', appearance), section('Week starts on', weekStart));
-  push({ title: 'Settings', route: 'settings', body });
+  const mark = unsavedMark((key) => key === 'settings');
+  push({ title: 'Settings', route: 'settings', body, right: mark.el, onClose: mark.seen });
   watch(body, () => [me()], () => {
     appearance.value = me().settings.appearance;
     weekStart.value = me().settings.weekStart;
@@ -725,6 +766,7 @@ export function mount() {
     wearTheme();
   });
   mountButton();
+  store.onNotice((n) => { if (n.kind === 'refused' && n.key) lost.add(n.key); });
   let online = store.getState().online;
   let person = me().id;
   store.subscribe((state) => {
@@ -732,6 +774,7 @@ export function mount() {
     if (me().id !== person) {
       person = me().id;
       unsent = {};
+      lost.clear();
     }
     const back = state.online && !online;
     online = state.online;

@@ -337,7 +337,7 @@ test('a supplement needs a taker, and is added without choosing its colour', asy
   const p = await open(t, '#supplement');
   p.type('Name', 'Zinc');
   p.type('Serving', 'tablet');
-  const save = all(p.page()).find((el) => shown(el) === 'Save');
+  const save = all(p.page()).find((el) => el.tag === 'button' && shown(el) === 'Save');
   const alex = p.button('Alex');
   alex.fire('click');
   assert.equal(save.disabled, true);
@@ -421,7 +421,7 @@ test('the appearance last saved is worn until the first snapshot, which then dec
 const form = (p) => {
   const el = p.page();
   return {
-    save: all(el).find((x) => shown(x) === 'Save'),
+    save: all(el).find((x) => x.tag === 'button' && shown(x) === 'Save'),
     inert: () => !!all(el).find((x) => x.tag === 'div' && x.childNodes.some((k) => k.classList?.contains('field')))?.inert,
     open: () => !el.classList.contains('leave'),
   };
@@ -679,4 +679,86 @@ test('every time zone the browser knows can be chosen, with UTC and the one now 
   p.type('Search time zones', 'new york');
   p.named('Search time zones').fire('input');
   assert.deepEqual(offered(), ['America/New_York']);
+});
+
+/* ---------- the mark on what was not saved ---------- */
+
+const mark = (p) => all(p.page()).find((el) => el.classList.contains('k-unsaved') && !el.hidden);
+
+const unsavedOn = {
+  profile: (p) => { p.named('Name').focus(); p.named('Name').value = 'Alexandra'; p.named('Name').blur(); },
+  settings: (p) => p.button('Sunday').fire('click'),
+  household: (p) => { const role = p.named('Sam, role'); role.value = 'admin'; role.fire('change'); },
+  goals: (p) => p.enter('Weight', '70'),
+};
+for (const [route, change] of Object.entries(unsavedOn)) {
+  test(`${route} keeps a mark on an unsaved change, and the mark sends it again`, async (t) => {
+    const p = await open(t, `#${route}`);
+    assert.equal(mark(p), undefined);
+    change(p);
+    p.source.sends[0].reject(failure('unreachable'));
+    await settle();
+    assert.ok(mark(p));
+    const sends = p.source.sends.length;
+    mark(p).fire('click');
+    assert.equal(p.source.sends.length, sends + 1);
+    await p.answer();
+    assert.equal(mark(p), undefined);
+  });
+}
+
+test('a supplement not saved is marked on the goals list it went back to', async (t) => {
+  const p = await open(t, '#goals');
+  p.find((el) => el.classList.contains('ac-supp')).fire('click');
+  p.enter('Iron, mg', '8');
+  const f = form(p);
+  f.save.fire('click');
+  p.source.sends[0].reject(failure('unreachable'));
+  await settle();
+  assert.equal(f.open(), false, 'the form closed');
+  assert.ok(mark(p));
+});
+
+// The server answers reads and fails every write, until the store stops sending.
+async function giveUp(t, p) {
+  const failed = p.source.sends.length - 1;
+  for (let n = 0; n < 5; n++) {
+    p.source.sends[failed + n].reject(failure('failed'));
+    await settle();
+    p.source.loads.at(-1)(snapshot(undefined, example.revision));
+    await settle();
+    t.mock.timers.tick(60000);
+  }
+  assert.equal(p.source.sends.length, failed + 5);
+}
+
+const back = async (t, p) => {
+  p.find((el) => el.classList.contains('back')).fire('click');
+  await settle();
+  t.mock.timers.tick(1000);
+  await settle();
+};
+
+test('a change given up stays marked on its page until the page is left', async (t) => {
+  const p = await open(t, '#household');
+  p.button('Edit goals').fire('click');
+  p.button('Suggested').fire('click');
+  await giveUp(t, p);
+  t.mock.timers.tick(60000);
+  assert.ok(mark(p));
+  await back(t, p);
+  p.button('Edit goals').fire('click');
+  assert.equal(mark(p), undefined);
+});
+
+test('a change given up while its page was shut is told when the page is next opened', async (t) => {
+  const p = await open(t, '#household');
+  p.button('Edit goals').fire('click');
+  p.enter('Weight', '70');
+  await back(t, p);
+  await giveUp(t, p);
+  p.button('Edit goals').fire('click');
+  assert.ok(mark(p));
+  mark(p).fire('click');
+  assert.equal(mark(p), undefined);
 });

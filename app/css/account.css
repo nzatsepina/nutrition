@@ -117,3 +117,8 @@
 .ac-targets b { font: 700 var(--fs-lg) / 1.2 var(--font-display); }
 .ac-targets span small { color: var(--ink-2); font-size: var(--fs-sm); }
 .ac-edit { margin-top: var(--s4); }
+
+/* What was not saved, in a page's bar: it takes no room from what scrolls under it. */
+.ac-unsaved { position: relative; flex: none; height: 36px; margin-left: auto; padding: 0 var(--s4); font-size: var(--fs-sm); }
+.ac-unsaved::after { content: ""; position: absolute; inset: -4px 0; }
+.ac-bar-end { display: flex; align-items: center; gap: var(--s3); margin-left: auto; }

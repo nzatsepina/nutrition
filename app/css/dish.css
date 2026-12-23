@@ -44,6 +44,7 @@
 /* Vitamins and minerals */
 .vit { --food: var(--accent); }
 .vit-empty, .dish-missing { color: var(--ink-2); padding: var(--s4) 0; }
+.ds-loading { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4) 0; }
 .vit-sheet .bsheet-head { display: grid; grid-template-columns: 1fr auto; column-gap: var(--s4); align-items: center; padding-bottom: 0; }
 .vit-sheet .bsheet-title { grid-column: 1; }
 .vit-sub { grid-column: 1; margin: 2px 0 0; color: var(--ink-2); font-size: var(--fs-md); }

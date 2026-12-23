@@ -1,5 +1,5 @@
 // Dish page and the vitamins-and-minerals sheet.
-import { h, icon, push, openSheet, register, toast } from './kit.js';
+import { h, icon, push, openSheet, register, toast, unloaded } from './kit.js';
 import { go, isLost } from './dishes.js';
 
 const MARKS = [
@@ -13,6 +13,11 @@ const MAX_SCALE = 300;
 
 export function mount({ store }) {
   const state = () => store.getState();
+
+  // In place of what the data would say: that it is on its way, or did not come.
+  const awaited = () => (state().ready.plan === 'error'
+    ? unloaded('This did not load', () => store.reload())
+    : h('div.ds-loading', { 'aria-busy': 'true', 'aria-label': 'Loading' }, [60, 85, 70].map((w) => h('i.bone', { style: { width: `${w}%`, height: '20px' } }))));
 
   /* ---------- dish page ---------- */
 
@@ -74,7 +79,7 @@ export function mount({ store }) {
     const action = (className, name, label, to) => h(`button.btn.small.${className}`, { type: 'button', dataset: { keep: name }, onclick: () => go(to) }, icon(name), label);
 
     function content(dish) {
-      if (!dish) return [h('p.dish-missing', 'This dish is not on the menu')];
+      if (!dish) return [state().ready.plan === true ? h('p.dish-missing', 'This dish is not on the menu') : awaited()];
       const facts = [['Protein', dish.protein], ['Fibre', dish.fibre], ['Fat', dish.fat], ['Carbs', dish.carb]];
       return [
         h('p.dish-line', dish.oneLine),
@@ -103,7 +108,7 @@ export function mount({ store }) {
     // What did not change is left alone, so that the page keeps its place under a live update.
     function draw() {
       const dish = store.dishOf(id);
-      const shown = JSON.stringify(dish ?? null);
+      const shown = JSON.stringify(dish ?? state().ready.plan);
       if (shown !== drawn) {
         drawn = shown;
         keepingFocus(() => body.replaceChildren(...content(dish).flat().filter(Boolean)));
@@ -126,6 +131,7 @@ export function mount({ store }) {
   // The sheet's title line and body as they now are.
   function vitaminsOf(date) {
     const { snapshot } = state();
+    const { plan } = state().ready;
     const valid = snapshot.days.some((d) => d.date === date);
     const rows = valid ? store.vitamins(date) : null;
     const sources = [
@@ -133,7 +139,8 @@ export function mount({ store }) {
       ...store.supplementsOf().map((s) => ({ label: s.name, colour: `supp-${s.colour}`, of: (r) => r.added[s.id] })),
     ];
     let body;
-    if (!rows) body = h('p.vit-empty', valid ? 'No meals planned' : 'That day is not in the plan');
+    if (plan !== true) body = awaited();
+    else if (!rows) body = h('p.vit-empty', valid ? 'No meals planned' : 'That day is not in the plan');
     else {
       const top = Math.max(...rows.map((r) => r.total));
       const scale = Math.min(MAX_SCALE, Math.max(200, Math.ceil(top / 50) * 50));
@@ -154,7 +161,7 @@ export function mount({ store }) {
     const when = valid ? (date === store.today() ? 'today' : store.dayOf(date).weekday) : null;
     const who = when ? `${snapshot.me.name.trim().split(/\s+/)[0]}, ${when}` : '';
     // Everything the body is drawn from, to tell whether it would now be another.
-    return { valid, who, body, shown: JSON.stringify([valid, rows, sources.map((s) => [s.label, s.colour])]) };
+    return { valid, known: plan === true, who, body, shown: JSON.stringify([plan, valid, rows, sources.map((s) => [s.label, s.colour])]) };
   }
 
   function openVitamins(date) {
@@ -171,7 +178,9 @@ export function mount({ store }) {
       if (next.shown !== now.shown) sheet.body.replaceChildren(next.body);
       now = next;
     });
-    const sheet = openSheet({ title: 'Vitamins and minerals', body: now.body, route: now.valid ? `#vitamins/${date}` : '#vitamins', onClose: unsubscribe });
+    // Until the plan is here, a day cannot be told from one that is not in it, and the address keeps it.
+    const route = date && (now.valid || !now.known) ? `#vitamins/${date}` : '#vitamins';
+    const sheet = openSheet({ title: 'Vitamins and minerals', body: now.body, route, onClose: unsubscribe });
     sheet.el.querySelector('.bsheet-head').firstElementChild.after(sub);
     sheet.el.classList.add('vit-sheet');
     return sheet;

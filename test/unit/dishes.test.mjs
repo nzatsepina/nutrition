@@ -372,6 +372,30 @@ test('the open vitamins sheet follows the meals and the supplements, and nothing
   assert.doesNotMatch(sheet.textContent, new RegExp(name));
 });
 
+test('a dish and its vitamins sheet say they are loading or did not load, not that they are missing', async () => {
+  for (const route of [`vitamins/${example.today}`, `dish/${porridge.id}`]) {
+    let answer;
+    const source = { keeps: false, listen: () => () => {}, load: () => new Promise((resolve, reject) => { answer = { resolve, reject }; }) };
+    store.start(source);
+    kit.open(route);
+    const shown = () => last(route.startsWith('dish') ? '.page' : '.bsheet');
+    const text = () => shown().textContent;
+    const loading = () => !!shown().querySelector('[aria-busy="true"]');
+    assert.ok(loading(), route);
+    assert.doesNotMatch(text(), /not in the plan|not on the menu/, route);
+    answer.reject(new Error('unreachable'));
+    await settle();
+    assert.match(text(), /did not load/, route);
+    assert.doesNotMatch(text(), /not in the plan|not on the menu/, route);
+    button('Try again', shown()).click();
+    answer.resolve(snapshot(42));
+    await settle();
+    assert.ok(!loading(), route);
+    assert.doesNotMatch(text(), /did not load/, route);
+    assert.match(text(), route.startsWith('dish') ? new RegExp(porridge.name) : /Alex/, route);
+  }
+});
+
 test('a taste mark is sent, and after the sign-in ran out asks for a reload', async () => {
   const source = await open();
   kit.open(`dish/${porridge.id}`);

@@ -1,5 +1,8 @@
 /* Kitchen page: figure, header row with search pill and add button, place filter, grouped stock rows, item sheet. */
 
+/* A row that sinks would take the scroll with it, were the page anchored to it. */
+.page-scroll:has(.k-list) { overflow-anchor: none; }
+
 .k-figure { margin-bottom: var(--s5); }
 .k-figure-row { display: flex; align-items: baseline; gap: var(--s3); }
 .k-fig { font: 700 var(--fs-figure) / 1 var(--font-display); letter-spacing: -.035em; }

@@ -1,5 +1,8 @@
 /* Shopping page. */
 
+/* A row that sinks would take the scroll with it, were the page anchored to it. */
+.page-scroll:has(.shop-list) { overflow-anchor: none; }
+
 .shop-summary { margin-bottom: var(--s5); }
 .shop-figure { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s3); }
 .shop-fig { font: 700 var(--fs-figure) / 1 var(--font-display); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }

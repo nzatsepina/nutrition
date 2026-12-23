@@ -484,3 +484,10 @@ test('rows stay where they are under a run of steps while another change waits',
   assert.equal(order().includes('k-apple'), false);
   assert.equal(order().includes('k-new'), true);
 });
+
+test('the page that holds the kitchen list does not anchor its scroll to a row', async () => {
+  const { page } = await open();
+  assert.ok($('.k-list', page).closest('.page-scroll'));
+  const css = readFileSync(new URL('../../app/css/kitchen.css', import.meta.url), 'utf8');
+  assert.match(css, /\.page-scroll:has\(\.k-list\)\s*\{[^}]*overflow-anchor:\s*none/);
+});

@@ -487,3 +487,11 @@ test('a row just added and ticked stays ticked in place when the server names it
   assert.equal(checked(page, made), 'true');
   assert.equal(rowOf(page, made).classList.contains('gone'), false);
 });
+
+// Scroll anchoring would follow the top row on screen as it sinks, and take the list to its end.
+test('the page that holds the list does not anchor its scroll to a row', async () => {
+  const { page } = await open();
+  assert.ok($('.shop-list', page).closest('.page-scroll'));
+  const css = readFileSync(new URL('../../app/css/shop.css', import.meta.url), 'utf8');
+  assert.match(css, /\.page-scroll:has\(\.shop-list\)\s*\{[^}]*overflow-anchor:\s*none/);
+});

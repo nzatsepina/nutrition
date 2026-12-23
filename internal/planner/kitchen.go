@@ -327,11 +327,24 @@ func replaces(s stock, was *json.Number, unit *string, newKind bool) error {
 	return nil
 }
 
+// inOwnUnit reads a number shown in a unit into thousandths of the base unit the item is counted in.
+func (s stock) inOwnUnit(n json.Number, unit string) (int64, error) {
+	shown := stock{name: s.name, kind: KindCount, unit: unit}
+	if shown.toBase(); !amount.Comparable(inUnit(0, shown.unit), inUnit(0, s.unit)) {
+		return 0, refuse(Changed)
+	}
+	milli, err := thousandthsOf(n, unit)
+	shown.unit, shown.milli = unit, milli
+	shown.toBase()
+	return shown.milli, err
+}
+
 func kitchenStep(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
-		ID  string      `json:"id"`
-		Was json.Number `json:"was"`
-		Now json.Number `json:"now"`
+		ID   string      `json:"id"`
+		Was  json.Number `json:"was"`
+		Now  json.Number `json:"now"`
+		Unit *string     `json:"unit"` // as shown; left out, the item's own
 	}](args)
 	if err != nil {
 		return change{}, err
@@ -343,11 +356,15 @@ func kitchenStep(ctx context.Context, t *transaction, args json.RawMessage) (cha
 	if s.kind != KindCount {
 		return change{}, refuse(Changed)
 	}
-	was, err := thousandthsOf(a.Was, s.unit)
+	unit := s.unit
+	if a.Unit != nil {
+		unit = strings.TrimRight(tidy(*a.Unit), " .,;:")
+	}
+	was, err := s.inOwnUnit(a.Was, unit)
 	if err != nil {
 		return change{}, err
 	}
-	now, err := thousandthsOf(a.Now, s.unit)
+	now, err := s.inOwnUnit(a.Now, unit)
 	if err != nil {
 		return change{}, err
 	}

@@ -458,7 +458,7 @@ export function applyCommand(s, { type, args, as }) {
         Object.assign(item, 'amount' in a ? a : rest);
       }
       // The server applies the difference once; a snapshot that no longer holds `was` has its own say.
-      if (type === 'kitchen.step' && item.amount === a.was) item.amount = a.now;
+      if (type === 'kitchen.step' && item.amount === a.was && (a.unit ?? item.unit) === item.unit) item.amount = a.now;
       item.standing = standingOf(item);
       break;
     }

@@ -183,10 +183,34 @@ test('a link to the add form shows it first, then the kitchen behind it', async 
   assert.equal($$('.k-row').length, source.next.kitchen.length);
 });
 
+test('a step pressed before an item typed in cups is saved goes in cups, and sent again counts once', async () => {
+  const { source, page } = await open();
+  store.send('kitchen.create', { id: 'k-flour', name: 'Flour', place: 'pantry', useSoon: false, kind: 'count', amount: 2, unit: 'cups' });
+  ctl(page, 'k-flour', 'less').click();
+  assert.match(row(page, 'k-flour').textContent, /1cup/);
+  const held = (amount) => snapshot(++revision, (s) => {
+    s.kitchen.push({ ...s.kitchen[2], id: 'k-flour', name: 'Flour', place: 'pantry', amount, unit: 'g', need: null, standing: 'not-in-plan' });
+  });
+  // Two grams of what is held are not the two cups that were seen.
+  source.sends[0].resolve(held(2));
+  await settle();
+  assert.match(row(page, 'k-flour').textContent, /2g/);
+  source.sends[1].reject(Object.assign(new Error('lost'), { kind: 'unreachable' }));
+  await settle();
+  store.retry();
+  await settle();
+  const [, step, again] = source.sends.map((s) => s.command);
+  assert.deepEqual(step.args, { id: 'k-flour', was: 2, now: 1, unit: 'cups' });
+  assert.deepEqual(again, step);
+  source.sends[2].resolve(held(167.5));
+  await settle();
+  assert.match(row(page, 'k-flour').textContent, /167\.5g/);
+});
+
 test('a step says what was seen before and after, without the noise of binary fractions', async () => {
   const { source, page } = await open((s) => { s.kitchen[2].amount = 2.3; });
   ctl(page, 'k-peas', 'less').click();
-  assert.deepEqual(commands(source), [['kitchen.step', { id: 'k-peas', was: 2.3, now: 1.3 }]]);
+  assert.deepEqual(commands(source), [['kitchen.step', { id: 'k-peas', was: 2.3, now: 1.3, unit: 'kg' }]]);
   assert.match(row(page, 'k-peas').textContent, /1\.3kg/);
 });
 

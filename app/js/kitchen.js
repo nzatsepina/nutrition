@@ -264,7 +264,7 @@ function stepper(id) {
   const step = (by) => () => {
     const now = find(id);
     if (!now || (by < 0 && now.amount <= 0)) return;
-    if (store.send('kitchen.step', { id, was: now.amount, now: stepped(now.amount, by) }, { label: now.name }).blocked) store.blocked();
+    if (store.send('kitchen.step', { id, was: now.amount, now: stepped(now.amount, by), unit: now.unit }, { label: now.name }).blocked) store.blocked();
   };
   const less = h('button.k-btn', { type: 'button', dataset: { ctl: 'less' }, onclick: step(-1) }, icon('minus'));
   const more = h('button.k-btn', { type: 'button', dataset: { ctl: 'more' }, onclick: step(1) }, icon('plus'));

@@ -1,6 +1,8 @@
 package planner
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -181,6 +183,35 @@ func TestOneFoodIsOneRowBoughtInAUsualPack(t *testing.T) {
 			sc.setup(h)
 			h.steps(sc.steps...)
 		})
+	}
+}
+
+func TestAStepIsTakenInTheUnitItWasShownIn(t *testing.T) {
+	t.Parallel()
+	for args, want := range map[string]string{
+		`"was":2,"now":1,"unit":"cups"`:    "Flour pantry 167.5 g",
+		`"was":2,"now":1,"unit":"cups."`:   "Flour pantry 167.5 g",
+		`"was":1,"now":2,"unit":"cups"`:    "Flour pantry 502.5 g",
+		`"was":2,"now":1.9,"unit":"kg"`:    "Flour pantry 235 g",
+		`"was":335,"now":334,"unit":"g"`:   "Flour pantry 334 g",
+		`"was":335,"now":334`:              "Flour pantry 334 g",
+		`"was":2,"now":1,"unit":"scoops"`:  "changed",
+		`"was":2,"now":1,"unit":""`:        "changed",
+		`"was":2,"now":1,"unit":"1 of 10"`: "changed",
+	} {
+		h := newHome(t)
+		h.steps(step{do: "create Flour pantry count 2 cups", kitchen: "Flour pantry 335 g"})
+		got := ""
+		for range 2 { // sent again as it was, it counts once
+			_, err := h.Do(context.Background(), alex, Command{ID: "once", Type: "kitchen.step",
+				Args: json.RawMessage(`{"id":"item-Flour",` + args + `}`)})
+			if got = string(code(err)); err == nil {
+				_, got = h.state()
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %s, want %s", strings.ReplaceAll(args, `"`, ""), got, want)
+		}
 	}
 }
 

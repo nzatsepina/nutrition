@@ -1108,8 +1108,9 @@ test('the preview adds a counted step to what the kitchen holds by now', async (
   const { first, send } = await preview();
   const item = first.kitchen.find((i) => i.kind === 'count');
   await send('kitchen.update', { id: item.id, amount: 7, was: item.amount, wasUnit: item.unit });
-  const after = await send('kitchen.step', { id: item.id, was: item.amount, now: item.amount + 1 });
+  const after = await send('kitchen.step', { id: item.id, was: item.amount, now: item.amount + 1, unit: item.unit });
   assert.equal(after.kitchen.find((i) => i.id === item.id).amount, 8);
+  await assert.rejects(send('kitchen.step', { id: item.id, was: 8, now: 9, unit: 'sacks' }), refusal('changed'));
 });
 
 test('the preview refuses an edit made against what is no longer saved', async () => {

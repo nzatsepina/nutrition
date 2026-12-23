@@ -150,7 +150,7 @@ export function previewSource(flag) {
     if (!SAVED_IN[type] && type !== 'kitchen.step') return;
     const saved = snapshot[SAVED_IN[type] ?? 'kitchen'].find((x) => x.id === args.id);
     if (!saved) throw refuse('not-found');
-    if (type === 'kitchen.step' && saved.kind !== 'count') throw refuse('changed');
+    if (type === 'kitchen.step' && (saved.kind !== 'count' || (args.unit ?? saved.unit) !== saved.unit)) throw refuse('changed');
     if (type === 'kitchen.update' && args.amount != null) {
       const { wasUnit } = args;
       if (saved.kind !== 'count') {

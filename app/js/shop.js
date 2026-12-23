@@ -23,22 +23,37 @@ export function arrange(parent, nodes) {
 
 // Nobody can have aimed at where the rows now are until this long after they moved.
 const SETTLE_MS = 250;
-// How long after the last press on a row's controls the rows stay where they are.
+// How long after the last press on a row's buttons the rows stay where they are.
 const REST_MS = 1500;
+// How far a finger may slide between going down and letting go, and still press what it went down on.
+const SLIP_PX = 10;
+// Any of these may end a press: a menu or another window can swallow the letting go, and a mouse that
+// leaves the window with its button down only says that it moved.
+const LET_GO = ['pointerup', 'pointercancel', 'pointerout', 'pointermove', 'contextmenu', 'blur'];
 
-// Keeps rows from moving under presses. From a press on one of `controls` until the presses stop for
+const within = (box, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+
+// Keeps rows from moving under presses. From a press on a row's button until the presses stop for
 // a moment, `holding()` is true: the caller then changes rows in place only, and their heights are
 // fixed; `rest` then draws the list as it has become. A pointer's press just after rows moved goes to
-// the button that stood at that point before. Draw the list through `draw`.
-export function steadyList(list, selector, controls, rest) {
-  let pointer = null; // where and when it last went down
+// the button that stood at that point before, unless its row, which says in `data-shows` what a press
+// on it would change, no longer shows what it did. Draw the list through `draw`.
+export function steadyList(list, selector, rest) {
   let moved = null; // the buttons as they last stood long enough to be aimed at, and when they moved
+  let aimed = null; // where the pointer went down, and the button meant, where that is not the one under it
   let drawing = false;
+  let held = false;
   let resting = 0;
+  let letGo = null;
+  const checkedBefore = new Map(); // each button's state from before the presses that hold the rows
   const rows = () => [...list.querySelectorAll(selector)];
+  const top = () => list.getBoundingClientRect().top;
+  const inRow = (target) => target.closest('button')?.closest(selector);
   const thaw = () => {
     clearTimeout(resting);
-    resting = 0;
+    held = false;
+    aimed = null;
+    checkedBefore.clear();
     for (const row of rows()) {
       row.classList.remove('held');
       row.style.height = '';
@@ -46,10 +61,15 @@ export function steadyList(list, selector, controls, rest) {
   };
   const draw = (change) => {
     if (drawing) return change();
+    // Where the list was scrolled since the last move, what stood where before it says nothing.
+    const chained = moved && performance.now() - moved.at < SETTLE_MS && moved.top === top();
     const before = rows().map((row) => ({
       row,
       top: row.getBoundingClientRect().top,
-      buttons: [...row.querySelectorAll('button')].map((el) => ({ el, box: el.getBoundingClientRect() })),
+      buttons: [...row.querySelectorAll('button')].map((el) => ({
+        el, row, box: el.getBoundingClientRect(), shows: row.dataset.shows,
+        checked: checkedBefore.has(el) ? checkedBefore.get(el) : el.getAttribute('aria-checked'),
+      })),
     }));
     drawing = true;
     try {
@@ -57,47 +77,67 @@ export function steadyList(list, selector, controls, rest) {
     } finally {
       drawing = false;
     }
-    if (before.every(({ row, top }) => row.isConnected && row.getBoundingClientRect().top === top)) return;
-    const at = performance.now();
-    const buttons = moved && at - moved.at < SETTLE_MS ? moved.buttons : before.flatMap((b) => b.buttons);
-    moved = { at, buttons };
+    if (before.every((b) => b.row.isConnected && b.row.getBoundingClientRect().top === b.top)) return;
+    moved = { at: performance.now(), top: top(), buttons: chained ? moved.buttons : before.flatMap((b) => b.buttons) };
   };
-  const keep = (target) => {
-    if (!target.closest(controls)) return;
-    if (!resting) {
-      // A row that grew would push down the ones under it.
-      for (const row of rows()) {
-        row.style.height = `${row.getBoundingClientRect().height}px`;
-        row.classList.add('held');
-      }
-    }
+  const hold = () => {
     clearTimeout(resting);
-    resting = setTimeout(() => draw(() => { thaw(); rest(); }), REST_MS);
+    if (held) return;
+    held = true;
+    // A row that grew would push down the ones under it.
+    for (const row of rows()) {
+      for (const el of row.querySelectorAll('button')) checkedBefore.set(el, el.getAttribute('aria-checked'));
+      row.style.height = `${row.getBoundingClientRect().height}px`;
+      row.classList.add('held');
+    }
+  };
+  const restSoon = () => {
+    clearTimeout(resting);
+    if (held) resting = setTimeout(() => draw(() => { thaw(); rest(); }), REST_MS);
   };
   list.addEventListener('pointerdown', (e) => {
-    pointer = { at: performance.now(), x: e.clientX, y: e.clientY };
-    keep(e.target);
+    aimed = null;
+    if (e.button) return; // only the main one makes a click
+    const { clientX: x, clientY: y } = e;
+    if (moved && performance.now() - moved.at < SETTLE_MS && moved.top === top()) {
+      const meant = moved.buttons.find(({ box }) => within(box, x, y));
+      if (meant?.el !== (e.target.closest('button') ?? undefined)) aimed = { x, y, meant };
+    }
+    if (!aimed && !inRow(e.target)) return;
+    hold();
+    letGo?.abort();
+    letGo = new AbortController();
+    const { signal } = letGo;
+    // Not while capturing, which would also hear a button lose focus to the one pressed.
+    for (const type of LET_GO) {
+      window.addEventListener(type, (end) => {
+        const inWindow = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+        if (type === 'pointerout' && end.relatedTarget) return;
+        if (type === 'pointermove' && within(inWindow, end.clientX, end.clientY)) return;
+        letGo.abort();
+        restSoon();
+      }, { signal });
+    }
   }, true);
   list.addEventListener('click', (e) => {
     // A click from a key has no detail, and one may come with no pointer gone down for it.
-    const down = e.detail ? pointer : null;
-    if (e.detail) pointer = null;
-    // Negative where the rows moved while the pointer was down, which counts too.
-    if (down && down.at - moved?.at < SETTLE_MS) {
-      const { x, y } = down;
-      const meant = moved.buttons.find(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.el;
-      if (!meant || meant !== e.target.closest('button')) {
-        e.stopPropagation();
-        if (meant?.isConnected) {
-          meant.focus({ preventScroll: true });
-          meant.click();
-        }
-        return;
-      }
+    const aim = e.detail ? aimed : null;
+    if (e.detail) aimed = null;
+    if (!aim) {
+      if (!inRow(e.target)) return;
+      hold();
+      restSoon();
+      return;
     }
-    keep(e.target);
+    e.stopPropagation();
+    const { x, y, meant } = aim;
+    if (!meant?.el.isConnected) return;
+    const near = within(meant.box, e.clientX, e.clientY) || Math.hypot(e.clientX - x, e.clientY - y) <= SLIP_PX;
+    if (!near || meant.row.dataset.shows !== meant.shows || meant.el.getAttribute('aria-checked') !== meant.checked) return;
+    meant.el.focus({ preventScroll: true });
+    meant.el.click();
   }, true);
-  return { holding: () => !!resting, thaw, draw };
+  return { holding: () => held, thaw, draw };
 }
 
 const snap = () => store.getState().snapshot;
@@ -297,6 +337,7 @@ function buildRow(key) {
       const next = JSON.stringify([row.name, row.ticked, row.buy, days, tag, unsaved]);
       if (next === seen) return;
       seen = next;
+      el.dataset.shows = JSON.stringify([row.ticked, row.buy]);
       el.classList.remove('gone');
       item.setAttribute('aria-disabled', false);
       if (ticked !== row.ticked) {
@@ -340,7 +381,7 @@ function buildFrame() {
   const list = h('ul.shop-list');
   const emptyLabel = h('p.shop-empty-label');
   const empty = h('div.shop-empty', h('span.shop-empty-mark', icon('cart', 36)), emptyLabel);
-  const steady = steadyList(list, '.shop-row', '.shop-item', redraw);
+  const steady = steadyList(list, '.shop-row', redraw);
   const nodes = [
     h('div.shop-summary', h('div.shop-figure', done, of, said, add), progress.el),
     h('div.shop-pick', h('div.shop-pick-head', h('span.label', 'Lists'), all), chips),

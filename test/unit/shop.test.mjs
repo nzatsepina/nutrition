@@ -404,10 +404,13 @@ const centre = (el) => {
   return { clientX: (box.left + box.right) / 2, clientY: (box.top + box.bottom) / 2 };
 };
 const down = (list, el, at = centre(el)) => { for (const fn of list.listeners.pointerdown) fn({ target: el, ...at }); };
-// The click that ends a press, on what is under the finger by then; `detail` is 0 for a key's.
-function up(list, el, detail = 1) {
+Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+const pointerEvent = (type, more) => window.dispatchEvent(Object.assign(new Event(type), { relatedTarget: null, clientX: -20, clientY: 300 }, more));
+// The end of a press, with its click on what is under the finger by then; `detail` is 0 for a key's.
+function up(list, el, detail = 1, at = centre(el)) {
   let stopped = false;
-  for (const fn of list.listeners.click) fn({ detail, target: el, stopPropagation: () => { stopped = true; } });
+  pointerEvent('pointerup');
+  for (const fn of list.listeners.click) fn({ detail, target: el, ...at, stopPropagation: () => { stopped = true; } });
   if (!stopped) el.click();
 }
 // A finger's press as the browser delivers it: through the list on the way down, then to the button.
@@ -418,6 +421,12 @@ function tap(list, el) {
 const unticked = (s) => { s.shop.forEach((r) => { r.ticked = false; }); };
 const checked = (page, key) => item(page, key).getAttribute('aria-checked');
 const tickedOnly = (key) => (s) => { s.shop.forEach((r) => { r.ticked = r.row === key; }); };
+
+// Nothing ticked, and rows nobody has seen yet on top.
+const pushedDown = (...names) => (s) => {
+  unticked(s);
+  for (const name of names) s.shop.unshift({ ...s.shop[0], row: `r-${name}`, name });
+};
 
 // A list of unticked rows, with the clock in hand.
 async function still(t) {
@@ -436,21 +445,87 @@ async function still(t) {
       return place.clientX >= left && place.clientX < right && place.clientY >= top && place.clientY < bottom;
     });
     down(list, under ?? list, place);
-    up(list, under ?? list, detail);
+    up(list, under ?? list, detail, place);
   };
   return { clock, source, page, list, order, places, dots, pressAt };
 }
 
 test('a press just after rows moved goes to the row that stood there, and a later one to what is under the finger', async (t) => {
   const { clock, source, page, order, places, pressAt } = await still(t);
-  await arrive(source, tickedOnly(order[0]));
+  await arrive(source, pushedDown('Apricots'));
   clock.now += 100;
   pressAt(places[0]);
   clock.now += 200;
   pressAt(places[0]);
-  assert.deepEqual(commands(source).map(([type, args]) => [type, args.row]), [['shop.untick', order[0]]]);
-  assert.equal(checked(page, order[0]), 'false');
-  assert.equal(checked(page, order[1]), 'true');
+  assert.deepEqual(keys(page).filter((key) => checked(page, key) === 'true'), ['r-Apricots', order[0]]);
+});
+
+test('a press just after somebody else ticked the row that stood there does not take their tick back', async (t) => {
+  const { clock, source, order, places, dots, page, pressAt } = await still(t);
+  await arrive(source, tickedOnly(order[0]));
+  clock.now += 3;
+  pressAt(places[0]);
+  pressAt(dots[0]);
+  assert.equal(source.sends.length, 0);
+  assert.equal($$('.bsheet').length, 0);
+  assert.equal(checked(page, order[0]), 'true');
+});
+
+test('a press just after the amount of the row that stood there changed does nothing', async (t) => {
+  const { clock, source, places, pressAt } = await still(t);
+  await arrive(source, (s) => {
+    Object.assign(s.shop[0], { amount: '7', buy: '7' });
+    pushedDown('Apricots')(s);
+    Object.assign(s.shop[0], { amount: '1', buy: '1' });
+  });
+  clock.now += 3;
+  pressAt(places[0]);
+  assert.equal(source.sends.length, 0);
+});
+
+test('a tick somebody else made while presses held the rows is not taken back once the rows have moved', async (t) => {
+  const { clock, source, page, order, places, pressAt } = await still(t);
+  pressAt(places[2]);
+  await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = r.row === order[0] || r.row === order[2]; }); });
+  assert.equal(checked(page, order[0]), 'true', 'shown at once, in its place');
+  t.mock.timers.tick(1500);
+  assert.notEqual(keys(page)[0], order[0]);
+  clock.now += 3;
+  pressAt(places[0]);
+  assert.equal(checked(page, order[0]), 'true');
+});
+
+test('after a scroll a press just after rows moved goes to what is under the finger', async (t) => {
+  const { clock, source, list, places, pressAt } = await still(t);
+  await arrive(source, pushedDown('Apricots'));
+  list.getBoundingClientRect = () => ({ top: -72 });
+  clock.now += 100;
+  pressAt(places[0]);
+  assert.deepEqual(commands(source).map(([type, args]) => [type, args.row]), [['shop.tick', 'r-Apricots']]);
+});
+
+test('rows that move again after a scroll are remembered as they stood after it', async (t) => {
+  const { clock, source, list, places, pressAt } = await still(t);
+  await arrive(source, pushedDown('Apricots'));
+  list.getBoundingClientRect = () => ({ top: -72 });
+  clock.now += 100;
+  await arrive(source, pushedDown('Apricots', 'Barley'));
+  clock.now += 100;
+  pressAt(places[0]);
+  assert.deepEqual(commands(source).map(([type, args]) => [type, args.row]), [['shop.tick', 'r-Apricots']]);
+});
+
+test('a press just after rows moved that is dragged to another row does nothing, and one that slips a little counts', async (t) => {
+  const { clock, source, list, order, places, page } = await still(t);
+  await arrive(source, pushedDown('Apricots'));
+  clock.now += 100;
+  const edge = { ...places[0], clientY: 70 };
+  down(list, item(page, 'r-Apricots'), edge);
+  up(list, list, 1, places[1]);
+  assert.equal(source.sends.length, 0);
+  down(list, item(page, 'r-Apricots'), edge);
+  up(list, list, 1, { ...edge, clientY: 78 });
+  assert.deepEqual(commands(source).map(([type, args]) => [type, args.row]), [['shop.tick', order[0]]]);
 });
 
 test('a key press just after rows moved goes to the control that has focus', async (t) => {
@@ -464,7 +539,7 @@ test('a key press just after rows moved goes to the control that has focus', asy
 test('the three dots pressed just after rows moved open the options of the row that stood there', async (t) => {
   const { clock, source, order, dots, pressAt } = await still(t);
   const { name } = store.getState().snapshot.shop.find((r) => r.row === order[0]);
-  await arrive(source, tickedOnly(order[0]));
+  await arrive(source, pushedDown('Apricots'));
   clock.now += 100;
   pressAt(dots[0]);
   assert.match(sheet().textContent, new RegExp(name));
@@ -477,45 +552,64 @@ test('a press does nothing where the row that stood there has gone, or none stoo
   pressAt(places[0]);
   t.mock.timers.tick(1500);
   clock.now += 1000;
-  await arrive(source, (s) => {
-    unticked(s);
-    s.shop.shift();
-    for (const name of ['Apricots', 'Barley']) s.shop.unshift({ ...s.shop[0], row: `r-${name}`, name });
-  });
+  await arrive(source, (s) => { s.shop.shift(); pushedDown('Apricots', 'Barley')(s); });
   clock.now += 100;
   pressAt({ ...places[0], clientY: keys(page).length * 72 - 36 });
   assert.equal(source.sends.length, 0);
 });
 
 test('a press after two moves in quick succession goes to the row that stood there before both', async (t) => {
-  const { clock, source, page, order, places, pressAt } = await still(t);
-  await arrive(source, tickedOnly(order[0]));
+  const { clock, source, order, places, pressAt } = await still(t);
+  await arrive(source, pushedDown('Apricots'));
   clock.now += 100;
-  await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = r.row === order[0] || r.row === order[1]; }); });
+  await arrive(source, pushedDown('Apricots', 'Barley'));
   clock.now += 200;
   pressAt(places[0]);
-  assert.equal(checked(page, order[0]), 'false');
+  assert.deepEqual(commands(source).map(([type, args]) => [type, args.row]), [['shop.tick', order[0]]]);
 });
 
-test('rows that move while the finger is down leave the press with the row it went down on', async (t) => {
-  const { source, list, order, dots, page } = await still(t);
-  const { name } = store.getState().snapshot.shop.find((r) => r.row === order[0]);
-  down(list, $(`[data-more="${order[0]}"]`, page), dots[0]);
-  await arrive(source, tickedOnly(order[0]));
-  // The browser gives a click whose two ends are on different rows to what holds both.
-  up(list, list);
-  assert.match(sheet().textContent, new RegExp(name));
+test('a pointer down on any button of a row holds the rows until it is let go, and a moment more', async (t) => {
+  const { source, page, list, order } = await still(t);
+  for (const button of [item(page, order[1]), $(`[data-more="${order[1]}"]`, page)]) {
+    await arrive(source, unticked);
+    down(list, button);
+    pointerEvent('pointerup');
+    t.mock.timers.tick(1450);
+    down(list, button);
+    await arrive(source, tickedOnly(order[0]));
+    pointerEvent('pointerout', { relatedTarget: button });
+    pointerEvent('pointermove', { clientX: 5 });
+    t.mock.timers.tick(5000);
+    assert.deepEqual(keys(page), order);
+    pointerEvent('pointerup');
+    t.mock.timers.tick(1499);
+    assert.deepEqual(keys(page), order);
+    t.mock.timers.tick(1);
+    assert.equal(keys(page).at(-1), order[0]);
+  }
 });
 
-test('a press just after the rows have sorted themselves goes to the row that stood there', async (t) => {
+test('a pointer that is cancelled, leaves the window or is taken by a menu lets the rows go', async (t) => {
+  const { source, page, list, order } = await still(t);
+  for (const end of ['pointercancel', 'pointerout', 'pointermove', 'contextmenu', 'blur']) {
+    await arrive(source, unticked);
+    down(list, item(page, order[1]));
+    await arrive(source, tickedOnly(order[0]));
+    pointerEvent(end);
+    t.mock.timers.tick(1500);
+    assert.equal(keys(page).at(-1), order[0], end);
+  }
+});
+
+test('a press just after the rows have sorted themselves goes to the row that stood there, but takes no tick back', async (t) => {
   const { clock, page, order, places, pressAt } = await still(t);
   pressAt(places[0]);
   t.mock.timers.tick(1500);
   assert.equal(keys(page).at(-1), order[0]);
   clock.now += 100;
   pressAt(places[0]);
-  assert.equal(checked(page, order[0]), 'false');
-  assert.equal(checked(page, order[1]), 'false');
+  pressAt(places[2]);
+  assert.deepEqual(keys(page).filter((key) => checked(page, key) === 'true'), [order[2], order[0]]);
 });
 
 test('a finger going down holds the rows before the click comes', async () => {

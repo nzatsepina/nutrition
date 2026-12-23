@@ -435,27 +435,42 @@ test('the notice sits outside the list, where it cannot move a row', async () =>
   assert.equal($$('.k-banner', page).length, 0);
 });
 
-test('a press just after another change moved the rows goes to the button that stood there', async (t) => {
+// Presses where a button of Peas or Rice was before another change moved the rows.
+async function pressAfterMove(t, id, name, change = () => {}) {
   let now = 1000;
   t.mock.method(performance, 'now', () => now);
   const { source, page } = await open((s) => { s.kitchen[2].amount = 1; });
   const list = $('.k-list', page);
-  const box = ctl(page, 'k-peas', 'more').getBoundingClientRect();
+  const box = ctl(page, id, name).getBoundingClientRect();
   const at = { clientX: box.left + 1, clientY: box.top + 1 };
   now += 1000;
   await arrive(source, (s) => {
     s.kitchen[2].amount = 1;
     s.kitchen.unshift({ ...s.kitchen.find((i) => i.id === 'k-rice'), id: 'k-new', name: 'Barley', useSoon: true });
+    change(s);
   });
   now += 100;
   const under = $$('button', list).find((b) => {
     const { left, top, right, bottom } = b.getBoundingClientRect();
     return at.clientX >= left && at.clientX < right && at.clientY >= top && at.clientY < bottom;
   });
-  assert.ok(under !== ctl(page, 'k-peas', 'more'), 'the new row pushed it down');
+  assert.ok(under !== ctl(page, id, name), 'the new row pushed it down');
   for (const fn of list.listeners.pointerdown) fn({ target: under, ...at });
-  for (const fn of list.listeners.click) fn({ detail: 1, target: under, stopPropagation() {} });
-  assert.deepEqual(commands(source).map(([type, args]) => [type, args.id]), [['kitchen.step', 'k-peas']]);
+  for (const fn of list.listeners.click) fn({ detail: 1, target: under, ...at, stopPropagation() {} });
+  return commands(source);
+}
+
+test('a press just after another change moved the rows goes to the button that stood there', async (t) => {
+  const [[type, args], ...more] = await pressAfterMove(t, 'k-peas', 'more');
+  assert.deepEqual([type, args.id, more.length], ['kitchen.step', 'k-peas', 0]);
+});
+
+test('a press just after the amount or level of the item that stood there changed does nothing', async (t) => {
+  assert.deepEqual(await pressAfterMove(t, 'k-peas', 'more', (s) => { s.kitchen.find((i) => i.id === 'k-peas').amount = 5; }), []);
+  t.mock.restoreAll();
+  kit.back();
+  const level = example.kitchen.find((i) => i.kind === 'level');
+  assert.deepEqual(await pressAfterMove(t, level.id, 'seg1', (s) => { s.kitchen.find((i) => i.id === level.id).level = level.level === 'none' ? 'plenty' : 'none'; }), []);
 });
 
 // A finger's press as the browser delivers it: through the list on the way down, then to the button.

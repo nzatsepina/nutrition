@@ -93,7 +93,7 @@ function buildFrame() {
   const again = h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry');
   const banner = h('div.k-banner.bar-notice', { role: 'status' });
   const list = h('div.k-list');
-  const steady = steadyList(list, '.k-row', '.k-btn, .k-seg, .k-full', renderList);
+  const steady = steadyList(list, '.k-row', renderList);
   return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list, steady };
 }
 
@@ -241,6 +241,7 @@ function row(id) {
   return {
     el,
     update(item, group, isUnsaved) {
+      el.dataset.shows = JSON.stringify([item.kind, item.amount, item.unit, item.level]);
       name.textContent = item.name;
       name.setAttribute('aria-label', `Edit ${item.name}`);
       const stands = store.standing(item);

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -222,8 +223,12 @@ func sameFigures(a, b *Dish) bool {
 
 // estimate marks the figures for what they are once a command has changed them.
 func estimate(d, was *Dish, byClaude bool) {
-	if !sameFigures(was, d) {
-		d.Estimated = byClaude && figures(d) != [5]*float64{}
+	none := figures(d) == [5]*float64{} && len(d.Vitamins) == 0
+	switch {
+	case !sameFigures(was, d):
+		d.Estimated = byClaude && !none
+	case byClaude && !maps.Equal(was.Vitamins, d.Vitamins) && (len(d.Vitamins) > 0 || none):
+		d.Estimated = !none
 	}
 }
 

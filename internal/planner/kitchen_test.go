@@ -146,6 +146,21 @@ func TestKitchenSaysEnoughOnlyWhenTheListAsksForNoneOfIt(t *testing.T) {
 	}
 }
 
+func TestKitchenItemByLevelIsEnoughWhenTheListAsksForNoneOfIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("Bread", 0, "Flour:500 g", "Flour:2 scoops")
+	h.meal(1, "Bread")
+	h.exec(`INSERT INTO kitchen (id, name, place, kind, amount, unit, level) VALUES
+		('level', 'Flour', 'pantry', 'level', NULL, '', 'none'), ('grams', 'Flour', 'pantry', 'count', 800000, 'g', NULL)`)
+	s := h.see(t, context.Background(), alex)
+	for _, k := range s.Kitchen {
+		if k.Standing != StandingEnough || len(s.Shop) > 0 {
+			t.Errorf("%s: %s, list %+v", k.ID, k.Standing, s.Shop)
+		}
+	}
+}
+
 func TestKitchenTypedAmountGoesWithTheUnitItWasShownIn(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

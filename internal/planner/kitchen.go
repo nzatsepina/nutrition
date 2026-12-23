@@ -71,7 +71,7 @@ func kitchenItems(ctx context.Context, t *transaction) ([]KitchenItem, error) {
 			if s.kind == KindLevel {
 				need = LevelSome
 				gap := slices.Index(levels, LevelSome) - slices.Index(levels, *item.Level)
-				item.Standing = standing(gap <= 0 && !short[s.key], gap <= 1)
+				item.Standing = standing(!short[s.key], gap <= 1)
 			}
 			item.Need = &need
 		}

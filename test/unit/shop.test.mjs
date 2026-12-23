@@ -330,3 +330,37 @@ test('Enter in the add form adds the item and goes no further', async () => {
   assert.equal(enter(field('Amount')), true);
   assert.equal(commands(source).length, 1);
 });
+
+const notSent = (kind, code) => Object.assign(new Error(kind), { kind, code });
+
+test('the add form waits for the answer, and stays with what was typed when refused', async () => {
+  const { source, page } = await open();
+  $('[aria-label="Add item"]', page).click();
+  const form = sheet();
+  field('Name').type('Tea');
+  field('Amount').value = '2 boxes';
+  button('Add').click();
+  assert.equal($('.bsheet-body', form).inert, true);
+  enter(field('Name'));
+  button('Add').click();
+  assert.equal(source.sends.length, 1);
+  source.sends[0].reject(Object.assign(notSent('refused', 'invalid'), { snapshot: snapshot(43) }));
+  await settle();
+  assert.equal(form.inert, undefined);
+  assert.equal($('.bsheet-body', form).inert, false);
+  assert.deepEqual([field('Name').value, field('Amount').value], [' Tea '.trim(), '2 boxes']);
+});
+
+test('the add form closes once the item is saved, or kept to be sent later', async () => {
+  for (const settleSend of [(send) => send.resolve(snapshot(43)), (send) => send.reject(notSent('unreachable'))]) {
+    const { source, page } = await open();
+    $('[aria-label="Add item"]', page).click();
+    const form = sheet();
+    field('Name').type('Tea');
+    button('Add').click();
+    assert.equal(form.inert, undefined);
+    settleSend(source.sends[0]);
+    await settle();
+    assert.equal(form.inert, true);
+  }
+});

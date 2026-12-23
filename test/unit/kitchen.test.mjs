@@ -349,3 +349,38 @@ test('a send that fails during a press leaves the button under it, and both pres
   assert.ok(retryAll() === banner);
   assert.equal(banner.detached, 0);
 });
+
+const failed = (kind, more) => Object.assign(new Error(kind), { kind, ...more });
+function addSixPack(page) {
+  $('[aria-label="Add item"]', page).click();
+  field('Name').type('Water');
+  field('Unit').type('6-pack');
+  button('Add').click();
+  return sheet();
+}
+
+test('the add form waits for the answer, and stays with what was typed when refused', async () => {
+  const { source, page } = await open();
+  const form = addSixPack(page);
+  assert.equal($('.bsheet-body', form).inert, true);
+  enter(field('Name'));
+  button('Add').click();
+  assert.equal(source.sends.length, 1);
+  source.sends[0].reject(failed('refused', { code: 'invalid', snapshot: snapshot(++revision) }));
+  await settle();
+  assert.equal(form.inert, undefined);
+  assert.equal($('.bsheet-body', form).inert, false);
+  assert.deepEqual([field('Name').value, field('Unit').value], ['Water', '6-pack']);
+  assert.equal(button('Add').disabled, false);
+});
+
+test('the add form closes once the item is saved, or kept to be sent later', async () => {
+  for (const answer of [(send) => send.resolve(snapshot(++revision)), (send) => send.reject(new Error('not reached'))]) {
+    const { source, page } = await open();
+    const form = addSixPack(page);
+    assert.equal(form.inert, undefined);
+    answer(source.sends[0]);
+    await settle();
+    assert.equal(form.inert, true);
+  }
+});

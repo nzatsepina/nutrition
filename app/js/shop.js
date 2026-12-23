@@ -71,7 +71,8 @@ function openAddSheet() {
   const lists = segmented({ options: listOptions(), value: list || 'none', onchange: (v) => { list = v; lists.classList.remove('shop-unset'); } });
   if (!list) lists.classList.add('shop-unset');
   const add = h('button.btn.primary.block', { type: 'button', onclick: submit }, 'Add');
-  const check = () => { add.disabled = !name.value.trim(); };
+  let waiting = false;
+  const check = () => { add.disabled = waiting || !name.value.trim(); };
   for (const field of [name, amount]) field.addEventListener('keydown', onEnter);
   // The form closes and gives focus back to "Add item", which the same key press would press again.
   function onEnter(e) {
@@ -92,12 +93,18 @@ function openAddSheet() {
   check();
   setTimeout(() => name.focus({ preventScroll: true }), 480);
 
-  function submit() {
+  // The form stays until the item is saved or kept to be sent later: refused, what was typed is still there.
+  async function submit() {
     const label = name.value.trim();
-    if (!label) return;
+    if (!label || waiting) return;
     const result = store.send('shop.add', { name: label, amount: amount.value.trim(), list }, { label });
     if (result.blocked) return store.blocked();
-    sheet.close();
+    waiting = sheet.body.inert = true;
+    check();
+    const saved = await result.saved;
+    waiting = sheet.body.inert = false;
+    check();
+    if (saved || store.isUnsaved(`shop:${label}`)) sheet.close();
   }
 }
 

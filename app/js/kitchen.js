@@ -381,35 +381,38 @@ function openItemSheet(id, typed = '') {
   if (!seed) setTimeout(() => name.focus({ preventScroll: true }), 480);
 
   function submit() {
+    if (waiting) return;
     const label = draft.name.trim();
     let result = null;
+    const item = seed?.id ?? store.newId();
     const changed = seed && changes(seed, draft);
     if (seed) {
       if (Object.keys(changed).length) result = store.send('kitchen.update', { id: seed.id, ...changed }, { label });
     } else {
       const counted = draft.kind === 'count';
       result = store.send('kitchen.create', {
-        id: store.newId(), name: label, place: draft.place, useSoon: draft.useSoon, kind: draft.kind,
+        id: item, name: label, place: draft.place, useSoon: draft.useSoon, kind: draft.kind,
         ...(counted ? { amount: quantity(draft.amount), unit: draft.unit.trim() } : { level: 'some' }),
       }, { label });
     }
     if (result?.blocked) return store.blocked();
-    if (changed && 'was' in changed) return answer(result);
-    sheet.close();
+    if (!result) return sheet.close();
+    return answer(result, item);
   }
 
-  // The form stays until the server has taken the typed amount, or says the item's has moved on.
-  async function answer(result) {
-    waiting = true;
+  // The form stays until the change is saved or kept to be sent later: refused, what was typed is still there.
+  async function answer(result, item) {
+    waiting = sheet.body.inert = true;
     check();
     let code = '';
-    const stop = store.onNotice((n) => { code = n.code; });
+    const stop = store.onNotice((n) => { code = n.code ?? code; });
     const saved = await result.saved;
     stop();
-    waiting = false;
+    waiting = sheet.body.inert = false;
     if (closed) return;
-    if (saved || code !== 'changed') return sheet.close();
+    if (saved || store.isUnsaved(`stock:${item}`)) return sheet.close();
     check();
+    if (code !== 'changed') return;
     unwatch ??= store.subscribe(showPresent);
     showPresent();
   }

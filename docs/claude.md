@@ -38,6 +38,8 @@ connector, enter `https://meals.example.com/mcp`, keep the detected sign-in, add
 one custom connector. On Team and Enterprise an owner adds it for the organisation first. The current screens are
 in [Claude's guide](https://claude.com/docs/connectors/custom/add-unlisted).
 
+In Claude Code, run `claude mcp add --transport http meals https://meals.example.com/mcp`, then `/mcp` to sign in.
+
 ## What Claude can do
 
 - Read last week, this week and next week, a day's totals, dishes, the shopping list, the kitchen, everyone's daily

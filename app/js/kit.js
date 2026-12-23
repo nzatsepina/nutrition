@@ -503,6 +503,13 @@ function onHash() {
 }
 
 export function startRouting() {
+  // A held key repeats, and focus goes back to what opened a form as it closes: the repeats would
+  // press that again.
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.repeat || e.target.localName === 'textarea') return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   addEventListener('hashchange', onHash);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;

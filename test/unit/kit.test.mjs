@@ -443,6 +443,26 @@ test('the address of a sheet that nothing can reopen opens the home screen and s
   assert.deepEqual([showing(), where()], [[], [0, '']]);
 });
 
+test('a held Enter presses nothing again until it is let go, and still breaks lines in a text', async (t) => {
+  const capturing = [];
+  const listen = () => {
+    const add = globalThis.addEventListener;
+    globalThis.addEventListener = (type, fn, capture) => { if (capture) capturing.push(fn); else add(type, fn); };
+  };
+  const { kit } = await start(t);
+  listen();
+  kit.startRouting();
+  const swallowed = (key, repeat, localName = 'button') => {
+    let kept = false;
+    for (const fn of capturing) fn({ key, repeat, target: { localName }, preventDefault: () => { kept = true; }, stopPropagation() {} });
+    return kept;
+  };
+  assert.deepEqual(
+    [swallowed('Enter', false), swallowed('Enter', true), swallowed('Enter', true, 'input'), swallowed('Enter', true, 'textarea'), swallowed('a', true, 'input')],
+    [false, true, true, false, false],
+  );
+});
+
 test('a link to a sheet leaves one step for it and one for its page', async (t) => {
   const { showing, go, back } = await app(t);
   await go('add');

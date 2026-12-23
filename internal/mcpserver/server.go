@@ -34,6 +34,13 @@ func New(p *planner.Planner, log *slog.Logger) http.Handler {
 		DisableLocalhostProtection: true,
 	})
 	joined := web.SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Admitted is joined, though no tool is ever called: the first to join is the admin.
+		// Asking for the revision signs the person in and reads nothing else of theirs.
+		if _, _, err := p.Revision(r.Context(), web.Email(r.Context())); err != nil {
+			log.Error("mcp sign-in failed", "err", err)
+			http.Error(w, "Something went wrong in the app.", http.StatusInternalServerError)
+			return
+		}
 		if isList(r) {
 			http.Error(w, "Send one call in each request.", http.StatusBadRequest)
 			return

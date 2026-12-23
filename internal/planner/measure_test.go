@@ -261,6 +261,14 @@ func TestCommonVegetablesAreKeptInTheFridgeAndTheSpiceIsNot(t *testing.T) {
 			t.Errorf("%s is kept in the fridge", name)
 		}
 	}
+	for _, name := range []string{"Pickled beetroot", "Pickled cucumbers", "Roasted red peppers", "Roasted peppers"} {
+		if got := placeOf(name, ""); got != PlacePantry {
+			t.Errorf("%s is kept in %q", name, got)
+		}
+	}
+	if got := placeOf("Roasted chicken", ""); got != PlaceFridge {
+		t.Errorf("roasted meat is kept in %q", got)
+	}
 	if got := placeOf("Carrots", "can"); got != PlacePantry {
 		t.Errorf("a can of carrots is kept in %q", got)
 	}

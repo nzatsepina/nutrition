@@ -4,6 +4,7 @@ import (
 	"iter"
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/nzatsepina/nutrition/internal/amount"
@@ -26,16 +27,13 @@ var known = map[string]int64{
 // kept says where a food is kept, by the end of its name as amount.Key writes it. The foods of known
 // that are not here are kept in the pantry.
 var kept = byPlace(map[string][]string{
-	PlaceFridge: {
+	PlaceFridge: append([]string{
 		"milk", "buttermilk", "kefir", "yoghurt", "yogurt", "cream", "crème fraîche", "butter", "cheese", "cheddar", "feta",
 		"mozzarella", "parmesan", "egg", "tofu",
 		"meat", "beef", "pork", "lamb", "veal", "chicken", "turkey", "duck", "mince", "breast", "thigh", "drumstick", "fillet",
 		"steak", "chop", "bacon", "ham", "sausage", "fish", "salmon", "cod", "trout", "prawn", "shrimp",
 		"salad", "salad leaf", "lettuce", "rocket", "spinach", "green bean", "parsley", "coriander", "basil", "dill", "mint", "chive",
-		"broccoli", "cauliflower", "cabbage", "brussel sprout", "kale", "chard", "pak choi", "celery", "celeriac", "leek",
-		"fennel", "asparagus", "carrot", "parsnip", "beetroot", "radish", "cucumber", "courgette", "zucchini", "aubergine",
-		"eggplant", "mushroom", "bell pepper", "red pepper", "green pepper", "yellow pepper", "orange pepper",
-	},
+	}, vegetables...),
 	PlaceFreezer: {"ice cream"},
 	PlacePantry: {
 		"coconut milk", "coconut cream", "condensed milk", "evaporated milk", "cocoa butter",
@@ -46,6 +44,13 @@ var kept = byPlace(map[string][]string{
 		"ground coriander", "ground ginger", "bay leaf",
 	},
 })
+
+// vegetables are kept in the fridge, unless pickled or roasted into a jar.
+var vegetables = []string{
+	"broccoli", "cauliflower", "cabbage", "brussel sprout", "kale", "chard", "pak choi", "celery", "celeriac", "leek",
+	"fennel", "asparagus", "carrot", "parsnip", "beetroot", "radish", "cucumber", "courgette", "zucchini", "aubergine",
+	"eggplant", "mushroom", "bell pepper", "red pepper", "green pepper", "yellow pepper", "orange pepper",
+}
 
 // keptAs says it by one word anywhere in the name or the unit, whatever the food.
 var keptAs = byPlace(map[string][]string{
@@ -66,12 +71,17 @@ func byPlace(words map[string][]string) map[string]string {
 
 // placeOf is where a food bought in a unit is kept, and empty where its name does not say.
 func placeOf(name, unit string) string {
-	for _, word := range wordPattern.FindAllString(amount.Key(name+" "+unit), -1) {
+	words := wordPattern.FindAllString(amount.Key(name+" "+unit), -1)
+	for _, word := range words {
 		if place, ok := keptAs[word]; ok {
 			return place
 		}
 	}
+	jarred := slices.Contains(words, "pickled") || slices.Contains(words, "roasted")
 	for end := range endings(name) {
+		if jarred && slices.Contains(vegetables, end) {
+			return PlacePantry
+		}
 		if place, ok := kept[end]; ok {
 			return place
 		}
@@ -81,6 +91,9 @@ func placeOf(name, unit string) string {
 	}
 	// The plural is the vegetable, which amount.Key cannot tell from the spice.
 	if strings.HasSuffix(strings.TrimSpace(food(strings.ToLower(name))), "peppers") {
+		if jarred {
+			return PlacePantry
+		}
 		return PlaceFridge
 	}
 	return ""

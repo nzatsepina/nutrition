@@ -67,6 +67,10 @@ func TestRead(t *testing.T) {
 		{"500 Gr", Quantity{500_000, Mass, "g"}},
 		{"1 kilo", Quantity{1_000_000, Mass, "kg"}},
 		{"2 kilograms", Quantity{2_000_000, Mass, "kg"}},
+		{"1 gramme", Quantity{1000, Mass, "g"}},
+		{"500 grammes", Quantity{500_000, Mass, "g"}},
+		{"1 kilogramme", Quantity{1_000_000, Mass, "kg"}},
+		{"2 kilogrammes", Quantity{2_000_000, Mass, "kg"}},
 		{"1 litre", Quantity{1_000_000, Volume, "l"}},
 		{"1.5 liters, warm", Quantity{1_500_000, Volume, "l"}}, //nolint:misspell // as it may be typed
 		{"2 ltr", Quantity{2_000_000, Volume, "l"}},

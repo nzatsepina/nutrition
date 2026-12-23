@@ -35,8 +35,8 @@ var units = map[string]struct {
 	name, family string
 	factor       uint64
 }{
-	"g": {"g", Mass, 1}, "gr": {"g", Mass, 1}, "gm": {"g", Mass, 1}, "gram": {"g", Mass, 1},
-	"kg": {"kg", Mass, 1000}, "kilo": {"kg", Mass, 1000}, "kilogram": {"kg", Mass, 1000},
+	"g": {"g", Mass, 1}, "gr": {"g", Mass, 1}, "gm": {"g", Mass, 1}, "gram": {"g", Mass, 1}, "gramme": {"g", Mass, 1},
+	"kg": {"kg", Mass, 1000}, "kilo": {"kg", Mass, 1000}, "kilogram": {"kg", Mass, 1000}, "kilogramme": {"kg", Mass, 1000},
 	"ml": {"ml", Volume, 1}, "millilitre": {"ml", Volume, 1}, "milliliter": {"ml", Volume, 1}, //nolint:misspell // as it may be typed
 	"cl": {"cl", Volume, 10}, "dl": {"dl", Volume, 100},
 	"l": {"l", Volume, 1000}, "ltr": {"l", Volume, 1000}, "litre": {"l", Volume, 1000}, "liter": {"l", Volume, 1000}, //nolint:misspell // as it may be typed

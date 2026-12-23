@@ -292,3 +292,12 @@ test('there is no arrow to another week while this one did not load', async () =
   assert.match(sheet.textContent, /This week didn’t load/);
   assert.equal(labelled('Next week'), undefined);
 });
+
+test('a first load that failed is said on the two tiles, which fill in once it works', async () => {
+  await open();
+  await store.start({ load: async () => { throw new Error('unreachable'); }, listen: () => () => {} });
+  const tiles = () => control('shop').textContent + control('kitchen').textContent;
+  assert.match(tiles(), /Shopping.*Did not load.*Kitchen.*Did not load/);
+  await open();
+  assert.doesNotMatch(tiles(), /Did not load/);
+});

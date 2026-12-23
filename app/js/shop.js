@@ -8,6 +8,7 @@ let page = null;
 let stopListening = null;
 let ui = null;
 let notice = null; // in the page's bar
+let failed = null; // what stands for a first load that failed
 let drawn = []; // what the page on screen was drawn from
 const SHORT = { market: 'Market', delivery: 'Delivery', topup: 'Top-up' };
 
@@ -427,12 +428,14 @@ function render() {
   if (!page) return;
   const state = store.getState();
   const { shop, lists, today } = state.snapshot;
-  const from = [state.ready.shop, shop, lists, today, state.online, state.unsaved];
+  const from = [state.ready.shop, state.ready.plan, shop, lists, today, state.online, state.unsaved];
   if (from.every((v, i) => v === drawn[i])) return;
   drawn = from;
   if (!state.ready.shop) {
     ui = null;
-    page.body.replaceChildren(skeleton());
+    // The plan says whether the first load failed: nothing else does.
+    if (state.ready.plan === 'error') arrange(page.body, [failed]);
+    else page.body.replaceChildren(skeleton());
     return;
   }
   if (!ui) {
@@ -510,6 +513,8 @@ export function openShop() {
   return page;
 }
 
+  // Built once, so that a press on its button is not lost to a redraw.
+  failed = unloaded('Shopping did not load', () => store.reload());
 export function mount() {
   register('shop', openShop);
   register('shop-add', () => { openShop(); openAddSheet(); });

@@ -165,7 +165,8 @@ store.onNotice(({ message }) => kit.toast(message));
 shop.mount();
 
 beforeEach((t) => t.mock.timers.enable({ apis: ['setTimeout'] }));
-afterEach(() => { kit.back(); $$('.bsheet').forEach((el) => el.remove()); });
+// A message left on screen would hold the next test's back, the clock that ends it being gone.
+afterEach(() => { kit.back(); for (const el of [...$$('.bsheet'), ...$$('.toast')]) el.remove(); });
 
 async function open(change) {
   const source = fakeSource();
@@ -833,4 +834,17 @@ test('a click with no press of its own is not sent to where an earlier one was',
   clock.now += 1000;
   up(list, item(page, order[0]));
   assert.equal(checked(page, order[0]), 'true');
+});
+
+test('a shopping list whose first load failed says so and fills in once a retry works', async () => {
+  const source = fakeSource();
+  source.load = async () => { throw Object.assign(new Error('lost'), { kind: 'unreachable' }); };
+  await store.start(source);
+  const page = shop.openShop().body;
+  assert.match(page.textContent, /Shopping did not load/);
+  source.load = async () => source.next;
+  $$('button', page).find((b) => b.textContent === 'Try again').click();
+  await settle();
+  assert.doesNotMatch(page.textContent, /did not load/);
+  assert.equal($$('.shop-item', page).length, source.next.shop.length);
 });

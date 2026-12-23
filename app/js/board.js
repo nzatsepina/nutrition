@@ -322,10 +322,14 @@ const bar = (width, height) => h('i.bone', { style: { width, height } });
 function shopDoor(st) {
   const ready = st.ready.shop;
   const { done, total } = store.shopProgress();
-  return door('shop', 'Shopping', 'cart', 'shop', [ready, done, total], () => {
+  const failed = !ready && st.ready.plan === 'error';
+  return door('shop', 'Shopping', 'cart', 'shop', [ready, failed, done, total], () => {
+    if (failed) return notLoaded();
     if (!ready) return [bar('60%', '30px'), bar('100%', '8px')];
     if (!total) return h('span.bd-door-none', 'Nothing to buy');
     return [h('div.bd-door-val', h('b', done), ` of ${total}`), h('div.track', h('i', { style: { width: `${(done / total) * 100}%` } }))];
+// The plan says whether the first load failed: nothing else does.
+const notLoaded = () => h('span.bd-door-none', 'Did not load');
   });
 }
 
@@ -334,7 +338,9 @@ function kitchenDoor(st) {
   const items = st.snapshot.kitchen.length;
   const missing = store.missingCount();
   const soon = store.kitchenGroups().useSoon.length;
-  return door('kitchen', 'Kitchen', 'fridge', 'kitchen', [ready, !items, missing, soon], () => {
+  const failed = !ready && st.ready.plan === 'error';
+  return door('kitchen', 'Kitchen', 'fridge', 'kitchen', [ready, failed, !items, missing, soon], () => {
+    if (failed) return notLoaded();
     if (!ready) return [bar('60%', '30px'), bar('80%', '14px')];
     if (!items) return h('span.bd-door-none', 'No items');
     return [h('div.bd-door-val', h('b', missing), ' to buy'), h('div.bd-door-sub', `${soon} to use soon`)];

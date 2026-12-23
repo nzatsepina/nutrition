@@ -313,3 +313,18 @@ test('after the sign-in runs out, every action in the kitchen asks for a reload'
   });
   asked('remove', () => { edit(page, 'k-beet'); button('Remove').click(); });
 });
+
+// Whether the key press was kept from going on to whatever has focus once the form is gone.
+function enter(el) {
+  let kept = false;
+  for (const fn of el.listeners.keydown) fn({ key: 'Enter', preventDefault: () => { kept = true; } });
+  return kept;
+}
+
+test('Enter in the add form adds the item and goes no further', async () => {
+  const { source, page } = await open();
+  $('[aria-label="Add item"]', page).click();
+  field('Name').type('Flour');
+  assert.equal(enter(field('Unit')), true);
+  assert.equal(commands(source).length, 1);
+});

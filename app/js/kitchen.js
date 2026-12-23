@@ -322,7 +322,12 @@ function openItemSheet(id, typed = '') {
     ],
   });
   check();
-  for (const field of [name, unit, qty]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !save.disabled) submit(); });
+  // The form closes and gives focus back to what opened it, which the same key press would press again.
+  for (const field of [name, unit, qty]) field.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!save.disabled) submit();
+  });
   if (!seed) setTimeout(() => name.focus({ preventScroll: true }), 480);
 
   function submit() {

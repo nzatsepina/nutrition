@@ -72,7 +72,13 @@ function openAddSheet() {
   if (!list) lists.classList.add('shop-unset');
   const add = h('button.btn.primary.block', { type: 'button', onclick: submit }, 'Add');
   const check = () => { add.disabled = !name.value.trim(); };
-  for (const field of [name, amount]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+  for (const field of [name, amount]) field.addEventListener('keydown', onEnter);
+  // The form closes and gives focus back to "Add item", which the same key press would press again.
+  function onEnter(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    submit();
+  }
   const sheet = openSheet({
     title: 'Add an item',
     route: 'shop-add',

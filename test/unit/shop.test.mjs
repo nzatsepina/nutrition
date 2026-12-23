@@ -221,30 +221,21 @@ test('a dish that needs a food more than once is one line, with each of its days
   ]);
 });
 
-test('removing an addition from a food the plan needs says that the food stays', async () => {
-  const { source, page } = await open((s) => { Object.assign(s.shop[0], { added: true, addedAmount: '' }); });
-  options(page, 'r-beef');
-  button('Remove').click();
-  source.sends[0].resolve(snapshot(++revision));
-  await settle();
-  assert.match(said(), /Beef stays on the list/);
-  $$('.toast').at(-1).remove();
-  options(page, 'r-coffee');
-  button('Remove').click();
-  source.sends[1].resolve(snapshot(++revision, (s) => { s.shop = s.shop.filter((r) => r.row !== 'r-coffee'); }));
-  await settle();
-  assert.match(said(), /Coffee removed/);
-});
-
-test('a food the kitchen covers is said to be removed, and undoing puts it back on its list', async () => {
+test('removing an addition says so at once, before the server answers, and Undo works right away', async () => {
   const { source, page } = await open((s) => { Object.assign(s.shop[0], { added: true, addedAmount: '1 kg', list: 'market' }); });
   options(page, 'r-beef');
   button('Remove').click();
-  source.sends[0].resolve(snapshot(++revision, (s) => { s.shop = s.shop.filter((r) => r.row !== 'r-beef'); }));
-  await settle();
-  assert.match(said(), /Beef removed/);
+  // Whether the food stays on the list is not known yet, so nothing is claimed about it.
+  assert.match(said(), /Addition removed/);
+  assert.doesNotMatch(said(), /stays/);
   $$('.toast-action').at(-1).click();
-  assert.deepEqual(commands(source)[1], ['shop.add', { name: 'Beef', amount: '1 kg', list: 'market' }]);
+  source.sends[0].resolve(snapshot(++revision));
+  await settle();
+  assert.deepEqual(commands(source)[1], ['shop.add', { name: 'Beef', amount: '1 kg', list: '' }]);
+  $$('.toast').at(-1).remove();
+  options(page, 'r-coffee');
+  button('Remove').click();
+  assert.match(said(), /Coffee removed/);
 });
 
 test('an amount may be missing or be only words', async () => {

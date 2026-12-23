@@ -268,7 +268,8 @@ function openRowSheet(key) {
     if (store.send('shop.remove', { row: key }, { label: now.name }).blocked) return store.blocked();
     sheet.close();
     const undo = () => { if (store.send('shop.add', again, { label: again.name }).blocked) store.blocked(); };
-    toast(`${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
+    // A row the plan needs stays, so it is only the addition that went.
+    toast(now.needs.length ? `Addition removed, ${again.name} stays on the list` : `${again.name} removed`, { action: { label: 'Undo', onclick: undo } });
   }
 }
 

@@ -220,6 +220,16 @@ test('a dish that needs a food more than once is one line, with each of its days
   ]);
 });
 
+test('removing an addition from a food the plan needs says that the food stays', async () => {
+  const { page } = await open((s) => { Object.assign(s.shop[0], { added: true, addedAmount: '' }); });
+  options(page, 'r-beef');
+  button('Remove').click();
+  assert.match(said(), /Beef stays on the list/);
+  options(page, 'r-coffee');
+  button('Remove').click();
+  assert.match(said(), /Coffee removed/);
+});
+
 test('an amount may be missing or be only words', async () => {
   const { page } = await open((s) => { Object.assign(s.shop[0], { amount: '', unit: '', buy: '' }); Object.assign(s.shop[2], { amount: 'a pinch', unit: '', buy: 'a pinch' }); });
   assert.equal($('.shop-qty', item(page, 'r-beef')).textContent, '');

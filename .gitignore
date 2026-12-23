@@ -3,3 +3,8 @@ dist/
 .env
 *.key
 *.pem
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+backups/

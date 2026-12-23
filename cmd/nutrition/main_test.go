@@ -192,13 +192,44 @@ func TestAStopEndsOpenStreams(t *testing.T) {
 	}
 }
 
-func TestWithoutItsAudienceClaudeIsRefusedAndTheSiteWorks(t *testing.T) {
+const hello = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}` //nolint:misspell // the protocol's own spelling
+
+func TestClaudeSavesWhatThePageThenShows(t *testing.T) {
 	t.Parallel()
-	app := start(t, t.TempDir(), map[access.Part]string{access.Site: audiences[access.Site]})
-	if status, body := app.ask(t, http.MethodPost, "/mcp", access.MCP, `{}`); status != http.StatusForbidden || len(body) != 0 {
-		t.Errorf("without an audience: %d %s", status, body)
+	app := start(t, t.TempDir(), audiences)
+	if status, body := app.ask(t, http.MethodPost, "/mcp", access.MCP, hello); status != http.StatusOK {
+		t.Fatalf("hello: %d %s", status, body)
 	}
-	app.state(t)
+	status, body := app.ask(t, http.MethodPost, "/mcp", access.MCP,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_dish","arguments":{"name":"Lentil soup"}}}`)
+	if status != http.StatusOK || strings.Contains(string(body), `"isError":true`) {
+		t.Fatalf("adding a dish: %d %s", status, body)
+	}
+	if s := app.state(t); len(s.Dishes) != 1 || s.Dishes[0].Name != "Lentil soup" {
+		t.Errorf("the page sees %+v", s.Dishes)
+	}
+	// A stream held open here would hold up the stop.
+	if status, _ := app.ask(t, http.MethodGet, "/mcp", access.MCP, ""); status != http.StatusMethodNotAllowed {
+		t.Errorf("a GET got %d", status)
+	}
+	if err := app.stop(); err != nil {
+		t.Errorf("stopped with %v", err)
+	}
+}
+
+func TestClaudeIsRefusedTheSitesProofAndWhereNoAudienceIsSet(t *testing.T) {
+	t.Parallel()
+	with := start(t, t.TempDir(), audiences)
+	without := start(t, t.TempDir(), map[access.Part]string{access.Site: audiences[access.Site]})
+	for name, c := range map[string]struct {
+		app  running
+		part access.Part
+	}{"the site's proof": {with, access.Site}, "no audience": {without, access.MCP}} {
+		if status, body := c.app.ask(t, http.MethodPost, "/mcp", c.part, hello); status != http.StatusForbidden || len(body) != 0 {
+			t.Errorf("%s: %d %s", name, status, body)
+		}
+	}
+	without.state(t) // the site goes on working
 }
 
 func TestADataFolderThatCannotBeUsedStopsTheStart(t *testing.T) {

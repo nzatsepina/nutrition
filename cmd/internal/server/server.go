@@ -15,6 +15,7 @@ import (
 	"github.com/nzatsepina/nutrition/app"
 	"github.com/nzatsepina/nutrition/internal/access"
 	"github.com/nzatsepina/nutrition/internal/api"
+	"github.com/nzatsepina/nutrition/internal/mcpserver"
 	"github.com/nzatsepina/nutrition/internal/planner"
 	"github.com/nzatsepina/nutrition/internal/store"
 	"github.com/nzatsepina/nutrition/internal/web"
@@ -53,7 +54,7 @@ func Run(ctx context.Context, o Options) (err error) {
 
 	p := planner.New(db, time.Now)
 	a := api.New(p, o.Log)
-	handler := web.New(app.Files, o.Check, o.Log, web.Handlers{API: a})
+	handler := web.New(app.Files, o.Check, o.Log, web.Handlers{API: a, MCP: mcpserver.New(p, o.Log)})
 	if o.Front != nil {
 		handler = o.Front(handler)
 	}

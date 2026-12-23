@@ -81,6 +81,21 @@ func TestTheAppModeSavesInTheNamedFolderForWhoeverTheHeaderNames(t *testing.T) {
 	if got, _ := name(t, address, "sam@example.com"); got != "Sam" {
 		t.Errorf("the header signed in %q", got)
 	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address+"/mcp", strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)) //nolint:misspell // the protocol's own spelling
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("Claude got %d", resp.StatusCode)
+	}
 	stop()
 	if _, err := os.Stat(filepath.Join(data, "nutrition.db")); err != nil {
 		t.Fatal(err)

@@ -52,8 +52,9 @@ You need a server with Docker, and a domain on Cloudflare with a `cloudflared` t
        }
    }
    ```
-   If nginx or `cloudflared` runs in a container, `127.0.0.1` is that container: put it on a Docker network with
-   the app and use `nutrition:8080`.
+   If nginx runs in a container, join it to the `nutrition_default` network, use `nutrition:8080` and change the
+   `listen` line to `listen 80;`. A `cloudflared` container must share a Docker network with nginx, since its own
+   `127.0.0.1` is only itself.
 
 The server must reach the team's host over HTTPS, for the keys the proofs are signed with. That is the only call
 the app makes, and it honours `HTTPS_PROXY`.
@@ -99,7 +100,12 @@ cosign verify ghcr.io/nzatsepina/nutrition:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Or build it yourself: `docker build -t nutrition .`
+Or build it yourself, under the name the compose file runs, then run `up -d` as in step 3.
+`docker compose pull` would replace your build with the published image.
+
+```sh
+docker build -t ghcr.io/nzatsepina/nutrition:latest .
+```
 
 ## Work on it
 

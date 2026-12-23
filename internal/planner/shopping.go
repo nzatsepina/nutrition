@@ -225,7 +225,10 @@ func (r *shopRow) listed(kitchen []stock, choices map[string]string) (ShopRow, b
 	switch {
 	case r.numbered:
 		if !wanted {
-			q = r.bought()
+			// Purchases that stand for nothing any more make no row of their own.
+			if q = r.bought(); q.Milli == 0 {
+				return ShopRow{}, false
+			}
 		}
 		row.Amount, row.Unit, _ = strings.Cut(q.String(), " ")
 	default:
@@ -449,6 +452,11 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 			total := q
 			// What was just typed is what is left to buy, on top of what is bought already.
 			if known {
+				if len(r.needs) == 0 {
+					if err := unclaim(ctx, t, r); err != nil {
+						return false, err
+					}
+				}
 				total, _ = amount.Add(q, r.bought())
 			}
 			next.amount, next.unit = exact(total)
@@ -474,6 +482,32 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 		moved, err := chooseList(ctx, t, name, key, a.List, s.choices)
 		return changed || moved, err
 	})
+}
+
+// unclaim cuts what the purchases of a row nothing needs count as bought down to what was added.
+// The rest was bought for meals that are gone, and would otherwise be asked for again on untick.
+func unclaim(ctx context.Context, t *transaction, r *shopRow) error {
+	excess := r.bought()
+	if r.added != nil {
+		asked, _ := joined(r.added.amount, r.added.unit)
+		excess, _ = amount.Sub(excess, asked)
+	}
+	for i := len(r.open) - 1; i >= 0 && excess.Milli > 0; i-- {
+		p := &r.open[i]
+		q, ok := p.quantity()
+		if !ok {
+			continue
+		}
+		cut := min(q.Milli, excess.Milli)
+		q.Milli -= cut
+		excess.Milli -= cut
+		p.amount, p.unit = exact(q)
+		if _, err := t.ExecContext(ctx, "UPDATE purchase SET amount = ?, unit = ? WHERE id = ?",
+			p.amount, p.unit, p.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func shopRemove(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {

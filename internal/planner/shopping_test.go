@@ -699,6 +699,43 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "tick Eggs/some", list: "x Eggs some topup; - Eggs 2 topup", kitchen: "Eggs fridge plenty; Eggs fridge 0"},
 			},
 		},
+		"what was bought for a meal since unplanned is no part of what is added": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "unplan Stew", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "add Flour delivery 300 g", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "untick Flour", list: "-+ Flour 300 g delivery"},
+			},
+		},
+		"the close of a purchase for an unplanned meal leaves what was added after": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "unplan Stew", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "add Flour delivery 300 g", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "wait 3", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 500 g"},
+			},
+		},
+		"of what was bought for more than was added, only that much stays added": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "add Flour delivery 300 g", list: "-+ Flour 500 g delivery"},
+				{do: "tick Flour", list: "x+ Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "unplan Stew", list: "x+ Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "add Flour delivery 200 g", list: "-+ Flour 200 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "untick Flour", list: "-+ Flour 500 g delivery"},
+			},
+		},
+		"removing what was added after an unplanned meal leaves no empty row": {
+			func(h *home) { h.dish("Stew", 0, "Flour:500 g"); h.meal(1, "Stew") },
+			[]step{
+				{do: "tick Flour", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "unplan Stew", list: "x Flour 500 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "add Flour delivery 300 g", list: "-+ Flour 300 g delivery", kitchen: "Flour pantry 500 g"},
+				{do: "remove Flour", kitchen: "Flour pantry 500 g"},
+			},
+		},
 		"a row the list no longer has cannot be moved": {
 			func(*home) {},
 			[]step{

@@ -84,6 +84,7 @@ const pastEpochs = new Set();
 let holds = 0;
 let holdTimer = 0;
 let listening = false;
+let leaving = false; // another person signed in and a reload is on its way: this page acts for nobody
 
 export const getState = () => state;
 export function subscribe(fn) {
@@ -149,6 +150,7 @@ export function start(from) {
   holds = 0;
   clearTimeout(holdTimer);
   holdTimer = 0;
+  leaving = false;
   const { route, flag } = parseHash(globalThis.location?.hash);
   Object.assign(state, { route, flag, online: true, expired: false, changedMeals: [], undo: null });
   listenToWindow();
@@ -234,6 +236,7 @@ function expire() {
 }
 
 function receive(snapshot, byOthers) {
+  if (leaving) return;
   const latest = incoming ?? server;
   // Another person's snapshot is always taken, and at once.
   const other = !!latest && !!snapshot && snapshot.me.id !== latest.me.id;
@@ -260,10 +263,11 @@ function flush() {
   queue = queue.filter((c) => !c.done);
   const changedPerson = !!owner && !!server?.me?.id && server.me.id !== owner;
   if (changedPerson) {
+    leaving = !!globalThis.location?.reload;
     forgetPerson();
     mark = false;
   }
-  const adopted = server?.me?.id && server.me.id !== owner;
+  const adopted = !leaving && server?.me?.id && server.me.id !== owner;
   if (adopted) adopt(server.me.id);
   let changed = recompute();
   if (mark) changed = markChanged(before) || changed;
@@ -474,11 +478,12 @@ function keyOf(type, a) {
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 export const isOffline = () => !state.online;
-export const canChange = (kind) => !state.expired && (state.online || OFFLINE_OK.includes(kind));
+export const canChange = (kind) => !leaving && !state.expired && (state.online || OFFLINE_OK.includes(kind));
 export const isUnsaved = (key) => state.unsaved.some((e) => e.key === key);
 
 // For an action that cannot be done now: says why and returns true. False when it can go ahead.
 export function blocked() {
+  if (leaving) return true;
   if (state.online && !state.expired) return false;
   notice(state.expired ? EXPIRED : { kind: 'offline', message: 'Needs a connection' });
   return true;
@@ -618,6 +623,7 @@ function enqueue(changes) {
 }
 
 function pump() {
+  if (leaving) return Promise.resolve();
   if (sending) return sending;
   dropStale();
   // Telling of one given up may have started the loop. Until a snapshot names the person, what
@@ -686,6 +692,7 @@ function pump() {
 // Sends again what was not saved. `done` settles to {ok, saved, pending} once the answers are in;
 // the other fields are what is known at once.
 export function retry() {
+  if (leaving) return { ok: false, saved: 0, pending: 0, done: Promise.resolve({ ok: false, saved: 0, pending: 0 }) };
   const waiting = queue.filter((c) => c.failed && !c.done);
   const reachable = state.online && !!owner;
   if (reachable) for (const c of waiting) c.failed = false;

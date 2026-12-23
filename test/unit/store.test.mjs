@@ -840,3 +840,28 @@ test('a screen that cannot act now is told why, a sign-in that ran out before a 
   assert.equal(notices.at(-1).kind, 'expired');
   assert.match(notices.at(-1).message, /sign in/);
 });
+
+test('a page that has asked for a reload sends nothing as the new person', async () => {
+  const page = await open();
+  const { store, source, notices } = page;
+  location.reload = () => {};
+  const uploads = [];
+  source.upload = async (file, person) => { uploads.push(person); return snapshot(43); };
+  const waiting = store.send('me.profile', { name: 'Alex' });
+  // A picture picked before the change is ready to send only after it.
+  const shrunk = Promise.withResolvers();
+  const picture = shrunk.promise.then(() => store.uploadPicture({}));
+  comeBack(page);
+  source.loads.at(-1).resolve(robins(42));
+  await settle();
+  assert.equal(await waiting.saved, false);
+  assert.equal(store.send('me.profile', { name: 'Alex A' }).blocked, true);
+  assert.equal(store.toggleTick('r-beef').blocked, true);
+  assert.equal((await store.retry().done).ok, false);
+  shrunk.resolve();
+  assert.equal((await picture).ok, false);
+  assert.equal(store.blocked(), true);
+  source.sends[0].resolve(snapshot(43));
+  await settle();
+  assert.deepEqual([uploads, source.sends.length, notices], [[], 1, []]);
+});

@@ -11,7 +11,7 @@
 //   open(route)                    opens what 'name/a/b' names, in place of anything closing now
 //   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
-//   toast(message, { action: { label, onclick }, duration })
+//   toast(message, { action: { label, onclick }, duration, news })
 //   register(name, fn)             hash route '#name/a/b' calls fn(['a', 'b'])
 //   stepOnly(route)                a sheet's route that only its own screen can open
 //   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
@@ -436,13 +436,26 @@ export function popover(anchor, items, { route } = {}) {
 }
 
 let toasts = null;
-let toastTimer = 0;
-let toastClose = null;
+let current = null; // the message on screen
+const waiting = []; // those that wait for a message with a button to have had its time
 
-export function toast(message, { action, duration = 5000 } = {}) {
+// A message with a button keeps its place for its full time, so that what it offers is not lost, unless
+// the next one brings a button of its own. `news` is one the person did not ask for, which waits too.
+export function toast(message, { action, duration = 5000, news = false } = {}) {
+  const next = { message, action, duration, news };
+  if (!current?.action || !current.el.isConnected || current.message === message || (action && !news)) return show(next);
+  // As on screen, one without a button gives way to the next, and nothing is said twice.
+  const stale = waiting.findIndex((w) => !w.action || w.message === message);
+  if (stale >= 0) waiting.splice(stale, 1);
+  waiting.push(next);
+}
+
+function show({ message, action, duration }) {
   if (!toasts) { toasts = h('div.toasts', { role: 'status' }); shell.layer.append(toasts); }
-  toastClose?.();
-  const el = h('div.toast', h('span', message), action && h('button.toast-action', { type: 'button', onclick: () => { action.onclick?.(); close(); } }, action.label));
+  current?.close();
+  // Closed before the button acts, so that what that says does not wait behind it.
+  const press = () => { close(); action.onclick?.(); next(); };
+  const el = h('div.toast', h('span', message), action && h('button.toast-action', { type: 'button', onclick: press }, action.label));
   toasts.append(el);
   el.getBoundingClientRect();
   el.classList.add('on');
@@ -450,15 +463,16 @@ export function toast(message, { action, duration = 5000 } = {}) {
   async function close() {
     if (!open) return;
     open = false;
-    clearTimeout(toastTimer);
+    current = null;
+    clearTimeout(timer);
     el.inert = true;
     el.classList.remove('on');
     await wait(300);
     el.remove();
   }
-  toastClose = close;
-  toastTimer = setTimeout(close, duration);
-  return { close };
+  const next = () => { if (!current && waiting.length) show(waiting.shift()); };
+  current = { message, action, el, close };
+  const timer = setTimeout(() => { close(); next(); }, duration);
 }
 
 /* ---------- what did not load ---------- */

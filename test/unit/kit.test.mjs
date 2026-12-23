@@ -111,7 +111,7 @@ async function start(t, address = '', { reload = false } = {}) {
     activeElement: body,
     documentElement: new El('html'),
     createElement: (tag) => new El(tag),
-    createTextNode: () => new El('#text'),
+    createTextNode: (text) => Object.assign(new El('#text'), { text }),
     getElementById: (id) => {
       if (!byId[id]) body.append((byId[id] = new El()));
       return byId[id];
@@ -470,4 +470,45 @@ test('a link to a sheet leaves one step for it and one for its page', async (t) 
   assert.deepEqual(showing(), ['kitchen']);
   await back();
   assert.deepEqual([showing(), where()], [[], [0, '']]);
+});
+
+// What each message on screen says, a leaving one aside.
+const messages = (kit) => {
+  const text = (el) => el.text ?? el.childNodes.map(text).join('');
+  return kit.shell.layer.childNodes.flatMap((box) => box.childNodes).filter((el) => !el.inert).map(text);
+};
+const buttonOf = (kit) => kit.shell.layer.querySelectorAll('button').at(-1);
+
+test('a message with a button keeps its place for its full time, and what came meanwhile follows', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Rice removed', { action: { label: 'Undo' } });
+  kit.toast('Plan updated', { action: { label: 'Got it' }, news: true });
+  kit.toast('Not saved');
+  kit.toast('Friday’s dinner was not saved');
+  await pass(t, 4999);
+  assert.deepEqual(messages(kit), ['Rice removedUndo']);
+  await pass(t, 1);
+  assert.deepEqual(messages(kit), ['Plan updatedGot it']);
+  await pass(t, 5000);
+  // Of those without a button only the last is kept, as on screen.
+  assert.deepEqual(messages(kit), ['Friday’s dinner was not saved']);
+  kit.toast('Saved');
+  assert.deepEqual(messages(kit), ['Saved']);
+});
+
+test('what a press on a message\'s button says is shown at once, ahead of what waited', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Not saved', { action: { label: 'Retry', onclick: () => kit.toast('Still offline') } });
+  kit.toast('Plan updated', { action: { label: 'Got it' }, news: true });
+  buttonOf(kit).listeners.click();
+  assert.deepEqual(messages(kit), ['Still offline']);
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Plan updatedGot it']);
+});
+
+test('a message with a button gives way to a newer one the person asked for', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Rice removed', { action: { label: 'Undo' } });
+  kit.toast('Leeks removed', { action: { label: 'Undo' } });
+  assert.deepEqual(messages(kit), ['Leeks removedUndo']);
 });

@@ -29,12 +29,17 @@ func (t *transaction) plannable(date string) bool {
 
 // putMeal puts a dish on a slot or empties it, so long as the slot holds what the sender saw.
 // A removed dish is taken too: undoing its replacement puts it back.
+// With undo, the put takes an earlier one back, and says nothing about what any dish suits.
 func putMeal(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
 		Date string  `json:"date"`
 		Slot string  `json:"slot"`
 		Dish *string `json:"dish"`
 		Was  *string `json:"was"`
+		Undo *struct {
+			Of    string   `json:"of"`    // the id of the put taken back
+			Suits []string `json:"suits"` // what its dish suited before, if that put added the slot
+		} `json:"undo"`
 	}](args)
 	if err != nil {
 		return change{}, err
@@ -64,6 +69,24 @@ func putMeal(ctx context.Context, t *transaction, args json.RawMessage) (change,
 		}
 	}
 	changed := held != dish
+	if a.Undo != nil {
+		// A put that never took effect left nothing to take back: what is on the meal is somebody else's.
+		var done bool
+		err = t.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM command WHERE id = ?)", a.Undo.Of).Scan(&done)
+		if err != nil {
+			return change{}, err
+		}
+		if !done {
+			return change{}, refuse(Changed)
+		}
+		if a.Undo.Suits != nil && held != "" {
+			untaught, err := unteach(ctx, t, held, a.Slot, a.Undo.Suits)
+			if err != nil {
+				return change{}, err
+			}
+			changed = changed || untaught
+		}
+	}
 	if dish == "" {
 		_, err = t.ExecContext(ctx, "DELETE FROM meal WHERE date = ? AND slot = ?", a.Date, a.Slot)
 		return change{before: before, after: after, changed: changed}, err
@@ -73,7 +96,7 @@ func putMeal(ctx context.Context, t *transaction, args json.RawMessage) (change,
 		return change{}, err
 	}
 	// Placing a dish by hand says it suits that meal.
-	if !slices.Contains(d.Suits, a.Slot) {
+	if a.Undo == nil && !slices.Contains(d.Suits, a.Slot) {
 		d.Suits = inSlotOrder(append(d.Suits, a.Slot))
 		if err := writeDish(ctx, t, d); err != nil {
 			return change{}, err
@@ -86,6 +109,22 @@ func putMeal(ctx context.Context, t *transaction, args json.RawMessage) (change,
 	// Read again: the date it is now on bears on whether it is new.
 	after.Dish, err = readDish(ctx, t, dish)
 	return change{before: before, after: after, changed: changed}, err
+}
+
+// unteach gives a dish back the meals it suited before a put added slot, unless they have been
+// changed since, and says whether it did.
+func unteach(ctx context.Context, t *transaction, dish, slot string, before []string) (bool, error) {
+	d, err := readDish(ctx, t, dish)
+	if err != nil {
+		return false, err
+	}
+	taught := inSlotOrder(append(slices.Clone(before), slot))
+	before = inSlotOrder(before)
+	if !slices.Equal(d.Suits, taught) || slices.Equal(taught, before) {
+		return false, nil
+	}
+	d.Suits = before
+	return true, writeDish(ctx, t, d)
 }
 
 func writeMeal(ctx context.Context, t *transaction, date, slot, dish string) error {

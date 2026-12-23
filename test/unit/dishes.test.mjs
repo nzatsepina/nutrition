@@ -153,11 +153,12 @@ test('an amount with no ingredient is pointed out', () => {
   assert.equal(unnamedIngredient(draftOf(dish)), -1);
 });
 
-test('putting a dish on a meal says what it held, and undo is the exact opposite', () => {
-  const { put, undo } = placing('2026-03-04', 'main', 'new', 'old');
+test('putting a dish on a meal says what it held, and undo names the put and what the dish suited', () => {
+  const { put, undo } = placing('2026-03-04', 'main', 'new', 'old', ['other']);
   assert.deepEqual(put, { date: '2026-03-04', slot: 'main', dish: 'new', was: 'old' });
-  assert.deepEqual(undo, { date: '2026-03-04', slot: 'main', dish: 'old', was: 'new' });
-  assert.equal(placing('2026-03-04', 'main', 'new', null).undo.dish, null);
+  assert.deepEqual(undo('c1'), { date: '2026-03-04', slot: 'main', dish: 'old', was: 'new', undo: { of: 'c1', suits: ['other'] } });
+  const known = placing('2026-03-04', 'main', 'new', null, ['main']).undo('c2');
+  assert.deepEqual([known.dish, known.undo], [null, { of: 'c2' }], 'a dish that already suits the meal is taught nothing to take back');
 });
 
 test('search ignores case and the spaces around it', () => {
@@ -293,6 +294,38 @@ test('adding to the week says what the meal held', async () => {
   kit.open(`dish-day/${porridge.id}`);
   button('Replace', last('.bsheet')).click();
   assert.deepEqual(sent(source), [['meal.put', { date: example.today, slot: 'main', dish: porridge.id, was: 'd-borscht' }]]);
+});
+
+const mainToday = () => store.dayOf(example.today).meals.find((m) => m.slot === 'main')?.dish;
+
+test('Undo after Replace takes back the meal and what the dish was taught', async () => {
+  const source = await open();
+  kit.open(`dish-day/${porridge.id}`);
+  button('Replace', last('.bsheet')).click();
+  source.sends[0].resolve(snapshot(43));
+  await settle();
+  button('Undo', last('.toast')).click();
+  const [type, args] = sent(source)[1];
+  assert.equal(type, 'meal.put');
+  assert.deepEqual(args, { date: example.today, slot: 'main', dish: 'd-borscht', was: porridge.id, undo: { of: source.sends[0].command.id, suits: porridge.suits } });
+});
+
+test('Replace can be undone while it is still waiting to be sent', async () => {
+  const source = await open();
+  kit.open(`dish-day/${porridge.id}`);
+  button('Replace', last('.bsheet')).click();
+  source.sends[0].reject(failure('offline'));
+  await settle();
+  assert.deepEqual(store.dishOf(porridge.id).suits, ['breakfast', 'main'], 'shown as the server will have it');
+  button('Undo', last('.toast')).click();
+  assert.equal(mainToday(), 'd-borscht');
+  assert.deepEqual(store.dishOf(porridge.id).suits, porridge.suits);
+  store.retry();
+  source.sends.at(-1).resolve(snapshot(43));
+  await settle();
+  const undone = source.sends.at(-1).command;
+  assert.equal(undone.args.undo.of, source.sends[0].command.id);
+  assert.equal(undone.args.dish, 'd-borscht');
 });
 
 test('a figure typed key by key with a decimal comma is saved as typed', async () => {

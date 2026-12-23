@@ -63,11 +63,18 @@ function shownValue(key, value) {
 // The place of the first ingredient with an amount and no name, which the server would refuse; -1 if none.
 export const unnamedIngredient = (draft) => draft.ingredients.findIndex((i) => !i.name.trim() && i.amount.trim());
 
-// Putting a dish on a meal that holds `was`, and the command that takes it back.
-export const placing = (date, slot, dish, was) => ({
+// Putting a dish on a meal that holds `was`, and the command that takes it back once the put has its id.
+// `suited` is what the dish suits before: a meal the put teaches it is taken back too.
+export const placing = (date, slot, dish, was, suited) => ({
   put: { date, slot, dish, was },
-  undo: { date, slot, dish: was, was: dish },
+  undo: (of) => ({ date, slot, dish: was, was: dish, undo: { of, ...(!suited.includes(slot) && { suits: suited }) } }),
 });
+
+// Shows a change the server makes to the meals a dish suits, until it answers.
+const suiting = (id, from, to) => (snapshot) => {
+  const dish = snapshot.dishes.find((d) => d.id === id);
+  if (dish && JSON.stringify(dish.suits ?? []) === JSON.stringify(from)) dish.suits = to;
+};
 
 export const matching = (dishes, query) => {
   const q = query.trim().toLowerCase();
@@ -416,8 +423,10 @@ function openPlace(id) {
   async function submit() {
     const { date, weekday } = at();
     const label = store.dishOf(id)?.name;
-    const { put, undo } = placing(date, slot, id, shown);
-    const result = store.send('meal.put', put, { label });
+    const suited = [...(store.dishOf(id)?.suits ?? [])];
+    const learned = SLOTS.map((s) => s.value).filter((v) => v === slot || suited.includes(v));
+    const { put, undo } = placing(date, slot, id, shown, suited);
+    const result = store.send('meal.put', put, { label, patch: suiting(id, suited, learned) });
     if (result.blocked) return store.blocked();
     sending = true;
     draw();
@@ -427,12 +436,13 @@ function openPlace(id) {
     // Refused because the meal changed meanwhile: the sheet stays and shows what it holds now.
     if (how === 'refused') return;
     sheet.close();
-    if (how === 'kept') return notSaved();
-    toast(`Added to ${weekday}`, {
+    if (how === 'kept' && store.getState().expired) return;
+    // Offered while the put still waits too: the undo queues behind it.
+    toast(how === 'kept' ? 'Not saved' : `Added to ${weekday}`, {
       action: {
         label: 'Undo',
         onclick: async () => {
-          const undone = store.send('meal.put', undo, { label });
+          const undone = store.send('meal.put', undo(result.id), { label, patch: suiting(id, learned, suited) });
           if (undone.blocked) return store.blocked();
           if (await outcome(undone, `meal:${date}:${put.slot}`) === 'kept') notSaved();
         },

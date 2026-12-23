@@ -99,3 +99,82 @@ func TestTotalOfADayRoundsEachMealAsThePageDoesAndMarksAMissingFigure(t *testing
 		t.Errorf("%+v", got)
 	}
 }
+
+// replaced puts pie over a borscht that suits no meal in particular, under the command id "put".
+func replaced(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.addDish(t, "borscht", "")
+	f.mustDo(t, alex, "plan.fill", `{"dates":["2030-03-14"]}`)
+	f.addDish(t, "pie", `,"suits":["other"]`)
+	put := Command{ID: "put", Type: "meal.put",
+		Args: []byte(`{"date":"2030-03-14","slot":"main","dish":"pie","was":"borscht"}`)}
+	if _, err := f.Do(context.Background(), alex, put); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+const undone = `{"date":"2030-03-14","slot":"main","dish":"borscht","was":"pie","undo":{"of":"put","suits":["other"]}}`
+
+func TestUndoingAMealPutLeavesBothDishesSuitingWhatTheyDid(t *testing.T) {
+	t.Parallel()
+	f := replaced(t)
+	f.mustDo(t, alex, "meal.put", undone)
+
+	if got := f.planned(t, "2030-03-14"); !slices.Contains(got, "main=borscht") {
+		t.Errorf("planned %v", got)
+	}
+	if got := f.dishSeen(t, "borscht").Suits; len(got) != 0 {
+		t.Errorf("borscht suits %v", got)
+	}
+	if got := f.dishSeen(t, "pie").Suits; !slices.Equal(got, []string{SlotOther}) {
+		t.Errorf("pie suits %v", got)
+	}
+}
+
+func TestUndoingAMealPutKeepsTheMealsSomebodyElseGaveTheDishSince(t *testing.T) {
+	t.Parallel()
+	f := replaced(t)
+	f.mustDo(t, sam, "dish.update", `{"id":"pie","suits":["breakfast","main","other"]}`)
+	f.mustDo(t, alex, "meal.put", undone)
+
+	if got := f.dishSeen(t, "pie").Suits; !slices.Equal(got, []string{SlotBreakfast, SlotMain, SlotOther}) {
+		t.Errorf("pie suits %v", got)
+	}
+	if got := f.planned(t, "2030-03-14"); !slices.Contains(got, "main=borscht") {
+		t.Errorf("planned %v", got)
+	}
+}
+
+func TestUndoingAPutOnAnEmptyMealEmptiesItAndTeachesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "pie", "")
+	put := Command{ID: "put", Type: "meal.put", Args: []byte(`{"date":"2030-03-14","slot":"main","dish":"pie"}`)}
+	if _, err := f.Do(context.Background(), alex, put); err != nil {
+		t.Fatal(err)
+	}
+	f.mustDo(t, alex, "meal.put", `{"date":"2030-03-14","slot":"main","dish":null,"was":"pie","undo":{"of":"put","suits":[]}}`)
+
+	if got := f.planned(t, "2030-03-14"); len(got) != 0 {
+		t.Errorf("planned %v", got)
+	}
+	if got := f.dishSeen(t, "pie").Suits; len(got) != 0 {
+		t.Errorf("pie suits %v", got)
+	}
+}
+
+// The put was refused, so what is on the meal now is somebody else's doing.
+func TestUndoingAPutThatNeverTookEffectIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addDish(t, "soup", "")
+	f.addDish(t, "pie", "")
+	f.mustDo(t, sam, "meal.put", `{"date":"2030-03-14","slot":"main","dish":"pie"}`)
+
+	_, err := f.do(alex, "meal.put", `{"date":"2030-03-14","slot":"main","dish":"soup","was":"pie","undo":{"of":"lost"}}`)
+	if code(err) != Changed {
+		t.Errorf("got %v", err)
+	}
+}

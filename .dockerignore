@@ -5,6 +5,5 @@
 !cmd/internal
 !internal
 !app
-app/viewer.html
 app/package.json
 **/*_test.go

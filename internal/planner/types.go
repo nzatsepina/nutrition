@@ -142,6 +142,8 @@ type Dish struct {
 	// Suits is in the order breakfast, main, other.
 	Suits   []string `json:"suits"`
 	Removed bool     `json:"removed"`
+	// NewToYou is true while no meal on a day before today has used the dish.
+	NewToYou bool `json:"newToYou"`
 }
 
 // Ingredient is a line of a dish, its amount as typed.

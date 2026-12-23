@@ -273,7 +273,8 @@
       "suits": [
         "breakfast"
       ],
-      "removed": false
+      "removed": false,
+      "newToYou": false
     },
     {
       "id": "d-toast-old",
@@ -305,7 +306,8 @@
       "suits": [
         "breakfast"
       ],
-      "removed": true
+      "removed": true,
+      "newToYou": false
     },
     {
       "id": "d-borscht",
@@ -345,7 +347,8 @@
       "suits": [
         "main"
       ],
-      "removed": false
+      "removed": false,
+      "newToYou": true
     },
     {
       "id": "d-bread",
@@ -363,7 +366,8 @@
       "ingredients": [],
       "steps": [],
       "suits": [],
-      "removed": false
+      "removed": false,
+      "newToYou": true
     },
     {
       "id": "d-soup",
@@ -395,7 +399,8 @@
         "main",
         "other"
       ],
-      "removed": false
+      "removed": false,
+      "newToYou": true
     },
     {
       "id": "d-plov",
@@ -431,7 +436,8 @@
       "suits": [
         "main"
       ],
-      "removed": false
+      "removed": false,
+      "newToYou": false
     }
   ],
   "taste": [

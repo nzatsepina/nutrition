@@ -203,8 +203,9 @@ func (h *household) reads() {
 			}{d, v.mark(d.ID), v.never[d.ID]}, nil
 		})
 
-	add(h, "get_shopping_list", reading(), "The shopping list: the three lists, and each row with its row id, amount, list, "+
-		"whether it is ticked as bought or was added by hand, and the planned meals that need it.",
+	add(h, "get_shopping_list", reading(), "The shopping list: the three lists, and each row with its row id, amount, buy, list, "+
+		"whether it is ticked as bought or was added by hand, and the planned meals that need it. amount and unit are what is still "+
+		"missing; buy is what to buy for it, the usual pack that holds that much, and what the person sees on the row.",
 		func(ctx context.Context, _ none, _ json.RawMessage) (any, error) {
 			s, err := h.planner.Snapshot(ctx, h.email)
 			if err != nil {

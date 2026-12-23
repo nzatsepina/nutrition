@@ -86,7 +86,7 @@ type dishFields struct {
 
 type ingredient struct {
 	Name   string `json:"name"`
-	Amount string `json:"amount,omitempty" jsonschema:"for the whole dish, such as 200 g, 1.5 l, 2 or a pinch"`
+	Amount string `json:"amount,omitempty" jsonschema:"for the whole dish, in g, ml or a count wherever one can be given, such as 200 g, 1.5 l or 2; the cook's measure may follow in brackets, as in 300 g (2 cups), never come first"`
 }
 
 type newDish struct {
@@ -130,7 +130,7 @@ type replacement struct {
 type itemFields struct {
 	UseSoon *bool    `json:"useSoon,omitempty" jsonschema:"true when it should be used up first"`
 	Amount  *float64 `json:"amount,omitempty" jsonschema:"for a counted item: how much there is, as a number of the unit"`
-	Unit    *string  `json:"unit,omitempty" jsonschema:"for a counted item: g, kg, ml, l, or empty for pieces"`
+	Unit    *string  `json:"unit,omitempty" jsonschema:"for a counted item: g, kg, ml, l, or empty for pieces; cups and spoons of common foods are kept as g or ml"`
 	Level   string   `json:"level,omitempty" jsonschema:"for an item kept by level: none, almost-none, little, some or plenty"`
 }
 
@@ -338,15 +338,14 @@ func additionTaken(err error) error {
 		there.Row.Name, there.Amount, there.Row.Row, shown, shown))
 }
 
-// cut says when a tick took less than it was given, a row taking no more than it asks and one
+// cut says when a tick took less than it was given, a row taking no more than it says to buy and one
 // without a number no amount at all.
 func cut(asked string, before any) string {
 	row, ok := before.(planner.ShopRow)
 	if !ok || row.Ticked {
 		return ""
 	}
-	shown := strings.TrimSpace(row.Amount + " " + row.Unit)
-	has, ok1 := amount.Read(shown)
+	has, ok1 := amount.Read(row.Buy)
 	bought, ok2 := amount.Read(asked)
 	if !ok1 && ok2 {
 		return "Ticked, but the row has no number, so the amount was not kept. If it matters, set what there is with change_kitchen_item."
@@ -354,7 +353,7 @@ func cut(asked string, before any) string {
 	if !ok1 || !ok2 || !amount.Comparable(has, bought) || bought.Milli <= has.Milli {
 		return ""
 	}
-	return fmt.Sprintf("Only %s was ticked, all the row asks. If more was bought, set what there is with change_kitchen_item.", shown)
+	return fmt.Sprintf("Only %s was ticked, all the row says to buy. If more was bought, set what there is with change_kitchen_item.", row.Buy)
 }
 
 // putMeal puts dish on a slot that holds was, either of them empty for no dish.
@@ -463,9 +462,9 @@ func (h *household) writes() {
 	add(h, "tick_shopping_item", changing(false, false), "Tick a row as bought, which puts it in the kitchen.",
 		func(ctx context.Context, in struct {
 			Row    string `json:"row" jsonschema:"the row id from get_shopping_list"`
-			Amount string `json:"amount,omitempty" jsonschema:"the amount bought with its unit, such as 500 g: the row's own unless less was bought; needed when the row has a number"`
+			Amount string `json:"amount,omitempty" jsonschema:"the amount bought with its unit, such as 500 g: the row's buy unless less was bought; needed when the row has a number"`
 		}, raw json.RawMessage) (any, error) {
-			out, err := onRow[any](h, "shop.tick", "Give the amount bought with the row's unit, as get_shopping_list shows it.")(ctx, in, raw)
+			out, err := onRow[any](h, "shop.tick", "Give the amount bought, as the row's buy in get_shopping_list shows it.")(ctx, in, raw)
 			if done, ok := out.(changed); ok {
 				done.Note = cmp.Or(done.Note, cut(in.Amount, done.Before))
 				return done, err

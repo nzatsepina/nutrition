@@ -953,6 +953,27 @@ func TestAShoppingItemThatWasNotAddedIsNotReportedAsAdded(t *testing.T) {
 	c.ok("add_shopping_item", args{"name": "Soap"}, &row)
 }
 
+func TestATickIsHeldToWhatTheRowSaysToBuy(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("bread", `"name":"Bread","ingredients":[{"name":"Flour","amount":"500 g"},{"name":"Flour","amount":"2 cups"}]`)
+	h.page(alex, "meal.put", `{"date":"2030-03-14","slot":"main","dish":"bread","was":null}`)
+	c := h.claude(alex)
+	var list struct{ Rows []planner.ShopRow }
+	c.ok("get_shopping_list", nil, &list)
+	if len(list.Rows) != 1 || list.Rows[0].Buy != "1 kg" || list.Rows[0].Unit != "g" {
+		t.Fatalf("%+v", list.Rows)
+	}
+	var row change[*planner.ShopRow]
+	for bought, told := range map[string]bool{"1 kg": false, "2 kg": true} {
+		c.ok("tick_shopping_item", args{"row": list.Rows[0].Row, "amount": bought}, &row)
+		if row.After.Buy != "1 kg" || !row.After.Ticked || strings.Contains(row.Note, "Only 1 kg") != told {
+			t.Errorf("%s bought: %+v, note %q", bought, row.After, row.Note)
+		}
+		c.ok("untick_shopping_item", args{"row": list.Rows[0].Row}, nil)
+	}
+}
+
 func TestAnAdditionIsNotChangedOverOneThatWasNotRead(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

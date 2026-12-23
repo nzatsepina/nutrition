@@ -346,9 +346,12 @@ function goalsPage() {
     const all = snapshot().supplements;
     if (all === listed) return;
     listed = all;
-    supplements.replaceChildren(...store.supplementsOf().map((s) =>
-      h('button.ac-supp', { type: 'button', onclick: () => supplementPage(s) },
-        h('i.ac-dot', { class: `supp-${s.colour}` }), h('span.ac-label', s.name), h('span.ac-dim', `${s.serving}, ${s.perDay} a day`), icon('forward'))));
+    const at = supplements.contains(document.activeElement) ? document.activeElement.dataset.supp : null;
+    const rows = store.supplementsOf().map((s) =>
+      h('button.ac-supp', { type: 'button', dataset: { supp: s.id }, onclick: () => supplementPage(s) },
+        h('i.ac-dot', { class: `supp-${s.colour}` }), h('span.ac-label', s.name), h('span.ac-dim', `${s.serving}, ${s.perDay} a day`), icon('forward')));
+    supplements.replaceChildren(...rows);
+    rows.find((r) => r.dataset.supp === at)?.focus({ preventScroll: true });
   };
 
   function refresh() {
@@ -428,6 +431,24 @@ function rebase(draft, was, now) {
   return { name: mine('name'), serving: mine('serving'), perDay: mine('perDay'), takers, amounts };
 }
 
+const NAMES = { name: 'Name', serving: 'Serving', perDay: 'A day', takers: 'Taken by' };
+
+// The fields typed over that have also been saved anew since the form last looked.
+const crossed = (draft, was, now) => [
+  ...Object.keys(NAMES).filter((key) => !sameValue(draft[key], was[key]) && !sameValue(now[key], was[key])),
+  ...nutrients.map((n) => n.key).filter((key) => draft.amounts[key] !== was.amounts[key] && now.amounts[key] !== was.amounts[key]),
+];
+
+// What is saved in those fields, which the form's own controls do not show.
+function savedLines(keys, saved) {
+  const { people } = snapshot();
+  const takers = () => people.filter((p) => saved.takers.includes(p.id)).map((p) => firstName(p.name)).join(', ') || 'nobody';
+  return [
+    ...Object.entries(NAMES).filter(([key]) => keys.has(key)).map(([key, label]) => `${label} now: ${key === 'takers' ? takers() : saved[key]}`),
+    ...nutrients.filter((n) => keys.has(n.key)).map(({ key, label, unit }) => `${label} now: ${saved.amounts[key] == null ? 'none' : `${saved.amounts[key]} ${unit}`}`),
+  ];
+}
+
 function supplementPage(seed) {
   const id = seed?.id ?? store.newId();
   let opened = seed && fieldsOf(seed);
@@ -437,6 +458,9 @@ function supplementPage(seed) {
   let sending = false;
   let following = false;
   let left = false;
+  const present = h('div', { role: 'status' });
+  const overtaken = new Set();
+  let said = '';
   const save = h('button.btn.primary.small', { type: 'button', onclick: submit }, 'Save');
   const check = () => { save.disabled = sending || !draft.name.trim() || !draft.serving.trim() || !draft.takers.length; };
   const text = (key, label, maxlength) => {
@@ -488,6 +512,7 @@ function supplementPage(seed) {
   };
 
   const content = h('div.ac-page',
+    present,
     text('name', 'Name', 60),
     h('div.ac-pair', text('serving', 'Serving', 24),
       h('div.field', h('span.label', 'A day'), h('div.ac-step', { role: 'group', 'aria-label': 'Servings a day' }, less, count, more))),
@@ -541,14 +566,28 @@ function supplementPage(seed) {
     const catchUp = () => {
       const now = snapshot().supplements.find((s) => s.id === id);
       if (!now || sending) return;
+      // Noted before `opened` moves on: `was` may only hold what the form has shown.
+      for (const key of crossed(draft, opened, now)) overtaken.add(key);
       Object.assign(draft, rebase(draft, opened, now));
       opened = fieldsOf(now);
+      sayPresent();
       for (const paint of paints) paint();
       check();
     };
     catchUp();
     if (!following) watch(content, () => [snapshot().supplements], catchUp);
     following = true;
+    if (overtaken.size) present.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function sayPresent() {
+    const lines = savedLines(overtaken, opened);
+    if (JSON.stringify(lines) === said) return;
+    said = JSON.stringify(lines);
+    present.replaceChildren(...lines.map((line) => h('p.ds-replaces', line)));
+    // A field only while it says something, so that it takes no room in the form otherwise.
+    present.classList.toggle('field', lines.length > 0);
+    if (lines.length) present.scrollIntoView?.({ block: 'nearest' });
   }
 
   function remove() {
@@ -585,11 +624,12 @@ function personRow(p, mine, admin) {
     role = h('span.ac-select', select, icon('down'));
   }
   const stat = (label, value, unit) => h('div', h('small', label), h('span', value == null ? '–' : h('b.num', fmt(value)), value == null ? null : h('small', ` ${unit}`)));
+  const edit = mine && h('button.btn.soft.small.ac-edit', { type: 'button', dataset: { edit: 'goals' }, onclick: goalsPage }, 'Edit goals');
   const el = h('div.ac-person',
     h('div.ac-person-top', avatar({ name: p.name, photo: p.picture }, { size: 52 }), h('span.ac-person-name', p.name), role),
     h('div.ac-targets', TARGETS.map(([key, label, unit]) => stat(label, p.targets[key], unit))),
-    mine && h('button.btn.soft.small.ac-edit', { type: 'button', onclick: goalsPage }, 'Edit goals'));
-  return { el, select };
+    edit);
+  return { el, control: select || edit || null };
 }
 
 function householdPage() {
@@ -614,7 +654,7 @@ function householdPage() {
       if (had === next) continue;
       const focused = had.el.contains(document.activeElement);
       had.el.replaceWith(next.el);
-      if (focused) next.select?.focus();
+      if (focused) next.control?.focus();
     }
   };
   draw();

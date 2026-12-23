@@ -42,7 +42,7 @@ class El extends Node {
   get textContent() { return this.childNodes.map((k) => k.textContent).join(''); }
   set textContent(v) { changes++; this.childNodes = [new Text(String(v))]; }
   append(...kids) { changes++; for (const k of kids) { k.parent = this; this.childNodes.push(k); } }
-  replaceChildren(...kids) { this.childNodes = []; this.append(...kids); }
+  replaceChildren(...kids) { for (const k of this.childNodes) k.parent = null; this.childNodes = []; this.append(...kids); }
   replaceWith(other) {
     changes++;
     const at = this.parent.childNodes;
@@ -50,6 +50,9 @@ class El extends Node {
     other.parent = this.parent;
     this.parent = null;
   }
+  get parentNode() { return this.parent; }
+  get localName() { return this.tag; }
+  querySelectorAll(tag) { return all(this).filter((el) => el.tag === tag); }
   remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((k) => k !== this); this.parent = null; }
   get firstChild() { return this.childNodes[0] ?? null; }
   get isConnected() { return this.root || !!this.parent?.isConnected; }
@@ -541,6 +544,56 @@ test('an edit refused a second time still holds what was typed', async (t) => {
   f.save.fire('click');
   await refuse(p, 'invalid', (s) => { multi(s).amounts = { vitaminC: 90, iron: 5.6 }; });
   assert.equal(p.named('Iron, mg').value, '8');
+});
+
+const replaced = (p) => all(p.page()).filter((el) => el.classList.contains('ds-replaces')).map(shown);
+
+test('what someone else saved where I typed is said, and kept up to date before a save writes over it', async (t) => {
+  const p = await open(t, '#supplement/s-multi');
+  p.type('Serving', 'capsule');
+  p.enter('Iron, mg', '8');
+  takerIn(p, 'Sam').fire('click');
+  const f = form(p);
+  f.save.fire('click');
+  const theirs = (s) => { multi(s).serving = 'drop'; multi(s).perDay = 2; multi(s).amounts = { vitaminC: 90 }; multi(s).takers = ['p-alex', 'p-sam', 'p-robin']; };
+  await refuse(p, 'changed', theirs);
+  assert.deepEqual(replaced(p), ['Serving now: drop', 'Taken by now: Alex, Sam, Robin', 'Iron now: none']);
+  assert.equal(p.named('Serving').value, 'capsule');
+  await p.arrive((s) => { theirs(s); multi(s).serving = 'spoon'; }, example.revision + 30);
+  assert.equal(replaced(p)[0], 'Serving now: spoon');
+  assert.equal(p.named('Serving').value, 'capsule');
+  f.save.fire('click');
+  assert.equal(p.sent()[1].args.was.serving, 'spoon');
+});
+
+test('a supplement saved or goals closed give focus back to the redrawn control that opened them', async (t) => {
+  const p = await open(t, '#goals');
+  const rowOf = () => all(p.kit.shell.pages.childNodes[0]).find((el) => el.classList.contains('ac-supp'));
+  const row = rowOf();
+  row.focus();
+  row.fire('click');
+  p.enter('Iron, mg', '8');
+  form(p).save.fire('click');
+  await p.answer((s) => { multi(s).amounts.iron = 8; });
+  assert.notEqual(rowOf(), row);
+  assert.equal(document.activeElement, rowOf());
+  // Nor is it lost when the list is drawn again under it.
+  await p.arrive((s) => { multi(s).amounts.iron = 8; multi(s).perDay = 2; }, example.revision + 30);
+  assert.equal(document.activeElement, rowOf());
+});
+
+test('closing goals opened from the household gives focus back to the button, though its row was drawn again', async (t) => {
+  const p = await open(t, '#household');
+  const edit = p.button('Edit goals');
+  edit.focus();
+  edit.fire('click');
+  await p.arrive((s) => { s.people[0].targets.kcal = 1700; });
+  p.find((el) => el.tag === 'button' && shown(el) === 'Back').fire('click');
+  assert.notEqual(document.activeElement, edit);
+  assert.equal(shown(document.activeElement), 'Edit goals');
+  await p.arrive((s) => { s.people[0].targets.kcal = 1800; }, example.revision + 30);
+  assert.equal(shown(document.activeElement), 'Edit goals');
+  assert.equal(document.activeElement.isConnected, true);
 });
 
 test('body details that have not reached the server are marked', async (t) => {

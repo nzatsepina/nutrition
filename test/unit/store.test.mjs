@@ -585,3 +585,9 @@ test('a change of one thing sends that thing alone', async () => {
   store.saveProfile({ name: st.profile.name });
   assert.equal(source.sends.length, sent, 'nothing differs, so nothing is sent');
 });
+
+test('a dish typed in by hand is never new to you', async () => {
+  const { store } = await open();
+  store.send('dish.create', { id: 'd-soup', name: 'Leek soup' });
+  assert.equal(store.dishOf('d-soup').newToYou, false);
+});

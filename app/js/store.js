@@ -353,7 +353,7 @@ export function applyCommand(s, { type, args: a, as }) {
       }
       break;
     case 'dish.create':
-      put(s.dishes, { oneLine: '', serves: null, cookMin: null, kcal: null, protein: null, fibre: null, fat: null, carb: null, estimated: false, vitamins: {}, ingredients: [], steps: [], suits: [], removed: false, newToYou: true, ...a });
+      put(s.dishes, { oneLine: '', serves: null, cookMin: null, kcal: null, protein: null, fibre: null, fat: null, carb: null, estimated: false, vitamins: {}, ingredients: [], steps: [], suits: [], removed: false, newToYou: false, ...a });
       break;
     case 'dish.update':
       Object.assign(find(s.dishes, a.id) ?? {}, a);

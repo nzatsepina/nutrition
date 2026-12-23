@@ -63,7 +63,7 @@ type purchase struct {
 	toAdded      int64 // what of it was for the addition, counted as its toBuy
 	item         string
 	kitchenAdded sql.NullInt64 // null for an item kept by level
-	tickedRow    bool          // whether it put its row among the item's ticked ones
+	whole        bool          // all the row asked, into an item kept by level
 	madeItem     bool
 }
 
@@ -148,7 +148,7 @@ func shopRows(ctx context.Context, t *transaction) (map[string]*shopRow, error) 
 	for open.Next() {
 		var p purchase
 		if err := open.Scan(&p.id, &p.row, &p.name, &p.amount, &p.unit, &p.words, &p.list, &p.toAdded, &p.item,
-			&p.kitchenAdded, &p.tickedRow, &p.madeItem); err != nil {
+			&p.kitchenAdded, &p.whole, &p.madeItem); err != nil {
 			return nil, err
 		}
 		r := row(p.row, p.name, p.unit)
@@ -390,7 +390,7 @@ func shopTick(ctx context.Context, t *transaction, args json.RawMessage) (change
 		_, err = t.ExecContext(ctx, `INSERT INTO purchase (row_key, name, amount, unit, words, list, last_needed,
 			ticked_on, to_added, kitchen_id, kitchen_added, ticked_row, made_item)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.row, p.name, p.amount, p.unit, p.words, p.list, last,
-			day, p.toAdded, p.item, p.kitchenAdded, p.tickedRow, p.madeItem)
+			day, p.toAdded, p.item, p.kitchenAdded, p.whole, p.madeItem)
 		return true, err
 	})
 }

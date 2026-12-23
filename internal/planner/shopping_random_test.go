@@ -61,7 +61,8 @@ type randomHome struct {
 type heldItem struct {
 	name, kind, unit, level string
 	amount, bought          int64
-	ticked                  map[string]int64 // what ticks bought, by row
+	ticked                  map[string]int64 // what is left of what ticks bought, by row
+	whole                   map[string]int64 // how many of them bought all the row asked
 	removed                 bool
 }
 
@@ -155,14 +156,17 @@ func (h *randomHome) look() scene {
 		var i heldItem
 		var id, ticked, all string
 		scan(&id, &i.name, &i.kind, &i.unit, &i.level, &i.amount, &i.bought, &ticked, &i.removed, &all)
-		i.ticked = map[string]int64{}
+		i.ticked, i.whole = map[string]int64{}, map[string]int64{}
 		for line := range strings.Lines(ticked) {
-			key, bought, _ := strings.Cut(strings.TrimSpace(line), "\t")
-			milli, err := strconv.ParseInt(bought, 10, 64)
-			if err != nil || milli < 0 {
+			var key string
+			var left, whole int64
+			if n, _ := fmt.Sscanf(line, "%s\t%d\t%d", &key, &left, &whole); n != 3 || left < 0 || whole < 0 || left+whole == 0 {
 				h.fail("%s was ticked for %q", id, line)
 			}
-			i.ticked[key] = milli
+			i.ticked[key] = left
+			if whole > 0 {
+				i.whole[key] = whole
+			}
 		}
 		s.items[id] = i
 		s.stored += strings.ReplaceAll(all, "\n", " ") + "\n"
@@ -186,7 +190,7 @@ func (h *randomHome) look() scene {
 	for _, k := range snapshot.Kitchen {
 		i := s.items[k.ID]
 		s.enough[k.ID] = k.Standing == StandingEnough
-		if k.Level != nil && (*k.Level == LevelPlenty) != (len(i.ticked) > 0 || i.level == LevelPlenty) {
+		if k.Level != nil && (*k.Level == LevelPlenty) != (len(i.whole) > 0 || i.level == LevelPlenty) {
 			h.fail("%s shows %s", k.Name, *k.Level)
 		}
 	}
@@ -253,9 +257,7 @@ func (h *randomHome) asks(s scene, row string) (asks int64, counted bool) {
 	for k, milli := range spare {
 		covered = covered || milli-h.need(k, name) >= 10
 	}
-	if !counted && !covered {
-		short -= tickedFor
-	}
+	short -= tickedFor
 	if short < 10 && kind != "other:" || !counted && covered {
 		short = 0
 	}
@@ -285,6 +287,9 @@ func (h *randomHome) check(did, row string) {
 			for _, i := range now.items {
 				if !i.removed && i.kind == KindCount && kindOfUnit[i.unit]+":"+amount.Key(i.name) == key {
 					short -= i.amount
+				}
+				if !i.removed && amount.Key(i.name) == key[strings.LastIndex(key, ":")+1:] {
+					short -= i.ticked[key]
 				}
 			}
 			if counted && asks < short-10 {
@@ -730,14 +735,11 @@ func (h *randomHome) checkEaten(before int, was scene) {
 	for id, i := range was.items {
 		n := h.now.items[id]
 		if i.kind == KindLevel || i.removed {
-			ticked := n.ticked
-			if !i.removed && slices.Equal(slices.Sorted(maps.Keys(i.ticked)), slices.Sorted(maps.Keys(ticked))) {
-				n.ticked = maps.Clone(ticked)
-				for row, bought := range i.ticked {
-					if strings.HasSuffix(row, ":"+amount.Key(i.name)) {
-						sums[row] = held{sums[row].was + bought, sums[row].now + ticked[row]}
-						n.ticked[row] = bought
-					}
+			n.ticked = maps.Clone(n.ticked)
+			for row, bought := range i.ticked {
+				if !i.removed && strings.HasSuffix(row, ":"+amount.Key(i.name)) {
+					sums[row] = held{sums[row].was + bought, sums[row].now + n.ticked[row]}
+					n.ticked[row] = bought
 				}
 			}
 			if fmt.Sprint(n) != fmt.Sprint(i) {

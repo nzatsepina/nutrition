@@ -180,6 +180,25 @@ func TestKitchenTypedAmountGoesWithTheUnitItWasShownIn(t *testing.T) {
 	}
 }
 
+func TestALevelIsSetOverTheOneATickMadeItShow(t *testing.T) {
+	t.Parallel()
+	for tick, shown := range map[string]string{"tick Flour": LevelPlenty, "tick Flour 100 g": LevelLittle} {
+		h := newHome(t)
+		h.dish("Stew", 0, "Flour:500 g")
+		h.meal(1, "Stew")
+		h.steps(step{do: "create Flour pantry level little", list: "- Flour 500 g delivery", kitchen: "Flour pantry little"})
+		if err := h.run(tick); err != nil {
+			t.Fatal(tick, err)
+		}
+		if _, err := h.do(alex, "kitchen.update", `{"id":"item-Flour","level":"none","wasLevel":"`+shown+`"}`); err != nil {
+			t.Errorf("%s: %v", tick, err)
+		}
+		if list, kitchen := h.state(); kitchen != "Flour pantry none" || !strings.HasPrefix(list, "- Flour 500 g") {
+			t.Errorf("%s: list %q, kitchen %q", tick, list, kitchen)
+		}
+	}
+}
+
 func TestKitchenChangeGoesWithWhatWasRead(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

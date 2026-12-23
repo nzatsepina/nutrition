@@ -20,7 +20,7 @@ type stock struct {
 	milli                       int64  // of g, ml, a piece or the unit
 	bought                      int64  // of milli, what ticks put there since a person last typed it
 	level                       string // as a person set it
-	ticked                      string // the rows whose ticks make it plenty, as tickedRows reads them
+	ticked                      string // what ticks bought for each row, as tickedRows reads it
 	byTick                      bool   // made by a tick and not edited since
 
 	key string // of the name
@@ -60,31 +60,46 @@ func (s *stock) toBase() {
 	s.unit, s.milli, s.bought = q.Unit, q.Milli, min(bought.Milli, q.Milli)
 }
 
-// tickedRows gives what is left of what ticks bought for each row, in thousandths: 0 for a row
-// without a number.
-func (s stock) tickedRows() map[string]int64 {
-	rows := map[string]int64{}
+// ticks is what the ticks of one row did to an item kept by level.
+type ticks struct {
+	left  int64 // of what they bought, in thousandths: 0 for a row without a number
+	whole int64 // how many of them bought all the row asked, which makes the item plenty
+}
+
+func (s stock) tickedRows() map[string]ticks {
+	rows := map[string]ticks{}
 	for line := range strings.Lines(s.ticked) {
-		key, bought, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
-		rows[key], _ = strconv.ParseInt(bought, 10, 64)
+		var of ticks
+		key, numbers, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		left, whole, _ := strings.Cut(numbers, "\t")
+		of.left, _ = strconv.ParseInt(left, 10, 64)
+		of.whole, _ = strconv.ParseInt(whole, 10, 64)
+		rows[key] = of
 	}
 	return rows
 }
 
-func (s *stock) setTickedRows(rows map[string]int64) {
+func (s *stock) setTickedRows(rows map[string]ticks) {
 	var lines []string
 	for _, key := range slices.Sorted(maps.Keys(rows)) {
-		lines = append(lines, key+"\t"+strconv.FormatInt(rows[key], 10))
+		if of := rows[key]; of != (ticks{}) {
+			lines = append(lines, key+"\t"+strconv.FormatInt(of.left, 10)+"\t"+strconv.FormatInt(of.whole, 10))
+		}
 	}
 	s.ticked = strings.Join(lines, "\n")
 }
 
 func (s stock) shownLevel() string {
-	if s.ticked != "" {
-		return LevelPlenty
+	for _, of := range s.tickedRows() {
+		if of.whole > 0 {
+			return LevelPlenty
+		}
 	}
 	return s.level
 }
+
+// covers reports whether a person's word is that there is enough.
+func (s stock) covers() bool { return s.level == LevelSome || s.level == LevelPlenty }
 
 // inKitchen are the items that have not been removed.
 const inKitchen = "removed_at IS NULL"
@@ -135,13 +150,13 @@ func saveStock(ctx context.Context, t *transaction, s stock) error {
 var levels = []string{LevelNone, LevelAlmostNone, LevelLittle, LevelSome, LevelPlenty}
 
 // short is what the kitchen lacks of a row's need, in thousandths; without a number, 1 when it
-// lacks it. Items counted in the row's own unit are taken off. Where there is none, a person's word
-// covers all of it, and a tick on an item kept by level what it bought for this row.
+// lacks it. Items counted in the row's own unit are taken off, and what is left of what its ticks
+// bought into items kept by level. Where nothing is counted in it, a person's word covers all of it.
 func (s shopping) short(r *shopRow) int64 {
 	if len(r.needs) == 0 {
 		return 0
 	}
-	short, counted, covered, ticked := int64(1), false, false, int64(0)
+	short, counted, covered := int64(1), false, false
 	if r.numbered {
 		short = r.quantity.Milli
 	}
@@ -154,15 +169,12 @@ func (s shopping) short(r *shopRow) int64 {
 				short -= k.milli
 			}
 		case k.kind == KindLevel:
-			bought, ok := k.tickedRows()[r.key]
-			ticked += bought
-			covered = covered || ok && !r.numbered || k.level == LevelSome || k.level == LevelPlenty
+			of, ok := k.tickedRows()[r.key]
+			short -= of.left
+			covered = covered || ok && !r.numbered || k.covers()
 		default:
 			covered = covered || something(s.spare[k.row])
 		}
-	}
-	if !counted {
-		short -= ticked
 	}
 	if r.numbered && !something(short) || !counted && covered {
 		return 0
@@ -171,7 +183,7 @@ func (s shopping) short(r *shopRow) int64 {
 }
 
 // stockUp puts what a tick bought into the kitchen, and notes on the purchase what that changed.
-// Less than the whole of what the row asked is always counted: a level would hide the rest.
+// whole says that it was all the row asked.
 func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p *purchase, whole bool) error {
 	var into *stock
 	for i := range kitchen {
@@ -182,7 +194,7 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p
 			if into == nil || into.kind == KindLevel {
 				into = k
 			}
-		case k.kind == KindLevel && (!r.numbered || whole && !k.byTick):
+		case k.kind == KindLevel && (!r.numbered || !k.byTick):
 			into = cmp.Or(into, k)
 		}
 	}
@@ -203,9 +215,12 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p
 		into.bought += p.kitchenAdded.Int64
 	} else {
 		rows := into.tickedRows()
-		bought, ok := rows[r.key]
-		p.tickedRow = !ok
-		rows[r.key] = min(bought+p.amount, mostHeld)
+		of := rows[r.key]
+		of.left = min(of.left+p.amount, mostHeld)
+		if p.whole = whole; whole {
+			of.whole++
+		}
+		rows[r.key] = of
 		into.setTickedRows(rows)
 	}
 	return saveStock(ctx, t, *into)
@@ -228,17 +243,21 @@ func putBack(ctx context.Context, t *transaction, p purchase) (kept bool, err er
 	}
 	s := items[0]
 	rows := s.tickedRows()
-	bought, ticked := rows[p.row]
+	of, ticked := rows[p.row]
 	switch {
 	case p.kitchenAdded.Valid && s.kind == KindCount && amount.Comparable(inUnit(0, p.unit.String), inUnit(0, s.unit)):
 		s.milli = max(s.milli-p.kitchenAdded.Int64, 0)
 		s.bought = max(s.bought-p.kitchenAdded.Int64, 0)
 	case !p.kitchenAdded.Valid && ticked:
-		rows[p.row] = max(bought-p.amount, 0)
-		if p.tickedRow && rows[p.row] == 0 {
-			delete(rows, p.row)
+		of.left = max(of.left-p.amount, 0)
+		if p.whole {
+			of.whole = max(of.whole-1, 0)
 		}
+		rows[p.row] = of
 		s.setTickedRows(rows)
+	case !p.kitchenAdded.Valid && s.kind == KindLevel && !p.whole:
+		// Passed days may have eaten all of it.
+		return s.covers(), nil
 	default:
 		return true, nil
 	}

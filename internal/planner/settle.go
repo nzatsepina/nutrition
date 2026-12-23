@@ -107,15 +107,17 @@ func eat(ctx context.Context, t *transaction, first, last string) error {
 				continue
 			}
 			ticked := s.tickedRows()
-			taken := min(left, ticked[key])
+			of := ticked[key]
+			taken := min(left, of.left)
 			if taken == 0 {
 				continue
 			}
 			left -= taken
-			ticked[key] -= taken
-			if !something(ticked[key]) {
-				ticked[key] = 0
+			of.left -= taken
+			if !something(of.left) {
+				of.left = 0
 			}
+			ticked[key] = of
 			s.setTickedRows(ticked)
 			if err := saveStock(ctx, t, *s); err != nil {
 				return err

@@ -91,3 +91,20 @@ func TestSettleLeavesNoItemShortByARoundingTrace(t *testing.T) {
 		t.Errorf("standing %s", got)
 	}
 }
+
+func TestSettleForgetsAClosedPurchaseAfterThirtyDays(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	kitchen := "Tea pantry plenty"
+	h.steps(
+		step{do: "add Tea delivery", list: "-+ Tea delivery"},
+		step{do: "tick Tea", list: "x+ Tea delivery", kitchen: "Tea pantry plenty"},
+		step{do: "wait 30", kitchen: kitchen},
+		step{do: "untick Tea", kitchen: kitchen, refused: TooLate},
+		step{do: "wait 1", kitchen: kitchen},
+		step{do: "untick Tea", kitchen: kitchen},
+	)
+	if got := h.text(t, "SELECT count(*) FROM purchase"); got != "0" {
+		t.Errorf("%s purchases kept", got)
+	}
+}

@@ -978,3 +978,56 @@ test('news of a send that failed or a lost connection waits for a press to end',
   press('pointercancel');
   assert.equal(emitted.count, 1);
 });
+
+test('news of a refused send waits for a press to end', async () => {
+  const { store, source, emitted } = await open();
+  store.toggleTick('r-beef');
+  emitted.count = 0;
+  press('pointerdown');
+  source.sends[0].reject(failure('refused', { code: 'changed', snapshot: snapshot(42) }));
+  await settle();
+  assert.equal(emitted.count, 0);
+  press('pointercancel');
+  assert.equal(emitted.count, 1);
+});
+
+test('news of a command given up waits for a press to end', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, source, emitted } = await open();
+  store.toggleTick('r-beef');
+  for (let n = 1; n < 5; n++) {
+    await fail(source, serverError, (load) => load.resolve(snapshot()));
+    t.mock.timers.tick(60000);
+  }
+  emitted.count = 0;
+  press('pointerdown');
+  await fail(source, serverError, (load) => load.resolve(snapshot()));
+  assert.equal(store.isUnsaved('tick:r-beef'), false, 'it was given up');
+  assert.equal(emitted.count, 0);
+  press('pointercancel');
+  assert.equal(emitted.count, 1);
+});
+
+test('a retry does not redraw under a press', async () => {
+  const { store, source, emitted } = await open();
+  store.toggleTick('r-beef');
+  source.sends[0].reject(unreachable());
+  await settle();
+  emitted.count = 0;
+  press('pointerdown');
+  store.retry();
+  assert.equal(emitted.count, 0);
+  press('pointercancel');
+  assert.equal(emitted.count, 1);
+});
+
+test('a change to a row whose add was refused counts as refused after a retry, not as waiting', async () => {
+  const { store, source } = await open();
+  store.send('shop.add', { name: 'Leeks', amount: '2', list: 'market' });
+  source.sends[0].reject(unreachable());
+  await settle();
+  store.toggleTick('new:Leeks');
+  const { done } = store.retry();
+  source.sends[1].reject(failure('refused', { code: 'invalid', snapshot: snapshot(42) }));
+  assert.deepEqual(await done, { ok: false, saved: 0, refused: 2, pending: 0 });
+});

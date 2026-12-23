@@ -170,6 +170,8 @@ test('a fill with no dishes to use says why', async () => {
   control('plan').click();
   await settle();
   assert.match(byId.layer.textContent, /No dishes to plan with/);
+  byId.layer.all((el) => el.names.has('toast-action')).at(-1).click();
+  assert.equal(location.hash, '#dishes');
 });
 
 test('without targets the figures stand alone, with no number made up', async () => {

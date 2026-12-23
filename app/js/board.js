@@ -433,6 +433,8 @@ export function mount() {
   addEventListener('hashchange', onHash);
   store.subscribe(render);
   // The general notice has just said the plan was not saved; this says why, in its place.
-  store.onNotice(({ code }) => { if (code === 'no-dishes') toast('No dishes to plan with'); });
+  store.onNotice(({ code }) => {
+    if (code === 'no-dishes') toast('No dishes to plan with', { action: { label: 'Dishes', onclick: () => go('dishes') } });
+  });
   onHash();
 }

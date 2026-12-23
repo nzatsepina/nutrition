@@ -260,13 +260,15 @@ jobs:
           context: .
           platforms: ${{ matrix.platform.target }}
           push: false
+          load: true
+          tags: nutrition:ci
           # Per-arch gha cache scope so the two legs don't clobber each other.
           cache-from: type=gha,scope=${{ matrix.platform.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.platform.arch }}
           # Provenance/SBOM stays off: it fetches the PR's git context from the
           # public endpoint, which 500s on Dependabot PRs, and it complicates
           # the digest-pinned push below. PR builds only validate that the
-          # Dockerfile compiles natively on each arch.
+          # Dockerfile compiles natively on each arch and that its image starts.
           provenance: false
           sbom: false
 
@@ -285,6 +287,24 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.platform.arch }}
           provenance: false
           sbom: false
+
+      # The image is built for the runner's own architecture, so it runs here: as the example
+      # compose file runs it, on a new data volume. It fails a push to main before anything is tagged.
+      - name: Start the image
+        env:
+          IMAGE: >-
+            ${{ github.event_name == 'pull_request' && 'nutrition:ci'
+                || format('ghcr.io/nzatsepina/nutrition:sha-{0}-{1}', github.sha, matrix.platform.arch) }}
+        run: |
+          [ "$IMAGE" = nutrition:ci ] || docker pull "$IMAGE"
+          docker tag "$IMAGE" ghcr.io/nzatsepina/nutrition:latest
+          {
+            echo "NUTRITION_ACCESS_TEAM=example.cloudflareaccess.com"
+            printf 'NUTRITION_AUDIENCE_SITE=%064d\n' 1
+            printf 'NUTRITION_AUDIENCE_MCP=%064d\n' 2
+          } > deploy/.env
+          compose=(docker compose -f deploy/docker-compose.example.yml)
+          "${compose[@]}" up -d --wait --wait-timeout 60 || { "${compose[@]}" logs; exit 1; }
 
       - name: Export digest
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

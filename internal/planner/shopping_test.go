@@ -989,6 +989,16 @@ func TestShoppingSequences(t *testing.T) {
 				{do: "meal 3 Brew", list: "- Tea 2 packs delivery", kitchen: "Tea pantry 1 packs"},
 			},
 		},
+		"an addition is over once what was bought for it closes, whatever else its row has open": {
+			func(h *home) { h.dish("Brew", 0, "Tea:3 packs") },
+			[]step{
+				{do: "add Tea delivery 1 packs", list: "-+ Tea 1 packs delivery"},
+				{do: "tick Tea", list: "x+ Tea 1 packs delivery", kitchen: "Tea pantry 1 packs"},
+				{do: "meal 3 Brew", list: "-+ Tea 2 packs delivery", kitchen: "Tea pantry 1 packs"},
+				{do: "tick Tea", list: "x+ Tea 3 packs delivery", kitchen: "Tea pantry 3 packs"},
+				{do: "wait 1", list: "x Tea 2 packs delivery", kitchen: "Tea pantry 3 packs"},
+			},
+		},
 		"a row the list no longer has cannot be moved": {
 			func(*home) {},
 			[]step{

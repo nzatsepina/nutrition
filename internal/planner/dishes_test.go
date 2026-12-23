@@ -134,6 +134,30 @@ func TestVitaminsFromClaudeAreAnEstimateToo(t *testing.T) {
 	}
 }
 
+func TestTheEstimatedMarkFollowsWhatIsLeftFromClaude(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.mustDo(t, alex, "claude.dish.create", `{"id":"stew","name":"Stew","kcal":400,"vitamins":{"iron":2}}`)
+	f.addDish(t, "typed", `,"kcal":300,"fat":9`)
+	for _, step := range []struct {
+		typ, id, args string
+		estimated     bool
+	}{
+		// Claude's vitamins stay, whatever a person does to the figures.
+		{"dish.update", "stew", `"kcal":410`, true},
+		{"dish.update", "stew", `"kcal":null`, true},
+		{"dish.update", "stew", `"vitamins":{}`, false},
+		// Taking a figure out gives none.
+		{"claude.dish.update", "typed", `"fat":null`, false},
+		{"dish.update", "typed", `"vitamins":{"iron":1}`, false},
+	} {
+		f.mustDo(t, alex, step.typ, `{"id":"`+step.id+`",`+step.args+`}`)
+		if got := f.dishSeen(t, step.id).Estimated; got != step.estimated {
+			t.Errorf("%s %s %s: estimated %v", step.typ, step.id, step.args, got)
+		}
+	}
+}
+
 func TestDishWithATakenNameIsRefusedForClaudeOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -211,24 +211,36 @@ func inSlotOrder(some []string) []string {
 
 func figures(d *Dish) [5]*float64 { return [5]*float64{d.Kcal, d.Protein, d.Fibre, d.Fat, d.Carb} }
 
-func sameFigures(a, b *Dish) bool {
-	after := figures(b)
-	for i, v := range figures(a) {
-		if (v == nil) != (after[i] == nil) || v != nil && *v != *after[i] {
-			return false
-		}
-	}
-	return true
+func sameFigure(a, b *float64) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
-// estimate marks the figures for what they are once a command has changed them.
+func sameFigures(a, b *Dish) bool {
+	before, after := figures(a), figures(b)
+	return slices.EqualFunc(before[:], after[:], sameFigure)
+}
+
+// gaveFigure reports whether now has a figure that was did not: taking one out gives none.
+func gaveFigure(was, now *Dish) bool {
+	before := figures(was)
+	for i, v := range figures(now) {
+		if v != nil && !sameFigure(before[i], v) {
+			return true
+		}
+	}
+	return false
+}
+
+// estimate marks the figures for what they are once a command has changed them. Only Claude gives
+// vitamins, so while a dish has any a person's figures do not take the mark away.
 func estimate(d, was *Dish, byClaude bool) {
-	none := figures(d) == [5]*float64{} && len(d.Vitamins) == 0
 	switch {
-	case !sameFigures(was, d):
-		d.Estimated = byClaude && !none
-	case byClaude && !maps.Equal(was.Vitamins, d.Vitamins) && (len(d.Vitamins) > 0 || none):
-		d.Estimated = !none
+	case figures(d) == [5]*float64{} && len(d.Vitamins) == 0:
+		d.Estimated = false
+	case byClaude && (gaveFigure(was, d) || len(d.Vitamins) > 0 && !maps.Equal(was.Vitamins, d.Vitamins)):
+		d.Estimated = true
+	case !byClaude && !sameFigures(was, d):
+		d.Estimated = was.Estimated && len(d.Vitamins) > 0
 	}
 }
 

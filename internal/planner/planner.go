@@ -97,7 +97,7 @@ func (p *Planner) Do(ctx context.Context, email string, c Command) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Before: done.before, After: done.after, Revision: revision}, nil
+	return Result{Before: done.before, After: done.after, Revision: revision, KitchenKept: done.kitchenKept}, nil
 }
 
 // CheckPerson refuses, as OtherPerson, what was made for somebody else than the person signed in.

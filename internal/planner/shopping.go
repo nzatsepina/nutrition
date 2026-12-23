@@ -388,7 +388,8 @@ func shopUntick(ctx context.Context, t *transaction, args json.RawMessage) (chan
 	if err != nil {
 		return change{}, err
 	}
-	return shopChange(ctx, t, a.Row, func(s shopping) (bool, error) {
+	kept := false
+	done, err := shopChange(ctx, t, a.Row, func(s shopping) (bool, error) {
 		r, ok := s.rows[a.Row]
 		if !ok || len(r.open) == 0 {
 			var closed bool
@@ -400,19 +401,45 @@ func shopUntick(ctx context.Context, t *transaction, args json.RawMessage) (chan
 		}
 		// Newest first, so that the one that made an item finds it empty.
 		for _, p := range slices.Backward(r.open) {
-			if err := putBack(ctx, t, p); err != nil {
+			left, err := putBack(ctx, t, p)
+			if err != nil {
 				return false, err
 			}
+			kept = kept || left
 		}
 		return true, nil
 	})
+	done.kitchenKept = kept
+	return done, err
+}
+
+// Addition is what a person put on the list and has not bought yet, with the row it is on.
+type Addition struct {
+	Amount string
+	Row    ShopRow
+}
+
+// readFirst refuses to change an addition whose row did not show was, which is null for a caller
+// that need not say.
+func (s shopping) readFirst(r *shopRow, was *string) error {
+	row, listed := s.listed(r)
+	shown := strings.TrimSpace(row.Amount + " " + row.Unit)
+	if was == nil || !listed || r.added.toBuy == 0 || tidy(*was) == shown {
+		return nil
+	}
+	there := Addition{Amount: r.added.words, Row: row}
+	if r.added.unit.Valid {
+		there.Amount = inUnit(r.added.toBuy, r.added.unit.String).String()
+	}
+	return &Refusal{Code: Changed, With: there}
 }
 
 func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
-		Name   string `json:"name"`
-		Amount string `json:"amount"`
-		List   string `json:"list"` // empty leaves the row where it would be
+		Name   string  `json:"name"`
+		Amount string  `json:"amount"`
+		List   string  `json:"list"` // empty leaves the row where it would be
+		Was    *string `json:"was"`  // as the row showed it, for a caller to be held to
 	}](args)
 	if err != nil {
 		return change{}, err
@@ -444,6 +471,11 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 	}
 	return shopChange(ctx, t, key, func(s shopping) (bool, error) {
 		r, known := s.rows[key]
+		if known && r.added != nil && (r.added.toBuy != next.toBuy || r.added.words != next.words) {
+			if err := s.readFirst(r, a.Was); err != nil {
+				return false, err
+			}
+		}
 		changed := !known || r.added == nil || *r.added != next
 		if _, err := t.ExecContext(ctx, `INSERT INTO added_item (row_key, name, unit, words, to_buy)
 			VALUES (?, ?, ?, ?, ?) ON CONFLICT (row_key) DO UPDATE SET name = excluded.name, unit = excluded.unit,
@@ -461,17 +493,22 @@ func shopAdd(ctx context.Context, t *transaction, args json.RawMessage) (change,
 
 func shopRemove(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
-		Row string `json:"row"`
+		Row string  `json:"row"`
+		Was *string `json:"was"` // as in shop.add
 	}](args)
 	if err != nil {
 		return change{}, err
 	}
 	return shopChange(ctx, t, a.Row, func(s shopping) (bool, error) {
-		if r, ok := s.rows[a.Row]; !ok || r.added == nil {
+		r, ok := s.rows[a.Row]
+		if !ok || r.added == nil {
 			if s.show(a.Row) != nil {
 				return false, refuse(NotRemovable)
 			}
 			return false, nil
+		}
+		if err := s.readFirst(r, a.Was); err != nil {
+			return false, err
 		}
 		_, err := t.ExecContext(ctx, "DELETE FROM added_item WHERE row_key = ?", a.Row)
 		return true, err

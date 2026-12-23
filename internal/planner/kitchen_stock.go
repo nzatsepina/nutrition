@@ -198,38 +198,40 @@ func stockUp(ctx context.Context, t *transaction, kitchen []stock, r *shopRow, p
 	return saveStock(ctx, t, *into)
 }
 
-// putBack undoes one purchase from its own record.
-func putBack(ctx context.Context, t *transaction, p purchase) error {
+// putBack undoes one purchase from its own record, and reports whether the kitchen no longer had
+// anything to take back from.
+func putBack(ctx context.Context, t *transaction, p purchase) (kept bool, err error) {
 	if _, err := t.ExecContext(ctx, "DELETE FROM purchase WHERE id = ?", p.id); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := t.ExecContext(ctx, "UPDATE added_item SET to_buy = min(to_buy + ?, ?) WHERE row_key = ?",
 		p.toAdded, mostHeld, p.row); err != nil {
-		return err
+		return false, err
 	}
 	// Taken from a removed item too: brought back, it must not hold what was never bought.
 	items, err := readStock(ctx, t, "id = ?", p.item)
 	if err != nil || len(items) == 0 {
-		return err
+		return true, err
 	}
 	s := items[0]
+	rows := s.tickedRows()
+	bought, ticked := rows[p.row]
 	switch {
 	case p.kitchenAdded.Valid && s.kind == KindCount && amount.Comparable(inUnit(0, p.unit.String), inUnit(0, s.unit)):
 		s.milli = max(s.milli-p.kitchenAdded.Int64, 0)
 		s.bought = max(s.bought-p.kitchenAdded.Int64, 0)
-	case !p.kitchenAdded.Valid && s.kind == KindLevel:
-		rows := s.tickedRows()
-		if bought, ok := rows[p.row]; ok {
-			rows[p.row] = max(bought-p.amount, 0)
-		}
+	case !p.kitchenAdded.Valid && ticked:
+		rows[p.row] = max(bought-p.amount, 0)
 		if p.tickedRow {
 			delete(rows, p.row)
 		}
 		s.setTickedRows(rows)
+	default:
+		return true, nil
 	}
 	if p.madeItem && s.byTick && !s.removed && !something(s.milli) && s.ticked == "" {
 		_, err := t.ExecContext(ctx, "DELETE FROM kitchen WHERE id = ?", s.id)
-		return err
+		return false, err
 	}
-	return saveStock(ctx, t, s)
+	return false, saveStock(ctx, t, s)
 }

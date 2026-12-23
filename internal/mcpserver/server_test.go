@@ -382,7 +382,7 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 	if row.After == nil || row.Note == "" || strings.Contains(row.Note, "no such row") {
 		t.Errorf("a second untick is not told as what it is: %+v", row)
 	}
-	c.ok("remove_shopping_item", args{"row": milk}, &row)
+	c.ok("remove_shopping_item", args{"row": milk, "was": "2 l"}, &row)
 	if row.Before == nil || row.After != nil || row.Note != "" {
 		t.Errorf("remove_shopping_item: %+v", row)
 	}
@@ -951,6 +951,58 @@ func TestAShoppingItemThatWasNotAddedIsNotReportedAsAdded(t *testing.T) {
 	c.ok("add_shopping_item", args{"name": "Rice", "amount": "150 g"}, &row)
 	c.ok("add_shopping_item", args{"name": "Soap"}, &row)
 	c.ok("add_shopping_item", args{"name": "Soap"}, &row)
+}
+
+func TestAnAdditionIsNotChangedOverOneThatWasNotRead(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("bread", `"name":"Bread","ingredients":[{"name":"Tea","amount":"300 g"}]`)
+	h.page(alex, "meal.put", `{"date":"2030-03-14","slot":"main","dish":"bread","was":null}`)
+	h.page(sam, "shop.add", `{"name":"Tea","amount":"2 kg"}`)
+	c := h.claude(alex)
+	for _, was := range []string{"", "800 g"} {
+		r := c.refused("add_shopping_item", args{"name": "tea", "amount": "700 g", "was": was}, "changed")
+		if !strings.Contains(r.Error.Message, "2 kg") || !strings.Contains(r.Error.Message, `"2.3 kg"`) {
+			t.Errorf("%q: %q", was, r.Error.Message)
+		}
+		c.refused("remove_shopping_item", args{"row": "mass::tea", "was": was}, "changed")
+	}
+	var row change[*planner.ShopRow]
+	c.ok("add_shopping_item", args{"name": "Tea", "amount": "2 kg"}, &row)
+	if row.After.Amount != "2.3" {
+		t.Errorf("something was written: %+v", row.After)
+	}
+	c.ok("add_shopping_item", args{"name": "Tea", "amount": "700 g", "was": "2.3 kg"}, &row)
+	if row.After.Amount != "1" || row.After.Unit != "kg" {
+		t.Errorf("not replaced: %+v", row.After)
+	}
+	c.ok("remove_shopping_item", args{"row": "mass::tea", "was": "1 kg"}, &row)
+	if row.After.Added || row.After.Amount != "300" {
+		t.Errorf("not removed: %+v", row.After)
+	}
+}
+
+func TestATickOrUntickThatLeavesSomethingOutSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	c := h.claude(alex)
+	var row change[*planner.ShopRow]
+	c.ok("add_shopping_item", args{"name": "Soap"}, &row)
+	c.ok("tick_shopping_item", args{"row": row.After.Row, "amount": "3 bars"}, &row)
+	if !strings.Contains(row.Note, "not kept") {
+		t.Errorf("a dropped amount is not told: %q", row.Note)
+	}
+	for _, level := range []bool{false, true} {
+		c.ok("add_shopping_item", args{"name": "Tea", "amount": "2 packs"}, &row)
+		c.ok("tick_shopping_item", args{"row": row.After.Row, "amount": "2 packs"}, &row)
+		if level {
+			c.ok("change_kitchen_item", args{"id": h.kitchen(c)["Tea"].ID, "kind": "level", "level": "some", "was": 2, "wasUnit": "packs"}, nil)
+		}
+		c.ok("untick_shopping_item", args{"row": row.After.Row}, &row)
+		if told := strings.Contains(row.Note, "left as it is"); told != level {
+			t.Errorf("made a level %v: %q", level, row.Note)
+		}
+	}
 }
 
 func TestATickForMoreThanTheRowAsksSaysWhatWasTicked(t *testing.T) {

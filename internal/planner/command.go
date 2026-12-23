@@ -26,6 +26,9 @@ type Result struct {
 	Before   any
 	After    any
 	Revision int64
+	// KitchenKept is true for an untick that left the kitchen as it was, a person having changed the
+	// item since in a way that leaves nothing to take back.
+	KitchenKept bool
 }
 
 // Code says why a command is refused.
@@ -47,7 +50,8 @@ const (
 // Refusal is the error of a command the rules refuse. Nothing of the command is kept.
 type Refusal struct {
 	Code Code
-	// With is what stands in the way, where the caller is to be told: the dish that exists.
+	// With is what stands in the way, where the caller is to be told: the dish that exists, or the
+	// Addition that was not read.
 	With any
 }
 
@@ -62,6 +66,7 @@ type command func(ctx context.Context, t *transaction, args json.RawMessage) (ch
 type change struct {
 	before, after any
 	changed       bool
+	kitchenKept   bool
 }
 
 // transaction is what a rule works in. There is one connection, so every query goes through it:

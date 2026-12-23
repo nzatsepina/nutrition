@@ -58,11 +58,15 @@ func onRow[In any](h *household, kind, invalid string) func(context.Context, In,
 		if err != nil {
 			return nil, otherwise(err, planner.Invalid, invalid)
 		}
-		if r.Before == nil {
-			return answer(r, "Nothing changed: the list has no such row. Read it again.")
-		}
-		return answer(r, "Nothing changed: the row was already so.")
+		return rowAnswer(r)
 	}
+}
+
+func rowAnswer(r planner.Result) (any, error) {
+	if r.Before == nil {
+		return answer(r, "Nothing changed: the list has no such row. Read it again.")
+	}
+	return answer(r, "Nothing changed: the row was already so.")
 }
 
 type dishFields struct {
@@ -318,7 +322,24 @@ func elsewhere(asked string, before any) error {
 		row.Name, shown, row.List, row.Row))
 }
 
-// cut says when a tick took less than it was given, a row taking no more than it asks.
+// additionTaken says what was added by hand where a change to it is refused as not read.
+func additionTaken(err error) error {
+	var r *planner.Refusal
+	if !errors.As(err, &r) {
+		return err
+	}
+	there, ok := r.With.(planner.Addition)
+	if !ok {
+		return err
+	}
+	shown := strings.TrimSpace(there.Row.Amount + " " + there.Row.Unit)
+	return refuse(planner.Changed, fmt.Sprintf("Nothing was changed: %s has %s added by hand already, and its row (%s) asks for "+
+		"%s in all. Tell the person, and if the change should still be made send it with was %q.",
+		there.Row.Name, there.Amount, there.Row.Row, shown, shown))
+}
+
+// cut says when a tick took less than it was given, a row taking no more than it asks and one
+// without a number no amount at all.
 func cut(asked string, before any) string {
 	row, ok := before.(planner.ShopRow)
 	if !ok || row.Ticked {
@@ -327,6 +348,9 @@ func cut(asked string, before any) string {
 	shown := strings.TrimSpace(row.Amount + " " + row.Unit)
 	has, ok1 := amount.Read(shown)
 	bought, ok2 := amount.Read(asked)
+	if !ok1 && ok2 {
+		return "Ticked, but the row has no number, so the amount was not kept. If it matters, set what there is with change_kitchen_item."
+	}
 	if !ok1 || !ok2 || !amount.Comparable(has, bought) || bought.Milli <= has.Milli {
 		return ""
 	}
@@ -419,15 +443,17 @@ func (h *household) writes() {
 
 	const itemRules = "A name has at most 100 characters and an amount 50; a number must be above 0; list is market, delivery or topup."
 	add(h, "add_shopping_item", changing(true, true), "Add something to the shopping list by hand. It sets what was added by hand for "+
-		"that item, replacing an earlier addition, and shows as one row with what planned meals need of it.",
+		"that item, and shows as one row with what planned meals need of it. An earlier addition of another amount is replaced "+
+		"only when was gives the row's amount as it was read.",
 		func(ctx context.Context, in struct {
 			Name   string `json:"name"`
 			Amount string `json:"amount,omitempty" jsonschema:"such as 500 g, 2 l, 3 or a bunch"`
 			List   string `json:"list,omitempty" jsonschema:"market, delivery or topup; left out, the app chooses"`
-		}, raw json.RawMessage) (any, error) {
-			r, err := h.do(ctx, "shop.add", raw)
+			Was    string `json:"was,omitempty" jsonschema:"to replace an addition: the row's amount and unit as get_shopping_list showed them, such as 500 g"`
+		}, _ json.RawMessage) (any, error) {
+			r, err := h.do(ctx, "shop.add", map[string]any{"name": in.Name, "amount": in.Amount, "list": in.List, "was": in.Was})
 			if err != nil {
-				return nil, otherwise(err, planner.Invalid, itemRules)
+				return nil, otherwise(additionTaken(err), planner.Invalid, itemRules)
 			}
 			if err := elsewhere(in.Amount, r.Before); err != nil {
 				return nil, err
@@ -447,9 +473,30 @@ func (h *household) writes() {
 			return out, err
 		})
 	add(h, "untick_shopping_item", changing(true, true), "Undo a tick, which takes what it added out of the kitchen again.",
-		onRow[byRow](h, "shop.untick", messages[planner.Invalid]))
+		func(ctx context.Context, in byRow, _ json.RawMessage) (any, error) {
+			r, err := h.do(ctx, "shop.untick", in)
+			if err != nil {
+				return nil, err
+			}
+			out, err := rowAnswer(r)
+			if done, ok := out.(changed); ok && r.KitchenKept {
+				done.Note = "Unticked, but the kitchen was left as it is: somebody has changed the item since it was bought. " +
+					"Correct it with change_kitchen_item if it is wrong."
+				return done, err
+			}
+			return out, err
+		})
 	add(h, "remove_shopping_item", changing(true, true), "Remove what was added to the list by hand. What planned meals need stays. Ask the person first.",
-		onRow[byRow](h, "shop.remove", messages[planner.Invalid]))
+		func(ctx context.Context, in struct {
+			byRow
+			Was string `json:"was,omitempty" jsonschema:"the row's amount and unit as get_shopping_list showed them, such as 500 g"`
+		}, _ json.RawMessage) (any, error) {
+			r, err := h.do(ctx, "shop.remove", map[string]any{"row": in.Row, "was": in.Was})
+			if err != nil {
+				return nil, additionTaken(err)
+			}
+			return rowAnswer(r)
+		})
 	add(h, "move_shopping_item", changing(true, true), "Move a row to another of the three shopping lists. The app remembers that list for the item's name.",
 		func(ctx context.Context, in struct {
 			Row  string `json:"row" jsonschema:"the row id from get_shopping_list"`

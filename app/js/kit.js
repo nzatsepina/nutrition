@@ -7,8 +7,10 @@
 //   segmented({ options, value, onchange, tone })   tone 'on-hero' for the header
 //   push({ title, body, route, right, onClose, label })    slides a page in (label: back button text); returns { el, body, close }
 //   back()                         closes the top page
+//   leavePages(then)               closes every page, then calls `then` with the address back at home's
 //   topRoute()                     the route of the top page, '' with none
 //   open(route)                    opens what 'name/a/b' names, in place of anything closing now
+//   openOnce(route)                the same, or goes back to that page where it is open already
 //   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
 //   toast(message, { action: { label, onclick }, duration, news, refusal })
@@ -298,6 +300,17 @@ function giveBack(closing, to) {
 
 /* ---------- pushed pages ---------- */
 
+// As in base.css: here a page lies over the overview alone, with the header in reach beside it.
+const beside = globalThis.matchMedia?.('(min-width: 860px) and (min-height: 520px)');
+let sheets = 0; // open now
+
+function cover() {
+  const wide = !!beside?.matches;
+  shell.app.inert = pages.length > 0 && (!wide || sheets > 0);
+  shell.sheet.inert = pages.length > 0 && wide;
+}
+beside?.addEventListener('change', cover);
+
 export function push({ title = '', body, route, right, onClose, label = 'Back' } = {}) {
   const content = h('div.page-body');
   fill(content, body);
@@ -305,11 +318,17 @@ export function push({ title = '', body, route, right, onClose, label = 'Back' }
   const scroll = h('div.page-scroll', { tabindex: '-1' }, h('h1.page-title', title), content);
   const el = h('section.page.enter', { class: pages.length ? 'over' : '', 'aria-label': title }, bar, scroll);
   const below = pages.at(-1)?.el || shell.app;
-  const page = { el, body: content, route, onClose, opener: remember(), title: scroll.firstChild, close: () => (pages.at(-1) === page ? closeTop() : undefined) };
+  // Closed while another page is over it, it goes when that one does.
+  const close = () => {
+    if (pages.at(-1) === page) return closeTop();
+    page.done = true;
+  };
+  const page = { el, body: content, route, onClose, opener: remember(), title: scroll.firstChild, close };
   pages.push(page);
   shell.pages.append(el);
   shell.pages.style.pointerEvents = 'auto';
-  below.inert = true;
+  if (below !== shell.app) below.inert = true;
+  cover();
   if (route) writeHash(route);
   scroll.focus({ preventScroll: true });
   afterBuild(() => {
@@ -324,7 +343,8 @@ export function push({ title = '', body, route, right, onClose, label = 'Back' }
 async function closeTop() {
   const page = pages.pop();
   const below = pages.at(-1)?.el || shell.app;
-  below.inert = false;
+  if (below !== shell.app) below.inert = false;
+  cover();
   giveBack(page.el, page.opener());
   page.el.inert = true;
   if (!pages.length) shell.pages.style.pointerEvents = '';
@@ -335,12 +355,21 @@ async function closeTop() {
   page.el.classList.add('leave');
   dropHash(page.route);
   page.onClose?.();
+  if (pages.at(-1)?.done) closeTop();
   await wait(480);
   page.el.remove();
 }
 
 export function back() {
   if (pages.length) return closeTop();
+}
+
+// Changing the address while a step back is on its way would have that step undo the change.
+export async function leavePages(then) {
+  while (pages.length) closeTop();
+  stepBack();
+  while (popping !== null) await new Promise((r) => addEventListener('popstate', r, { once: true }));
+  then();
 }
 
 export const topRoute = () => bare(pages.at(-1)?.route);
@@ -376,6 +405,8 @@ export function openSheet({ title, body, route, onClose } = {}) {
     content);
   const opener = remember();
   shell.layer.append(scrim, el);
+  sheets++;
+  cover();
   let open = true;
   afterBuild(() => {
     if (!open) return;
@@ -387,6 +418,8 @@ export function openSheet({ title, body, route, onClose } = {}) {
     if (!open) return;
     open = false;
     untrack(close);
+    sheets--;
+    cover();
     giveBack(el, opener());
     scrim.inert = true;
     el.inert = true;
@@ -503,6 +536,12 @@ export function stepOnly(route) {
 export function open(route) {
   const [name, ...args] = route.replace(/^\//, '').split('/');
   routes.get(name)?.(args);
+}
+
+export function openOnce(route) {
+  const at = pages.findIndex((p) => bare(p.route) === bare(route));
+  if (at < 0) return open(route);
+  while (pages.length > at + 1) closeTop();
 }
 
 function onHash() {

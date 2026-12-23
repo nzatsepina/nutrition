@@ -1,5 +1,5 @@
 // The week board (home) and the day page.
-import { h, icon, setHero, shell, toast } from './kit.js';
+import { h, icon, leavePages, setHero, shell, toast, topRoute } from './kit.js';
 import { WEEKDAYS } from './data.js';
 import * as store from './store.js';
 
@@ -145,9 +145,13 @@ function buildChart() {
     col.plot = h('span.bd-plot');
     col.el = h('button.bd-col', { type: 'button', onclick: () => {
       if (!col.date) return;
-      const v = view();
-      if (col.date === v.picked) unpick(v.offset);
-      else pick(col.date);
+      const { date } = col;
+      const covered = !!topRoute();
+      leavePages(() => {
+        const v = view();
+        if (date === v.picked && !covered) unpick(v.offset);
+        else pick(date);
+      });
     } }, col.plot, col.wd, col.dn);
     return col;
   });
@@ -205,7 +209,7 @@ function drawChart(st, v, target) {
 function weekButton(offset) {
   const to = offset === 0 ? 1 : 0;
   if (!store.week(to)) return null;
-  return h('button.bd-weekstep', { type: 'button', dataset: { f: 'week' }, 'aria-label': to ? 'Next week' : 'This week', onclick: () => unpick(to) },
+  return h('button.bd-weekstep', { type: 'button', dataset: { f: 'week' }, 'aria-label': to ? 'Next week' : 'This week', onclick: () => leavePages(() => unpick(to)) },
     icon(to > offset ? 'forward' : 'back'));
 }
 

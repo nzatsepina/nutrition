@@ -336,6 +336,83 @@ test('Forward onto a sheet that nothing can reopen steps straight back', async (
   assert.deepEqual([showing(), where()], [['shop'], [1, '#shop']]);
 });
 
+// A window as wide as a laptop's, where pages stand beside the header, and that can be made narrow.
+function besidePages(t) {
+  const query = { matches: true, addEventListener: (type, fn) => { query.changed = fn; } };
+  globalThis.matchMedia = () => query;
+  t.after(() => { delete globalThis.matchMedia; });
+  return (matches) => { query.matches = matches; query.changed(); };
+}
+
+test('beside the header a page covers only the overview, and covers both once the window is narrow', async (t) => {
+  const resize = besidePages(t);
+  const { kit } = await start(t);
+  const covered = () => [kit.shell.app.inert, kit.shell.sheet.inert];
+  const page = kit.push({ title: 'Shopping' });
+  assert.deepEqual(covered(), [false, true]);
+  resize(false);
+  assert.equal(covered()[0], true);
+  resize(true);
+  assert.deepEqual(covered(), [false, true]);
+  page.close();
+  assert.deepEqual(covered(), [false, false]);
+});
+
+test('a sheet over a page keeps the header beside it out of reach until it closes', async (t) => {
+  besidePages(t);
+  const { kit } = await start(t);
+  kit.push({ title: 'Shopping' });
+  const sheet = kit.openSheet({ title: 'Add' });
+  assert.equal(kit.shell.app.inert, true);
+  sheet.close();
+  assert.equal(kit.shell.app.inert, false);
+});
+
+test('a page opened once is gone back to where it is open already', async (t) => {
+  const { kit, showing, go } = await routed(t);
+  await go('shop');
+  await go('profile');
+  await go('dishes');
+  kit.openOnce('profile');
+  await arrived();
+  assert.deepEqual([showing(), where()], [['shop', 'profile'], [2, '#profile']]);
+});
+
+test('leaving every page steps back past them all before what follows', async (t) => {
+  const { kit, showing, go } = await routed(t);
+  await go('day/2');
+  await go('dishes');
+  await go('dish/a');
+  let left;
+  kit.leavePages(() => { left = where(); });
+  assert.deepEqual(showing(), []);
+  await arrived();
+  assert.deepEqual(left, [1, '#day/2']);
+});
+
+test('what follows leaving waits for a step back already on its way', async (t) => {
+  const { kit, opened, go } = await routed(t);
+  await go('shop');
+  opened.shop.close();
+  await Promise.resolve();
+  let left;
+  kit.leavePages(() => { left = where(); });
+  await arrived();
+  assert.deepEqual(left, [0, '']);
+});
+
+test('a page that is done while another covers it is gone when that one closes', async (t) => {
+  const { kit, opened, showing, go } = await routed(t);
+  await go('dishes');
+  await go('dish-new');
+  await go('profile');
+  opened['dish-new'].close();
+  assert.deepEqual(showing(), ['dishes', 'dish-new', 'profile']);
+  kit.back();
+  await arrived();
+  assert.deepEqual([showing(), where()], [['dishes'], [1, '#dishes']]);
+});
+
 // A list as a screen draws it: every row's controls carry the same name, the row says which row it is.
 function listed(kit) {
   const list = new El();

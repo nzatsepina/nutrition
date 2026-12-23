@@ -1,5 +1,5 @@
 // The account menu and its pages: profile, time zone, goals, a supplement, household, settings.
-import { h, icon, avatar, segmented, push, popover, toast, register, setTheme, shell, unloaded } from './kit.js';
+import { h, icon, avatar, segmented, openOnce, push, popover, toast, register, setTheme, shell, unloaded } from './kit.js';
 import * as store from './store.js';
 import { goalOptions, nutrients } from './data.js';
 
@@ -186,11 +186,11 @@ let button = null;
 function openMenu() {
   if (!button || (menu?.el.isConnected && !menu.el.classList.contains('closing'))) return;
   menu = popover(button, [
-    { label: 'Your goals', icon: 'target', onclick: goalsPage },
-    { label: 'Household', icon: 'people', onclick: householdPage },
-    { label: 'Settings', icon: 'sliders', onclick: settingsPage },
+    { label: 'Your goals', icon: 'target', onclick: () => openOnce('goals') },
+    { label: 'Household', icon: 'people', onclick: () => openOnce('household') },
+    { label: 'Settings', icon: 'sliders', onclick: () => openOnce('settings') },
     { divider: true },
-    { label: 'Your profile', icon: 'person', onclick: profilePage },
+    { label: 'Your profile', icon: 'person', onclick: () => openOnce('profile') },
   ], { route: 'menu' });
 }
 
@@ -722,7 +722,7 @@ function personRow(p, mine, admin) {
     role = h('span.ac-select', select, icon('down'));
   }
   const stat = (label, value, unit) => h('div', h('small', label), h('span', value == null ? '–' : h('b.num', fmt(value)), value == null ? null : h('small', ` ${unit}`)));
-  const edit = mine && h('button.btn.soft.small.ac-edit', { type: 'button', dataset: { edit: 'goals' }, onclick: goalsPage }, 'Edit goals');
+  const edit = mine && h('button.btn.soft.small.ac-edit', { type: 'button', dataset: { edit: 'goals' }, onclick: () => openOnce('goals') }, 'Edit goals');
   const el = h('div.ac-person',
     h('div.ac-person-top', avatar({ name: p.name, photo: p.picture }, { size: 52 }), h('span.ac-person-name', p.name), role),
     h('div.ac-targets', TARGETS.map(([key, label, unit]) => stat(label, p.targets[key], unit))),

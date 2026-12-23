@@ -9,6 +9,7 @@ import { startDev } from './cdp.mjs';
 const ALEX = 'alex@example.com';
 const SAM = 'sam@example.com';
 const PHONE = { width: 390, height: 844 };
+const LAPTOP = { width: 1280, height: 800 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const q = JSON.stringify;
@@ -381,6 +382,60 @@ async function pressAfterClosing(home) {
   await opens('closing the menu');
 }
 
+// On a laptop the header stands beside an open page, so what it holds has to work there.
+async function headerBesidePage(home) {
+  const page = await home.page('', { size: LAPTOP });
+  const showing = (...titles) => page.until(`[...document.querySelectorAll('#pages > .page:not(.leave)')]
+    .map((el) => el.getAttribute('aria-label')).join() === ${q(titles.join())}`, `the pages open to be ${q(titles)}`);
+  const at = (hash) => page.until(`location.hash === ${q(hash)}`, `the address ${q(hash)}`);
+  const choose = async (item) => {
+    await press(page, '#hero button', 'Account');
+    await press(page, '.pop-item', item);
+  };
+
+  await press(page, '#sheet button', 'Shopping');
+  await showing('Shopping');
+  await choose('Settings');
+  await showing('Shopping', 'Settings');
+  await choose('Household');
+  await choose('Settings');
+  await showing('Shopping', 'Settings');
+  await at('#settings');
+  await page.run('history.back()');
+  await showing('Shopping');
+  await at('#shop');
+
+  await choose('Settings');
+  await showing('Shopping', 'Settings');
+  await press(page, '#hero button', 'Next week');
+  await showing();
+  await sees(page, 'Next week', `document.querySelector('#hero-title')`);
+  await at('');
+
+  await press(page, '#sheet button', 'Shopping');
+  await showing('Shopping');
+  await press(page, '#hero button', 'This week');
+  await showing();
+  await sees(page, 'Week so far', `document.querySelector('#hero-title')`);
+  // Twice: the day already shown is shown again, not left.
+  for (let i = 0; i < 2; i++) {
+    await press(page, '#sheet button', 'Shopping');
+    await showing('Shopping');
+    await press(page, '#hero .bd-col.pick');
+    await showing();
+    await page.until(`location.hash.startsWith('#day/')`, 'the address of the day');
+  }
+
+  await press(page, '#sheet button', 'Shopping');
+  await showing('Shopping');
+  const inReach = () => page.run(`['#hero button', '#sheet button'].map((s) => !document.querySelector(s).closest('[inert]'))`);
+  assert.deepEqual(await inReach(), [true, false], 'the header alone is in reach beside a page');
+  for (const [size, expected] of [[PHONE, [false, false]], [LAPTOP, [true, false]]]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
+    await comes(inReach, expected);
+  }
+}
+
 // Where every row and button of the screen stands, by what it says.
 const LAYOUT = `[...${TOP}.querySelectorAll('button, input, li, .row, .k-row, .bd-meal')]
   .filter((el) => !el.closest('.bar-notice') && el.getClientRects().length)
@@ -511,6 +566,7 @@ const GROUPS = [
   [['a food measured in two ways is one row, bought into the kitchen', oneLineForAFood]],
   [['presses on the shopping list all land', presses]],
   [['a press straight after closing lands on what was underneath', pressAfterClosing]],
+  [["the header's buttons work beside an open page on a laptop", headerBesidePage]],
   [['with the server gone nothing moves, and a change is saved once later', serverGoneAway, /net::ERR_/]],
   [['300 dishes are listed, searched and opened', manyDishes]],
 ];

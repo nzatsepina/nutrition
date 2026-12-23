@@ -40,6 +40,10 @@ func TestRead(t *testing.T) {
 		{"1234,567 g", Quantity{1_234_567, Mass, "g"}},
 		{"90 g dry", Quantity{90_000, Mass, "g"}},
 		{"400 g (1 tin)", Quantity{400_000, Mass, "g"}},
+		{"90 g dry (1/2 cup)", Quantity{90_000, Mass, "g"}},
+		{"400 g peeled and halved", Quantity{400_000, Mass, "g"}},
+		{"200 ml whole or half-fat", Quantity{200_000, Volume, "ml"}},
+		{"400 g box for 2", Quantity{400_000, Mass, "g"}},
 		{"50 ml", Quantity{50_000, Volume, "ml"}},
 		{"5 cl", Quantity{50_000, Volume, "cl"}},
 		{"2 dl", Quantity{200_000, Volume, "dl"}},
@@ -74,7 +78,10 @@ func TestReadGivesNoQuantity(t *testing.T) {
 		"99999999999999999999 g", "999999999 kg", "999999999 999999999/1 kg",
 		// Reading only the first number would leave the need short.
 		"1 kg 500 g", "200 g + 50 g", "1 tbsp + 1 tsp", "200 g - 300 g", "1.000.000 g",
-		"200 g to 250 g", "1 tbsp - 2 tbsp", "0to0to0",
+		"200 g to 250 g",
+		"400 g x 2", "400 g × 2", "400 g X2", "400 g (x 2)", "2 × 400 g", "2 * 400 g", "400 g*2", "400 g times 2",
+		"500 g or 1 kg", "400 g and 200 g", "400 g & 200 g", "400 g, plus 2 tbsp", "1 kg and a half",
+		"1 and a half kg", "500 g dry / 1 kg cooked", "1 tbsp - 2 tbsp", "0to0to0",
 		"1,00,000 g", "1,5.5 g",
 	} {
 		if q, ok := Read(text); ok {
@@ -180,7 +187,7 @@ func TestKey(t *testing.T) {
 
 // What is shown is bought against what is needed, so reading it back must give no less.
 func FuzzRead(f *testing.F) {
-	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1,000,000 g", "1,250 kg", "1 to 2", "3 x 400 g"} {
+	for _, s := range []string{"200 g", "1 1/2 kg", "2-3 cloves", "⅓", "999999999 l", "1,000,000 g", "1,250 kg", "1 to 2", "3 x 400 g", "400 g or 1 kg", "1 tin/2"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, text string) {

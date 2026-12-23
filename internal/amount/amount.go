@@ -59,6 +59,9 @@ var (
 	unitPattern   = regexp.MustCompile(`^\pL*`)
 	groupPattern  = regexp.MustCompile(`^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$`)
 	morePattern   = regexp.MustCompile(`^(?:[/\-–—0-9]|to *[.,]?\d)`)
+	// Anywhere in what follows: a number joined on by a word or sign, or a slash that is not a
+	// fraction's.
+	joinedPattern = regexp.MustCompile(`(?i)(?:(?:^|\PL)(?:x|and|or|plus|times)|[×*&]) *(?:[.,]?\d|an? +(?:half|quarter)\b)|[^\d ] */ *\d`)
 )
 
 // Read reports the quantity a text states, and false when it states none that can be relied on.
@@ -72,7 +75,7 @@ func Read(text string) (Quantity, bool) {
 	word := unitPattern.FindString(rest)
 	after := strings.TrimLeft(rest[len(word):], " .,;:")
 	// A second number or a sum would be left out, and the need would come up short.
-	if strings.HasPrefix(m[3], ".") || strings.HasPrefix(m[3], ",") || morePattern.MatchString(after) || strings.Contains(rest, "+") {
+	if strings.HasPrefix(m[3], ".") || strings.HasPrefix(m[3], ",") || morePattern.MatchString(after) || strings.Contains(rest, "+") || joinedPattern.MatchString(rest) {
 		return Quantity{}, false
 	}
 	unit, known := units[strings.ToLower(word)]

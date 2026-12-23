@@ -44,6 +44,11 @@ export function emit() {
   for (const fn of [...listeners]) fn(state);
 }
 
+let holds = 0;
+// A page or sheet that is moving holds updates back, so that they do not stutter it.
+export function hold() { holds++; }
+export function release() { if (holds) holds--; }
+
 const later = (fn, ms) => {
   const t = setTimeout(fn, ms);
   if (t.unref) t.unref();

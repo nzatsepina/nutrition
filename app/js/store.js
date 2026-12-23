@@ -99,6 +99,7 @@ export function onNotice(fn) {
   return () => noticeListeners.delete(fn);
 }
 const notice = (n) => { for (const fn of [...noticeListeners]) fn(n); };
+const EXPIRED = { kind: 'expired', message: 'Reload the page to sign in again' };
 
 // Calls `again` after a wait that doubles from a second to a minute until reset.
 function backoff(again) {
@@ -228,7 +229,7 @@ function expire() {
   // Only a reload signs in again, so nothing is left to listen for.
   stopListening?.();
   stopListening = null;
-  notice({ kind: 'expired', message: 'Reload the page to sign in again' });
+  notice(EXPIRED);
   emit();
 }
 
@@ -475,6 +476,13 @@ export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16))
 export const isOffline = () => !state.online;
 export const canChange = (kind) => !state.expired && (state.online || OFFLINE_OK.includes(kind));
 export const isUnsaved = (key) => state.unsaved.some((e) => e.key === key);
+
+// For an action that cannot be done now: says why and returns true. False when it can go ahead.
+export function blocked() {
+  if (state.online && !state.expired) return false;
+  notice(state.expired ? EXPIRED : { kind: 'offline', message: 'Needs a connection' });
+  return true;
+}
 
 // Makes one change: shown at once, sent in the background, in order. `label` names it to the person;
 // `patch(snapshot)` adds what the page knows of the outcome and the arguments do not say. The result's

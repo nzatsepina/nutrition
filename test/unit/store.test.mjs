@@ -825,3 +825,18 @@ test('a load asked before the person changed is not taken for theirs', async () 
   assert.equal(st.snapshot.me.id, 'p-robin');
   assert.equal(source.loads.length, 3, 'asked again, since that answer says nothing now');
 });
+
+test('a screen that cannot act now is told why, a sign-in that ran out before a lost connection', async () => {
+  const { store, source, notices } = await open();
+  assert.equal(store.blocked(), false);
+  assert.deepEqual(notices, []);
+  source.online(false);
+  assert.equal(store.blocked(), true);
+  assert.match(notices.at(-1).message, /connection/);
+  store.toggleTick('r-beef');
+  source.sends[0].reject(failure('expired'));
+  await settle();
+  assert.equal(store.blocked(), true);
+  assert.equal(notices.at(-1).kind, 'expired');
+  assert.match(notices.at(-1).message, /sign in/);
+});

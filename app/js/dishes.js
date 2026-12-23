@@ -474,8 +474,12 @@ function openPlace(id) {
   const days = segmented({ options: thisWeek.map((d, i) => ({ value: i, label: d.weekday.slice(0, 2) })), value: day, onchange: (v) => { day = v; draw(); } });
   const slots = segmented({ options: SLOTS, value: slot, onchange: (v) => { slot = v; draw(); } });
   const at = () => store.week(offset)?.[day];
+  const small = slots.querySelectorAll('button')[2];
 
   function draw() {
+    // Called what the day itself calls it: in the evening on weekends, at midday otherwise.
+    const { date } = at() ?? {};
+    if (date) small.textContent = [0, 6].includes(new Date(date).getUTCDay()) ? 'Evening' : 'Midday';
     shown = at()?.meals.find((m) => m.slot === slot)?.dish ?? null;
     line.textContent = shown ? `Now ${store.dishOf(shown)?.name ?? 'another dish'}` : 'Now empty';
     save.textContent = shown && shown !== id ? 'Replace' : 'Add';

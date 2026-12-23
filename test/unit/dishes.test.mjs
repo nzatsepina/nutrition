@@ -495,3 +495,16 @@ test('an edit the server gave up on comes back over the dish page, to be saved a
   button('Save', page()).click();
   assert.deepEqual(sent(source).at(-1), ['dish.update', { id: porridge.id, name: 'Oats', was: { name: porridge.name } }]);
 });
+
+test('the meal picker calls the small meal what the chosen day calls it', async () => {
+  await open();
+  kit.open(`dish-day/${porridge.id}`);
+  const sheet = last('.bsheet');
+  const picker = sheet.querySelectorAll('.seg')[1];
+  const days = sheet.querySelectorAll('.seg')[0].querySelectorAll('button');
+  const named = days.map((day) => {
+    day.click();
+    return [day.textContent, picker.querySelectorAll('button')[2].textContent];
+  });
+  assert.deepEqual(Object.fromEntries(named), { Mo: 'Midday', Tu: 'Midday', We: 'Midday', Th: 'Midday', Fr: 'Midday', Sa: 'Evening', Su: 'Evening' });
+});

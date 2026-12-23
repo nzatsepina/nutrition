@@ -986,7 +986,12 @@ func TestAnAdditionIsNotChangedOverOneThatWasNotRead(t *testing.T) {
 		if !strings.Contains(r.Error.Message, "2 kg") || !strings.Contains(r.Error.Message, `"2.3 kg"`) {
 			t.Errorf("%q: %q", was, r.Error.Message)
 		}
-		c.refused("remove_shopping_item", args{"row": "mass::tea", "was": was}, "changed")
+	}
+	c.refused("remove_shopping_item", args{"row": "mass::tea", "was": "800 g"}, "changed")
+	// Left out, it is asked for rather than told as somebody's change.
+	r := c.refused("remove_shopping_item", args{"row": "mass::tea"}, "invalid")
+	if !strings.Contains(r.Error.Message, `was "2.3 kg"`) || strings.Contains(r.Error.Message, "already") {
+		t.Errorf("without was: %q", r.Error.Message)
 	}
 	var row change[*planner.ShopRow]
 	c.ok("add_shopping_item", args{"name": "Tea", "amount": "2 kg"}, &row)
@@ -1109,4 +1114,124 @@ func TestOnlyASavedDishIsPlannedOrEdited(t *testing.T) {
 		t.Errorf("Thursday: %+v", day)
 	}
 	c.ok("replace_meal", args{"date": "2030-03-14", "slot": "main", "dish": salad, "replaces": soup}, nil)
+}
+
+// tool gives a tool's description and its schema.
+func (c claude) tool(name string) (description, schema string) {
+	c.t.Helper()
+	list, err := c.ListTools(c.t.Context(), nil)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == name {
+			raw, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				c.t.Fatal(err)
+			}
+			return tool.Description, string(raw)
+		}
+	}
+	c.t.Fatalf("no %s", name)
+	return "", ""
+}
+
+func TestClaudeIsToldWhenTheMainAndTheOtherMealAre(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.threeDishes()
+	for _, date := range []string{"2030-03-15", "2030-03-16"} { // a Friday and a Saturday
+		for slot, dish := range map[string]string{"breakfast": "porridge", "main": "soup", "other": "salad"} {
+			h.page(alex, "meal.put", `{"date":"`+date+`","slot":"`+slot+`","dish":"`+dish+`","was":null}`)
+		}
+	}
+	c := h.claude(alex)
+	var week struct {
+		Days []struct {
+			Weekday string
+			Meals   []struct{ Slot, Time string }
+		}
+	}
+	c.ok("read_week", nil, &week)
+	got := map[string]string{}
+	for _, d := range week.Days {
+		for _, m := range d.Meals {
+			got[d.Weekday+" "+m.Slot] = m.Time
+		}
+	}
+	want := map[string]string{"Friday breakfast": "morning", "Friday main": "evening", "Friday other": "midday",
+		"Saturday breakfast": "morning", "Saturday main": "midday", "Saturday other": "evening"}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v", got)
+	}
+	texts := map[string]string{"the instructions": c.InitializeResult().Instructions}
+	for _, name := range []string{"put_meal", "replace_meal", "remove_meal", "add_dish", "edit_dish"} {
+		_, texts[name] = c.tool(name)
+	}
+	for where, text := range texts {
+		if !strings.Contains(text, "main is the evening meal on weekdays and the midday meal at weekends, other the reverse") {
+			t.Errorf("%s does not say when main and other are", where)
+		}
+	}
+}
+
+func TestADayThatHasPassedIsNotFilled(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.threeDishes()
+	c := h.claude(alex)
+	r := c.refused("fill_empty_days", args{"dates": []string{"2030-03-12", "2030-03-14"}}, "invalid")
+	if !strings.Contains(r.Error.Message, "passed") {
+		t.Errorf("%q", r.Error.Message)
+	}
+	if says, schema := c.tool("fill_empty_days"); !strings.Contains(says, "passed") || strings.Contains(schema, "before today") {
+		t.Errorf("%s %s", says, schema)
+	}
+}
+
+func TestARefusedCountOfPiecesCanBeSentAgainAsItWasTold(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.page(alex, "kitchen.create", `{"id":"eggs","name":"Eggs","place":"fridge","kind":"count","amount":12,"unit":""}`)
+	c := h.claude(alex)
+	r := c.refused("change_kitchen_item", args{"id": "eggs", "amount": 6, "was": 10, "wasUnit": ""}, "changed")
+	if !strings.Contains(r.Error.Message, "12 pieces") {
+		t.Fatalf("%q", r.Error.Message)
+	}
+	c.ok("change_kitchen_item", args{"id": "eggs", "amount": 6, "was": 12, "wasUnit": "pieces"}, nil)
+	if eggs := h.kitchen(c)["Eggs"]; *eggs.Amount != 6 || eggs.Unit != "" {
+		t.Errorf("%v %q", *eggs.Amount, eggs.Unit)
+	}
+}
+
+func TestAnItemAddedBesideOneOfItsNameSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.page(alex, "kitchen.create", `{"id":"rice","name":"Rice","place":"pantry","kind":"count","amount":500,"unit":"g"}`)
+	c := h.claude(alex)
+	var item change[*planner.KitchenItem]
+	c.ok("add_kitchen_item", args{"name": "Oats", "place": "pantry", "kind": "level", "level": "some"}, &item)
+	if item.Note != "" {
+		t.Errorf("a first one: %q", item.Note)
+	}
+	c.ok("add_kitchen_item", args{"name": "rice", "place": "pantry", "kind": "count", "amount": 1, "unit": "kg"}, &item)
+	for _, want := range []string{"500 g", "rice", "change_kitchen_item"} {
+		if !strings.Contains(item.Note, want) {
+			t.Errorf("%q lacks %q", item.Note, want)
+		}
+	}
+}
+
+func TestClaudeIsToldHowTheListAddsUp(t *testing.T) {
+	t.Parallel()
+	c := newHome(t).claude(alex)
+	if says, _ := c.tool("remove_shopping_item"); !strings.Contains(says, "give was") {
+		t.Errorf("remove_shopping_item does not ask for was: %s", says)
+	}
+	if says, _ := c.tool("get_shopping_list"); !strings.Contains(says, "on a ticked row") || !strings.Contains(says, "addedAmount") {
+		t.Errorf("get_shopping_list: %s", says)
+	}
+	if said := c.InitializeResult().Instructions; !strings.Contains(said, "cups and spoons") || strings.Contains(said, "only what has one name") {
+		t.Error("the instructions do not say how the list adds up")
+	}
 }

@@ -22,7 +22,20 @@ type day struct {
 
 type meal struct {
 	Slot string `json:"slot"`
+	Time string `json:"time"` // morning, midday or evening
 	Dish brief  `json:"dish"`
+}
+
+// timeOf says when a meal is: the main one is in the evening on weekdays and at midday at weekends.
+func timeOf(slot string, date time.Time) string {
+	weekend := date.Weekday() == time.Saturday || date.Weekday() == time.Sunday
+	switch {
+	case slot == planner.SlotBreakfast:
+		return "morning"
+	case weekend == (slot == planner.SlotMain):
+		return "midday"
+	}
+	return "evening"
 }
 
 // brief is what a meal or a list of dishes says of one.
@@ -94,7 +107,7 @@ func (v view) day(date time.Time) day {
 		}
 		for _, m := range d.Meals {
 			if dish, ok := v.dish(m.Dish); ok {
-				out.Meals = append(out.Meals, meal{Slot: m.Slot, Dish: v.brief(dish)})
+				out.Meals = append(out.Meals, meal{Slot: m.Slot, Time: timeOf(m.Slot, date), Dish: v.brief(dish)})
 			}
 		}
 	}
@@ -114,7 +127,7 @@ func (v view) targets() planner.Targets {
 
 func (h *household) reads() {
 	add(h, "read_week", reading(), "The meals of last week, this week or next week, as the person's week runs: each day's date and weekday, "+
-		"its dishes and its totals for one portion of each, and the person's own daily targets.",
+		"its meals with their time of day (morning, midday or evening), dishes and totals for one portion of each, and the person's own daily targets.",
 		func(ctx context.Context, in struct {
 			Week string `json:"week,omitempty" jsonschema:"which week: last, this (the default) or next"`
 		}, _ json.RawMessage) (any, error) {
@@ -146,7 +159,7 @@ func (h *household) reads() {
 			}{v.Today, v.targets(), days}, nil
 		})
 
-	add(h, "read_day", reading(), "One day's meals and totals, beside the person's own daily targets.",
+	add(h, "read_day", reading(), "One day's meals, with their time of day, and totals, beside the person's own daily targets.",
 		func(ctx context.Context, in struct {
 			Date string `json:"date" jsonschema:"YYYY-MM-DD, from 14 days before today to 14 after"`
 		}, _ json.RawMessage) (any, error) {
@@ -205,7 +218,8 @@ func (h *household) reads() {
 
 	add(h, "get_shopping_list", reading(), "The shopping list: the three lists, and each row with its row id, amount, buy, list, "+
 		"whether it is ticked as bought or was added by hand, and the planned meals that need it. amount and unit are what is still "+
-		"missing; buy is what to buy for it, the usual pack that holds that much, and what the person sees on the row.",
+		"missing, and on a ticked row what was bought; buy is what to buy for it, the usual pack or whole number that holds that much, "+
+		"and what the person sees on the row. addedAmount is what of the amount was added by hand, null when nothing added is left to buy.",
 		func(ctx context.Context, _ none, _ json.RawMessage) (any, error) {
 			s, err := h.planner.Snapshot(ctx, h.email)
 			if err != nil {

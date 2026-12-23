@@ -58,7 +58,7 @@ let kits = 0;
 function browser() {
   let entries = [{ hash: '', state: null }];
   let at = 0;
-  const heard = {};
+  let heard = {};
   globalThis.addEventListener = (type, fn) => { (heard[type] ??= []).push(fn); };
   const tell = (type) => (heard[type] ?? []).forEach((fn) => fn({ type }));
   const hashOf = (url) => (url.includes('#') ? url.slice(url.indexOf('#')) : '');
@@ -92,13 +92,16 @@ function browser() {
     back: () => step(-1),
     forward: () => step(1),
   };
+  // A reload keeps the history and loses what the old page listened for.
+  return () => { heard = {}; };
 }
+let unload;
 const arrived = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
 const where = () => [history.at, location.hash];
 
 // A fresh page and a fresh kit, with time and frames stepped by hand.
-async function start(t, address = '') {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+async function start(t, address = '', { reload = false } = {}) {
+  if (!reload) t.mock.timers.enable({ apis: ['setTimeout'] });
   const byId = {};
   const body = Object.assign(new El('body'), { root: true });
   globalThis.Node = Node;
@@ -114,7 +117,8 @@ async function start(t, address = '') {
       return byId[id];
     },
   };
-  browser();
+  if (reload) unload();
+  else unload = browser();
   frames = [];
   globalThis.requestAnimationFrame = (fn) => frames.push(fn);
   if (address) location.replace(address);
@@ -364,4 +368,86 @@ test('focus goes back to the control that opened a form, also when it has been d
     assert.equal(document.activeElement, rice);
     await pass(t, 600);
   }
+});
+
+// The kit with screens as the app has them, on a fresh page or on the same history after a reload.
+async function app(t, { address = '', reload = false } = {}) {
+  const { kit, opener } = await start(t, address, { reload });
+  const route = (name, args) => [name, ...args].join('/');
+  // These two add only their own page, as a dish and its edit form do.
+  for (const name of ['shop', 'dishes', 'dish', 'dish-edit']) {
+    kit.register(name, (args) => kit.push({ title: route(name, args), route: route(name, args) }));
+  }
+  kit.register('kitchen', () => { if (kit.topRoute() !== 'kitchen') kit.push({ title: 'kitchen', route: 'kitchen' }); });
+  kit.register('add', () => { kit.open('kitchen'); kit.openSheet({ title: 'add', route: 'add' }); });
+  kit.stepOnly('shop-row');
+  kit.startRouting();
+  await arrived();
+  const showing = () => [
+    ...kit.shell.pages.childNodes.filter((el) => !el.classList.contains('leave')).map((el) => el.attrs['aria-label']),
+    ...kit.shell.layer.childNodes.filter((el) => el.attrs.role === 'dialog' && !el.inert).map(() => 'sheet'),
+  ];
+  const go = async (to) => { location.hash = to; await arrived(); paint(); };
+  const back = async () => { history.back(); await arrived(); };
+  const forward = async () => { history.forward(); await arrived(); };
+  return { kit, opener, showing, go, back, forward };
+}
+
+test('after a reload with a sheet open, Back closes it once and then leaves the page under it', async (t) => {
+  const before = await app(t);
+  await before.go('add');
+  const steps = where();
+  const { showing, back } = await app(t, { reload: true });
+  assert.deepEqual([showing(), where()], [['kitchen', 'sheet'], steps]);
+  await back();
+  assert.deepEqual(showing(), ['kitchen']);
+  await back();
+  assert.deepEqual(showing(), []);
+});
+
+test('after a reload in a form, Back returns to the page it was opened from, which is under it', async (t) => {
+  const before = await app(t);
+  await before.go('dishes');
+  await before.go('dish/a');
+  await before.go('dish-edit/a');
+  const { showing, back } = await app(t, { reload: true });
+  assert.deepEqual(showing(), ['dishes', 'dish/a', 'dish-edit/a']);
+  await back();
+  assert.deepEqual(showing(), ['dishes', 'dish/a']);
+  await back();
+  assert.deepEqual(showing(), ['dishes']);
+});
+
+test('a reload with a sheet that nothing can reopen lands on the page it was over', async (t) => {
+  const before = await app(t);
+  await before.go('shop');
+  before.kit.openSheet({ title: 'Item', route: 'shop-row' });
+  const { showing, back } = await app(t, { reload: true });
+  assert.deepEqual([showing(), where()], [['shop'], [1, '#shop']]);
+  await back();
+  assert.deepEqual([showing(), where()], [[], [0, '']]);
+});
+
+test('Forward onto a closed sheet after a reload leaves its page open', async (t) => {
+  const before = await app(t);
+  await before.go('shop');
+  before.kit.openSheet({ title: 'Item', route: 'shop-row' }).close();
+  await arrived();
+  const { showing, forward } = await app(t, { reload: true });
+  await forward();
+  assert.deepEqual([showing(), where()], [['shop'], [1, '#shop']]);
+});
+
+test('the address of a sheet that nothing can reopen opens the home screen and stays there', async (t) => {
+  const { showing } = await app(t, { address: '#shop-row' });
+  assert.deepEqual([showing(), where()], [[], [0, '']]);
+});
+
+test('a link to a sheet leaves one step for it and one for its page', async (t) => {
+  const { showing, go, back } = await app(t);
+  await go('add');
+  await back();
+  assert.deepEqual(showing(), ['kitchen']);
+  await back();
+  assert.deepEqual([showing(), where()], [[], [0, '']]);
 });

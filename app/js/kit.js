@@ -13,6 +13,7 @@
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
 //   toast(message, { action: { label, onclick }, duration })
 //   register(name, fn)             hash route '#name/a/b' calls fn(['a', 'b'])
+//   stepOnly(route)                a sheet's route that only its own screen can open
 //   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
 //   shell                          { hero: { el, extra, account }, sheet, app } containers to fill
 //   setTheme('auto' | 'light' | 'dark')
@@ -177,10 +178,20 @@ function hashFor(route, flag) {
   if (flag === 'ready') return r ? `#${r}` : '';
   return r ? `#${r}?state=${flag}` : `#${flag}`;
 }
+// Each step notes the pages under it, which a reload has to open again for Back to find them.
+function stepState(route) {
+  const open = pages.map((p) => bare(p.route)).filter(Boolean);
+  const at = open.indexOf(bare(route));
+  return { app: true, under: at < 0 ? open : open.slice(0, at) };
+}
+
 function setHash(route, mode) {
   const { route: now, flag } = parseHash(location.hash);
-  if (now !== bare(route)) history[mode](mode === 'pushState' ? { app: true } : history.state, '', baseUrl() + hashFor(route, flag));
+  if (now !== bare(route)) history[mode](stepState(route), '', baseUrl() + hashFor(route, flag));
 }
+
+let restoring = false; // what opens after a reload has its steps in history already
+let linked = false; // a link has just made a step, for the first thing it opens to take over
 
 const closed = []; // routes of what has closed and still has its step
 let popping = null; // the hash being left while a step back is on its way
@@ -188,7 +199,12 @@ let ownMoves = 0; // hash changes of our own steps that have more to follow
 const later = []; // routes opened while a step was on its way
 
 function writeHash(route) {
+  if (restoring) return;
   if (popping !== null) return void later.push(route);
+  if (linked) {
+    linked = false;
+    return setHash(route, 'replaceState');
+  }
   // What closed a moment ago still has the current step: the new one takes it over.
   if (closed.length && closed[0] === bare(location.hash)) {
     closed.shift();
@@ -453,6 +469,11 @@ export function register(name, fn) {
   routes.set(name, fn);
 }
 
+// A reload or a Forward can land on such a step before its sheet has ever been open here.
+export function stepOnly(route) {
+  claimed.add(bare(route));
+}
+
 // Opens what a route names, as following a link to it would.
 export function open(route) {
   const [name, ...args] = route.replace(/^\//, '').split('/');
@@ -461,8 +482,9 @@ export function open(route) {
 
 function onHash() {
   if (ownMoves) return void ownMoves--;
-  if (!history.state) history.replaceState({ app: true }, '');
   const { route: hash } = parseHash(location.hash);
+  const fresh = !history.state;
+  if (fresh) history.replaceState(stepState(hash), '');
   for (const [route, close] of overlays) if (route !== hash) close();
   if (overlays.has(hash)) return;
   const at = pages.findIndex((p) => bare(p.route) === hash);
@@ -474,7 +496,10 @@ function onHash() {
     while (pages.length > at + 1) closeTop();
     return;
   }
+  // A sheet's link opens its page first, and the link's own step must not be left under that.
+  linked = fresh;
   open(hash);
+  linked = false;
 }
 
 export function startRouting() {
@@ -485,11 +510,20 @@ export function startRouting() {
     else back();
   });
   const { route } = parseHash(location.hash);
-  if (history.state || !routes.has(route.split('/')[0])) return onHash();
+  const step = history.state;
+  if (step) {
+    restoring = true;
+    step.under?.forEach(open);
+    onHash();
+    restoring = false;
+    return;
+  }
+  const opens = routes.has(route.split('/')[0]);
+  if (!opens && !claimed.has(route)) return onHash();
   // Opened by the address of a page: the home screen goes under it, so that closing it stays here.
   setHash('', 'replaceState');
   history.replaceState({ app: true }, '');
-  open(route);
+  if (opens) open(route);
 }
 
 /* ---------- header and theme ---------- */

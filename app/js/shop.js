@@ -1,5 +1,5 @@
 // Shopping page: three lists, viewed one, several or all together, with ticking, adding and moving.
-import { h, icon, push, openSheet, register, segmented, toast } from './kit.js';
+import { h, icon, push, openSheet, register, segmented, stepOnly, toast } from './kit.js';
 import * as store from './store.js';
 
 const picked = new Set(); // list ids in view; empty means "not chosen yet", which shows all
@@ -336,6 +336,7 @@ export function openShop() {
 export function mount() {
   register('shop', openShop);
   register('shop-add', () => { openShop(); openAddSheet(); });
+  stepOnly('shop-row');
   // Told after the general "was not saved", so this takes its place.
   store.onNotice(({ code }) => { if (code === 'too-late') toast('Too late to untick'); });
 }

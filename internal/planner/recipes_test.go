@@ -46,7 +46,7 @@ func TestTenOrdinaryRecipesMakeTheListAPersonWouldWrite(t *testing.T) {
 	want := []string{
 		"Bananas, 2, 2, delivery",
 		"Butter, 40 g, 50 g, market",
-		"Carrots, 3, 3, delivery",
+		"Carrots, 3, 3, topup",
 		"Cheddar, 50 g, 50 g, topup",
 		"Chicken breast, 500 g, 500 g, topup",
 		"Chopped tomatoes, 1 can, 1 can, delivery",
@@ -215,7 +215,7 @@ func TestAWordForAUnitIsBoughtWholeAndWrittenForOne(t *testing.T) {
 	h.dish("Stew", 3, "Cabbage:1 head", "Beans:1 1/2 cans", "Kale:3 handfuls")
 	h.meal(1, "Stew")
 	h.steps(
-		step{do: "look", list: "- Beans 0.5 cans delivery; - Cabbage 0.33 head delivery; - Kale 1 handful delivery",
+		step{do: "look", list: "- Beans 0.5 cans delivery; - Cabbage 0.33 head topup; - Kale 1 handful topup",
 			buy: "1 can; 1 head; 1 handful"},
 	)
 }

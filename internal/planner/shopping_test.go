@@ -230,13 +230,13 @@ func TestShoppingSequences(t *testing.T) {
 		steps []step
 	}{
 		"a counted item is created and removed again": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(1, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(1, "Stew") },
 			[]step{
-				{do: "look", list: "- Leek 200 g delivery"},
-				{do: "tick Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "tick Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "untick Leek", list: "- Leek 200 g delivery"},
-				{do: "untick Leek", list: "- Leek 200 g delivery"},
+				{do: "look", list: "- Lemon 200 g delivery"},
+				{do: "tick Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "tick Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "untick Lemon", list: "- Lemon 200 g delivery"},
+				{do: "untick Lemon", list: "- Lemon 200 g delivery"},
 			},
 		},
 		"a need with no number creates an item by level": {
@@ -523,37 +523,37 @@ func TestShoppingSequences(t *testing.T) {
 			},
 		},
 		"a plan that grows after a tick shows the difference": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(1, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(1, "Stew") },
 			[]step{
-				{do: "tick Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "meal 3 Stew", list: "- Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "tick Leek", list: "x Leek 400 g delivery", kitchen: "Leek pantry 400 g"},
-				{do: "untick Leek", list: "- Leek 400 g delivery"},
+				{do: "tick Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "meal 3 Stew", list: "- Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "tick Lemon", list: "x Lemon 400 g delivery", kitchen: "Lemon pantry 400 g"},
+				{do: "untick Lemon", list: "- Lemon 400 g delivery"},
 			},
 		},
 		"a ticked row stays when the plan drops it": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(1, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(1, "Stew") },
 			[]step{
-				{do: "tick Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "unplan Stew", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "remove Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g", refused: NotRemovable},
-				{do: "untick Leek"},
+				{do: "tick Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "unplan Stew", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "remove Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g", refused: NotRemovable},
+				{do: "untick Lemon"},
 			},
 		},
 		"a late tick for a day gone does nothing": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(0, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(0, "Stew") },
 			[]step{
 				{do: "wait 1"},
-				{do: "tick Leek"},
-				{do: "untick Leek"},
+				{do: "tick Lemon"},
+				{do: "untick Lemon"},
 			},
 		},
 		"a late tick buys what Saturday still needs": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
 			[]step{
-				{do: "look", list: "- Leek 400 g delivery"},
-				{do: "wait 1", list: "- Leek 200 g delivery"},
-				{do: "tick Leek 400 g", list: "x Leek 250 g delivery", kitchen: "Leek pantry 250 g"},
+				{do: "look", list: "- Lemon 400 g delivery"},
+				{do: "wait 1", list: "- Lemon 200 g delivery"},
+				{do: "tick Lemon 400 g", list: "x Lemon 250 g delivery", kitchen: "Lemon pantry 250 g"},
 			},
 		},
 		"a changed item is left as far as it makes sense": {
@@ -583,29 +583,29 @@ func TestShoppingSequences(t *testing.T) {
 			},
 		},
 		"a removed item that comes back holds nothing of an undone tick": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(1, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(1, "Stew") },
 			[]step{
-				{do: "tick Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "drop Leek", list: "- Leek 200 g delivery"},
-				{do: "untick Leek", list: "- Leek 200 g delivery"},
-				{do: "restore Leek", list: "- Leek 200 g delivery", kitchen: "Leek pantry 0 g"},
+				{do: "tick Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "drop Lemon", list: "- Lemon 200 g delivery"},
+				{do: "untick Lemon", list: "- Lemon 200 g delivery"},
+				{do: "restore Lemon", list: "- Lemon 200 g delivery", kitchen: "Lemon pantry 0 g"},
 			},
 		},
 		"a tick cannot be undone once its day has passed": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(0, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(0, "Stew") },
 			[]step{
-				{do: "tick Leek", list: "x Leek 200 g delivery", kitchen: "Leek pantry 200 g"},
-				{do: "wait 1", kitchen: "Leek pantry 0 g"},
-				{do: "untick Leek", kitchen: "Leek pantry 0 g", refused: TooLate},
+				{do: "tick Lemon", list: "x Lemon 200 g delivery", kitchen: "Lemon pantry 200 g"},
+				{do: "wait 1", kitchen: "Lemon pantry 0 g"},
+				{do: "untick Lemon", kitchen: "Lemon pantry 0 g", refused: TooLate},
 			},
 		},
 		"unticking after the first of two days takes back all that was bought": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(0, "Stew"); h.meal(3, "Stew") },
 			[]step{
-				{do: "create Leek fridge count 100 g", list: "- Leek 300 g market", kitchen: "Leek fridge 100 g"},
-				{do: "tick Leek", list: "x Leek 300 g market", kitchen: "Leek fridge 400 g"},
-				{do: "wait 1", list: "x Leek 300 g market", kitchen: "Leek fridge 200 g"},
-				{do: "untick Leek", list: "- Leek 200 g topup", kitchen: "Leek fridge 0 g"},
+				{do: "create Lemon fridge count 100 g", list: "- Lemon 300 g market", kitchen: "Lemon fridge 100 g"},
+				{do: "tick Lemon", list: "x Lemon 300 g market", kitchen: "Lemon fridge 400 g"},
+				{do: "wait 1", list: "x Lemon 300 g market", kitchen: "Lemon fridge 200 g"},
+				{do: "untick Lemon", list: "- Lemon 200 g topup", kitchen: "Lemon fridge 0 g"},
 			},
 		},
 		"an added item that is also needed is one row with both": {
@@ -692,11 +692,11 @@ func TestShoppingSequences(t *testing.T) {
 		},
 		"the same ingredient across meals adds up, next week included": {
 			func(h *home) {
-				h.dish("Stew", 0, "Onion:2", "  onion :1", "Carrot:1")
+				h.dish("Stew", 0, "Onion:2", "  onion :1", "Apple:1")
 				h.meal(1, "Stew")
 				h.meal(12, "Stew")
 			},
-			[]step{{do: "look", list: "- Carrot 2 delivery; - Onion 6 delivery"}},
+			[]step{{do: "look", list: "- Apple 2 delivery; - Onion 6 delivery"}},
 		},
 		"one, two and three members scale a dish of four portions": {
 			func(h *home) { h.dish("Stew", 4, "Beef:1 kg"); h.meal(1, "Stew") },
@@ -730,13 +730,13 @@ func TestShoppingSequences(t *testing.T) {
 			[]step{{do: "look", list: "- Saffron 0.01 g delivery"}},
 		},
 		"a moved row is remembered for next time": {
-			func(h *home) { h.dish("Stew", 0, "Leek:200 g"); h.meal(0, "Stew") },
+			func(h *home) { h.dish("Stew", 0, "Lemon:200 g"); h.meal(0, "Stew") },
 			[]step{
-				{do: "move Leek topup", list: "- Leek 200 g topup"},
-				{do: "tick Leek", list: "x Leek 200 g topup", kitchen: "Leek fridge 200 g"},
-				{do: "move Leek market", list: "x Leek 200 g market", kitchen: "Leek fridge 200 g"},
-				{do: "wait 1", kitchen: "Leek fridge 0 g"},
-				{do: "meal 8 Stew", list: "- Leek 200 g market", kitchen: "Leek fridge 0 g"},
+				{do: "move Lemon topup", list: "- Lemon 200 g topup"},
+				{do: "tick Lemon", list: "x Lemon 200 g topup", kitchen: "Lemon fridge 200 g"},
+				{do: "move Lemon market", list: "x Lemon 200 g market", kitchen: "Lemon fridge 200 g"},
+				{do: "wait 1", kitchen: "Lemon fridge 0 g"},
+				{do: "meal 8 Stew", list: "- Lemon 200 g market", kitchen: "Lemon fridge 0 g"},
 			},
 		},
 		"the fridge goes to the market early in the week and to the top-up later": {

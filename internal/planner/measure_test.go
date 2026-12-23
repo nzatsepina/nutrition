@@ -242,3 +242,26 @@ func TestAnAmountShownInCupsIsComparedAsItIsHeld(t *testing.T) {
 		}
 	}
 }
+
+func TestCommonVegetablesAreKeptInTheFridgeAndTheSpiceIsNot(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"Broccoli", "Mushrooms", "Chestnut mushroom", "Carrots", "Cucumber", "Courgettes", "Peppers", "Red pepper", "Bell pepper",
+		"Cauliflower", "White cabbage", "Celery", "Leeks", "Beetroot", "Green beans", "Aubergine", "Brussels sprouts",
+	} {
+		if got := placeOf(name, ""); got != PlaceFridge {
+			t.Errorf("%s is kept in %q", name, got)
+		}
+	}
+	for _, name := range []string{
+		"Pepper", "Black pepper", "Ground black pepper", "Cracked black peppers", "Ground red pepper", "Crushed red pepper",
+		"Dried mushrooms", "Potatoes", "Onions", "Garlic", "Butternut squash", "Bananas", "Tomatoes",
+	} {
+		if got := placeOf(name, ""); got == PlaceFridge {
+			t.Errorf("%s is kept in the fridge", name)
+		}
+	}
+	if got := placeOf("Carrots", "can"); got != PlacePantry {
+		t.Errorf("a can of carrots is kept in %q", got)
+	}
+}

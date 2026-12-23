@@ -32,6 +32,9 @@ var kept = byPlace(map[string][]string{
 		"meat", "beef", "pork", "lamb", "veal", "chicken", "turkey", "duck", "mince", "breast", "thigh", "drumstick", "fillet",
 		"steak", "chop", "bacon", "ham", "sausage", "fish", "salmon", "cod", "trout", "prawn", "shrimp",
 		"salad", "salad leaf", "lettuce", "rocket", "spinach", "green bean", "parsley", "coriander", "basil", "dill", "mint", "chive",
+		"broccoli", "cauliflower", "cabbage", "brussel sprout", "kale", "chard", "pak choi", "celery", "celeriac", "leek",
+		"fennel", "asparagus", "carrot", "parsnip", "beetroot", "radish", "cucumber", "courgette", "zucchini", "aubergine",
+		"eggplant", "mushroom", "bell pepper", "red pepper", "green pepper", "yellow pepper", "orange pepper",
 	},
 	PlaceFreezer: {"ice cream"},
 	PlacePantry: {
@@ -39,7 +42,7 @@ var kept = byPlace(map[string][]string{
 		"pasta", "spaghetti", "noodle", "couscous", "bulgur", "quinoa", "buckwheat", "lentil", "bean", "chickpea", "breadcrumb",
 		"cornflour", "starch", "powder", "baking soda", "yeast", "cocoa", "chocolate", "nut", "walnut", "almond", "raisin", "seed",
 		"stock cube", "passata", "ketchup", "mustard", "jam", "syrup",
-		"spice", "black pepper", "white pepper", "peppercorn", "cumin", "paprika", "cinnamon", "turmeric", "nutmeg", "oregano",
+		"spice", "black pepper", "white pepper", "ground red pepper", "crushed red pepper", "ground fennel", "peppercorn", "cumin", "paprika", "cinnamon", "turmeric", "nutmeg", "oregano",
 		"ground coriander", "ground ginger", "bay leaf",
 	},
 })
@@ -76,16 +79,25 @@ func placeOf(name, unit string) string {
 			return PlacePantry
 		}
 	}
+	// The plural is the vegetable, which amount.Key cannot tell from the spice.
+	if strings.HasSuffix(strings.TrimSpace(food(strings.ToLower(name))), "peppers") {
+		return PlaceFridge
+	}
 	return ""
 }
 
-// endings gives what a food's name ends in, the whole of it first and its last word last, as
-// amount.Key writes it. What follows a comma or a bracket is not the food.
-func endings(name string) iter.Seq[string] {
-	name = amount.Key(name)
+// food is a name without what follows a comma or a bracket, which is not the food.
+func food(name string) string {
 	if end := strings.IndexAny(name, ",("); end >= 0 {
-		name = name[:end]
+		return name[:end]
 	}
+	return name
+}
+
+// endings gives what a food's name ends in, the whole of it first and its last word last, as
+// amount.Key writes it.
+func endings(name string) iter.Seq[string] {
+	name = food(amount.Key(name))
 	return func(yield func(string) bool) {
 		for name := strings.TrimSpace(name); name != ""; _, name, _ = strings.Cut(name, " ") {
 			if !yield(name) {

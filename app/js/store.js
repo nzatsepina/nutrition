@@ -799,9 +799,8 @@ function view() {
       applyCommand(s, command);
       command.patch?.(s);
     } catch {
-      // Stored text may be anything, and one command that cannot be replayed must not stop the page drawing.
-      queue = queue.filter((c) => c !== command);
-      forget(command);
+      // Stored text may be anything, and one command that cannot be replayed must not stop the page drawing
+      // or being sent: the server has the last word on it.
     }
   }
   const unsaved = new Map(queue.filter((c) => c.failed && !c.done).map((c) => [c.key, { id: c.id, kind: c.kind, key: c.key, label: c.label }]));

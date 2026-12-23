@@ -429,7 +429,7 @@ test('nonsense in the browser\'s storage is passed over', async () => {
   const first = await open();
   first.store.toggleTick('r-beef');
   const [key] = first.storage.kept.keys();
-  for (const nonsense of ['{', '"text"', 'null', '{"id":"a"}', '{"id":"b","type":"shop.add","args":{},"at":9e15}']) {
+  for (const nonsense of ['{', '"text"', 'null', '{"id":"a"}']) {
     first.storage.kept.clear();
     first.storage.kept.set(key, nonsense);
     const next = await open(snapshot(), first.storage);
@@ -588,6 +588,26 @@ test('a change of one thing sends that thing alone', async () => {
 
 test('a dish typed in by hand is never new to you', async () => {
   const { store } = await open();
-  store.send('dish.create', { id: 'd-soup', name: 'Leek soup' });
-  assert.equal(store.dishOf('d-soup').newToYou, false);
+  store.send('dish.create', { id: 'd-typed', name: 'Typed in by hand' });
+  assert.equal(store.dishOf('d-typed').newToYou, false);
+});
+
+test('a command that cannot be replayed is still sent and says whether it was saved', async () => {
+  const { store, source } = await open();
+  const result = store.send('me.settings', { appearance: 'dark' }, { patch: () => { throw new Error('cannot replay'); } });
+  assert.equal(source.sends.length, 1);
+  source.sends[0].resolve(snapshot(43));
+  assert.equal(await result.saved, true);
+});
+
+test('a kept command that cannot be replayed goes to the server to be refused', async () => {
+  const first = await open();
+  first.store.toggleTick('r-beef');
+  const [key] = first.storage.kept.keys();
+  first.storage.kept.set(key, JSON.stringify({ id: 'b', type: 'shop.add', args: {}, at: Date.now() }));
+  const next = await open(snapshot(), first.storage);
+  assert.equal(next.source.sends.length, 1);
+  next.source.sends[0].reject(failure('refused', { code: 'invalid', snapshot: snapshot(42) }));
+  await settle();
+  assert.deepEqual(kept(first.storage), []);
 });

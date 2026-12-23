@@ -24,6 +24,13 @@ func TestKitchenSequences(t *testing.T) {
 			{do: "step Eggs 6 7", kitchen: "Eggs fridge 6"},
 			{do: "step Eggs 9 0", kitchen: "Eggs fridge 0"},
 		},
+		"a number with a floating point tail is kept to the nearest thousandth": {
+			{do: "create Flour pantry count 2.2 packs", kitchen: "Flour pantry 2.2 packs"},
+			{do: "step Flour 2.2 1.2000000000000002", kitchen: "Flour pantry 1.2 packs"},
+			{do: "set Flour amount 0.30000000000000004", kitchen: "Flour pantry 0.3 packs"},
+			{do: "set Flour unit kg", kitchen: "Flour pantry 0.3 kg"},
+			{do: "set Flour amount 1.2345004", kitchen: "Flour pantry 1.2345 kg"},
+		},
 		"a typed quantity is absolute, and a unit of the same family converts": {
 			{do: "create Flour pantry count 2 kg", kitchen: "Flour pantry 2 kg"},
 			{do: "set Flour amount 1.5", kitchen: "Flour pantry 1.5 kg"},

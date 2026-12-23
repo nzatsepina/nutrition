@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -170,14 +171,16 @@ type itemArgs struct {
 	Level   *string      `json:"level"`
 }
 
-// thousandthsOf reads a number of the unit into thousandths of its base unit.
+// thousandthsOf reads a number of the unit into thousandths of its base unit, to the nearest one:
+// a page's arithmetic leaves tails such as 1.2000000000000002.
 func thousandthsOf(n json.Number, unit string) (int64, error) {
 	q, ok := amount.Read(n.String())
 	per, known := perUnit(unit)
 	if !ok || !known || q.Family != amount.Pieces || q.Unit != "" || q.Milli > mostHeld/(per/1000) {
 		return 0, refuse(Invalid)
 	}
-	return q.Milli * per / 1000, nil
+	exact, _ := amount.Exact(n.String())
+	return nearest(exact.Mul(exact, big.NewRat(per, 1000)), 1), nil
 }
 
 // mostHeld is the largest amount the amount package takes.

@@ -34,6 +34,8 @@ function fakeStorage() {
   const kept = new Map();
   return {
     kept,
+    get length() { return kept.size; },
+    key: (i) => [...kept.keys()].reverse()[i] ?? null,
     getItem: (k) => kept.get(k) ?? null,
     setItem: (k, v) => { kept.set(k, String(v)); },
     removeItem: (k) => { kept.delete(k); },
@@ -305,8 +307,8 @@ test('a failed first load says so, and trying again loads', async () => {
 });
 
 const unreachable = () => failure('unreachable');
-// The entries kept for the person of the example household, as the next load would read them.
-const kept = (storage) => [...storage.kept.values()].flatMap((v) => JSON.parse(v));
+// The commands kept in the browser, oldest first.
+const kept = (storage) => [...storage.kept.keys()].sort().map((k) => JSON.parse(storage.kept.get(k)));
 const leaving = (page) => {
   const e = new Event('beforeunload', { cancelable: true });
   page.dispatchEvent(e);
@@ -376,13 +378,25 @@ test('a command is kept before it is sent and goes again after the next load as 
   assert.deepEqual(kept(first.storage), [], 'answered, well or not, is forgotten');
 });
 
-test('a command older than the server remembers is not sent', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 2, 13, 12) });
+test('a command older than the server remembers is dropped with word of it, after a load or in an open page', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 2, 13, 12) });
   const first = await open();
   first.store.toggleTick('r-beef');
+  first.source.sends[0].reject(unreachable());
+  await settle();
   t.mock.timers.setTime(Date.UTC(2030, 3, 12, 12));
+
   const next = await open(snapshot(), first.storage);
   assert.equal(next.source.sends.length, 0);
+  assert.deepEqual(next.notices.map((n) => n.kind), ['refused']);
+  assert.deepEqual(kept(first.storage), []);
+
+  await first.store.retry().done;
+  assert.equal(first.source.sends.length, 1);
+  assert.deepEqual(first.notices.map((n) => n.kind), ['refused']);
+  assert.equal(row(first.st, 'r-beef').ticked, false);
+  first.store.setTaste('d-plov', 'love');
+  assert.equal(first.source.sends.length, 2, 'later changes still go');
 });
 
 test('body details and targets are never kept, and leaving with them unsent warns', async () => {
@@ -415,19 +429,20 @@ test('nonsense in the browser\'s storage is passed over', async () => {
   const first = await open();
   first.store.toggleTick('r-beef');
   const [key] = first.storage.kept.keys();
-  for (const nonsense of ['{', '"text"', '[null,7,{"id":"a"},{"id":"b","type":"shop.add","args":{},"at":9e15}]']) {
+  for (const nonsense of ['{', '"text"', 'null', '{"id":"a"}', '{"id":"b","type":"shop.add","args":{},"at":9e15}']) {
+    first.storage.kept.clear();
     first.storage.kept.set(key, nonsense);
     const next = await open(snapshot(), first.storage);
     assert.equal(next.source.sends.length, 0, nonsense);
     next.store.toggleTick('r-beef');
     assert.equal(next.source.sends.length, 1, nonsense);
-    assert.deepEqual(kept(first.storage).filter((c) => c?.id === next.source.sends[0].command.id).length, 1, nonsense);
+    assert.ok([...first.storage.kept.values()].some((v) => v.includes(next.source.sends[0].command.id)), nonsense);
   }
 });
 
 test('with storage full or blocked a change is still sent, and leaving warns', async () => {
   const no = () => { throw new Error('QuotaExceededError'); };
-  for (const storage of [{ ...fakeStorage(), setItem: no }, { getItem: no, setItem: no, removeItem: no }]) {
+  for (const storage of [{ ...fakeStorage(), setItem: no }, { get length() { return no(); }, key: no, getItem: no, setItem: no, removeItem: no }]) {
     const page = await open(snapshot(), storage);
     page.store.toggleTick('r-beef');
     assert.equal(page.source.sends.length, 1);
@@ -438,16 +453,22 @@ test('with storage full or blocked a change is still sent, and leaving warns', a
   }
 });
 
-test('two open tabs keep each other\'s unsent changes', async () => {
-  const one = await open();
-  const two = await open(snapshot(), one.storage);
-  Object.defineProperty(globalThis, 'localStorage', { value: one.storage, configurable: true, writable: true });
+test('two open tabs keep each other\'s unsent changes, even when they write at once', async () => {
+  const storage = fakeStorage();
+  const one = await open(snapshot(), storage);
+  const two = await open(snapshot(), storage);
+  const { setItem } = storage;
+  // The other tab writes between whatever this one has read and what it writes.
+  storage.setItem = (k, v) => {
+    storage.setItem = setItem;
+    two.store.setTaste('d-plov', 'love');
+    setItem(k, v);
+  };
   one.store.toggleTick('r-beef');
-  two.store.setTaste('d-plov', 'love');
-  assert.deepEqual(kept(one.storage).map((c) => c.type), ['shop.tick', 'taste.set']);
+  assert.deepEqual(kept(storage).map((c) => c.type).sort(), ['shop.tick', 'taste.set']);
   two.source.sends[0].resolve(snapshot(43));
   await settle();
-  assert.deepEqual(kept(one.storage).map((c) => c.type), ['shop.tick']);
+  assert.deepEqual(kept(storage).map((c) => c.type), ['shop.tick']);
 });
 
 test('a retry with nothing waiting does not stop later changes being sent', async () => {

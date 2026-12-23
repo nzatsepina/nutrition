@@ -71,6 +71,7 @@ let fetching = null;
 let fetchAgain = false;
 let loadFailed = false;
 let owner = ''; // the person whose unsent commands are in the browser's storage
+let sequence = 0; // keeps apart commands made in the same millisecond
 const renamed = new Map(); // the made-up key of an added row → the key the server gave it
 const pastEpochs = new Set();
 let holds = 0;
@@ -445,25 +446,34 @@ export function send(type, args, { label = '', patch, offline = false } = {}) {
 
 // ---- unsent commands, kept in the browser so that they outlive the page
 
-const storageKey = (person) => `nutrition.unsent.${person}`;
-const isEntry = (c) => typeof c?.id === 'string' && typeof c.type === 'string' && typeof c.args === 'object' && c.args !== null;
+// One key for each command, so that two tabs never rewrite each other's. The keys sort by age.
+const prefixOf = (person) => `nutrition.unsent.${person}.`;
+const slotFor = ({ id, at }) => `${prefixOf(owner)}${String(at).padStart(15, '0')}.${String(sequence++).padStart(6, '0')}.${id}`;
+const isEntry = (c) => typeof c?.id === 'string' && typeof c.type === 'string' && typeof c.args === 'object' && c.args !== null && typeof c.at === 'number';
 
 function kept(person) {
   try {
-    const list = JSON.parse(localStorage.getItem(storageKey(person)));
-    return Array.isArray(list) ? list.filter((c) => isEntry(c) && c.at > Date.now() - KEPT_MS) : [];
+    const slots = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    return slots.filter((slot) => slot.startsWith(prefixOf(person))).sort().flatMap((slot) => {
+      try {
+        const c = JSON.parse(localStorage.getItem(slot));
+        return isEntry(c) ? [{ ...c, slot }] : [];
+      } catch {
+        return [];
+      }
+    });
   } catch {
     return [];
   }
 }
 
-// Read and written in one go, so that another tab's entries stay. False when the browser would not.
-function rewrite(change) {
+// False when the browser would not.
+function write(command) {
   if (!owner || source.keeps === false) return false;
+  const { id, type, args, label, at } = command;
+  command.slot ??= slotFor(command);
   try {
-    const list = change(kept(owner));
-    if (list.length) localStorage.setItem(storageKey(owner), JSON.stringify(list));
-    else localStorage.removeItem(storageKey(owner));
+    localStorage.setItem(command.slot, JSON.stringify({ id, type, args, label, at }));
     return true;
   } catch {
     return false;
@@ -471,15 +481,17 @@ function rewrite(change) {
 }
 
 function keep(command) {
-  const { id, type, args, label, at } = command;
-  const written = !NEVER_KEPT.includes(type) && rewrite((list) => (list.some((c) => c.id === id) ? list : [...list, { id, type, args, label, at }]));
+  const written = !NEVER_KEPT.includes(command.type) && write(command);
   command.unkept = !written && source.keeps !== false;
 }
 
-const forget = (command) => rewrite((list) => list.filter((c) => c.id !== command.id));
+function forget({ slot }) {
+  if (!slot) return;
+  try { localStorage.removeItem(slot); } catch { /* storage that cannot be reached holds nothing to send */ }
+}
 
-function entry({ id, type, args, label, patch, at }) {
-  const command = { id, type, args, label, patch, at, key: keyOf(type, args), kind: type, failed: false, done: false };
+function entry({ id, type, args, label, patch, at, slot }) {
+  const command = { id, type, args, label, patch, at, slot, key: keyOf(type, args), kind: type, failed: false, done: false };
   command.saved = new Promise((resolve) => { command.tell = resolve; });
   return command;
 }
@@ -507,16 +519,34 @@ function settleRow(add, snapshot) {
       if (c.args.row !== from) continue;
       c.args.row = to;
       c.key = keyOf(c.type, c.args);
+      if (c.slot) write(c);
     }
-    rewrite((list) => list.map((c) => (c.args.row === from ? { ...c, args: { ...c.args, row: to } } : c)));
   } else {
-    for (const c of queue) if (c.args.row === from) c.tell(false);
+    for (const c of queue.filter((x) => x.args.row === from)) {
+      c.tell(false);
+      forget(c);
+    }
     queue = queue.filter((c) => c.args.row !== from);
-    rewrite((list) => list.filter((c) => c.args.row !== from));
   }
 }
 
 // ---- sending
+
+// Gives a command up for good, and says so.
+function giveUp(command, code) {
+  command.tell(false);
+  queue = queue.filter((c) => c !== command);
+  forget(command);
+  if (command.type === 'shop.add') settleRow(command, null);
+  notice({ kind: 'refused', code, message: command.label ? `${command.label} was not saved` : 'Not saved' });
+}
+
+// The server no longer knows the ids of commands this old, so sending one might apply it twice.
+function dropStale() {
+  const stale = queue.filter((c) => !c.done && Date.now() - c.at > KEPT_MS);
+  for (const command of stale) if (queue.includes(command)) giveUp(command, 'too-late');
+  if (stale.length && recompute()) emit();
+}
 
 function enqueue(changes) {
   // Behind a command that is waiting to be sent again, or with no connection, a new one is not saved either.
@@ -542,12 +572,18 @@ function enqueue(changes) {
 
 function pump() {
   if (sending) return sending;
+  dropStale();
+  // Telling of one given up may have started the loop.
+  if (sending) return sending;
   // A loop with nothing to wait for would finish before `sending` is set, and leave it set for good.
   if (!queue.some((c) => !c.done)) return Promise.resolve();
   const mine = generation;
   const to = source;
   sending = (async () => {
-    for (let command; mine === generation && (command = queue.find((c) => !c.done));) {
+    while (mine === generation) {
+      dropStale();
+      const command = queue.find((c) => !c.done);
+      if (!command) break;
       const { id, type, args, patch } = command;
       try {
         const snapshot = await to.send({ id, type, args }, patch);
@@ -562,11 +598,7 @@ function pump() {
       } catch (err) {
         if (mine !== generation) return;
         if (err.kind === 'refused') {
-          command.tell(false);
-          queue = queue.filter((c) => c !== command);
-          forget(command);
-          if (type === 'shop.add') settleRow(command, null);
-          notice({ kind: 'refused', code: err.code, message: command.label ? `${command.label} was not saved` : 'Not saved' });
+          giveUp(command, err.code);
           if (recompute()) emit();
           if (err.snapshot) receive(err.snapshot, false); else refresh();
           continue;

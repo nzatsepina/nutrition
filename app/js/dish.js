@@ -1,6 +1,6 @@
 // Dish page and the vitamins-and-minerals sheet.
 import { h, icon, push, openSheet, register, toast } from './kit.js';
-import { go } from './dishes.js';
+import { go, isLost } from './dishes.js';
 
 const MARKS = [
   { value: 'love', label: 'Love', icon: 'heart' },
@@ -36,7 +36,8 @@ export function mount({ store }) {
       const current = markOf(id);
       const offline = store.isOffline();
       const unsaved = keys.some((key) => store.isUnsaved(key));
-      const shown = JSON.stringify([current, offline, unsaved]);
+      const lost = isLost(id) && !store.dishOf(id).removed;
+      const shown = JSON.stringify([current, offline, unsaved, lost]);
       if (shown === drawnTaste) return;
       drawnTaste = shown;
       const buttons = MARKS.map((m) => h('button.mark', {
@@ -46,10 +47,14 @@ export function mount({ store }) {
       keepingFocus(() => taste.replaceChildren(h('div.mark-row', { role: 'group', 'aria-label': 'Your taste' }, buttons)));
       // In the page's bar, where it takes no room from what can be pressed.
       const word = [offline && 'Offline', unsaved && 'Not saved yet'].filter(Boolean).join(' · ');
-      notice.replaceChildren(...(word ? [h('div.save-fail.bar-notice', { role: unsaved ? 'alert' : 'status' },
-        icon(offline ? 'offline' : 'alert'),
-        h('span', word),
-        unsaved && h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry'))] : []));
+      notice.replaceChildren(...[
+        // An edit the store gave up on is held by the form, not by the dish shown here.
+        lost && h('button.k-unsaved.ac-unsaved', { type: 'button', dataset: { keep: 'lost' }, onclick: () => go(`dish-edit/${id}`) }, icon('alert', 14), h('span', 'Not saved')),
+        word && h('div.save-fail.bar-notice', { role: unsaved ? 'alert' : 'status' },
+          icon(offline ? 'offline' : 'alert'),
+          h('span', word),
+          unsaved && h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry')),
+      ].filter(Boolean));
     }
 
     function retry() {

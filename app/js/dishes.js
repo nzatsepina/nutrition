@@ -195,6 +195,7 @@ function openDishes() {
 // By dish id, or 'new' for a dish never sent: what a form held when it was left, or what the server
 // gave up on (`lost`). `opened` is the dish the form showed, null where there was none.
 const drafts = new Map();
+export const isLost = (id) => !!drafts.get(id)?.lost;
 
 function keepRefused(notice) {
   if (notice.kind !== 'refused' || (notice.type !== 'dish.create' && notice.type !== 'dish.update')) return;
@@ -335,7 +336,8 @@ function openForm(dish, name = '', lostId) {
   const page = push({
     title: dish ? 'Edit dish' : 'Add a dish', route: dish || lostId ? `dish-edit/${id}` : 'dish-new', body: content,
     right: h('span.ac-bar-end', mark, note, save),
-    onClose: () => { left = true; unwatch?.(); unsubscribe(); keepTyped(); },
+    // The list and the dish's page show whether something typed is still unsaved.
+    onClose: () => { left = true; unwatch?.(); unsubscribe(); keepTyped(); store.emit(); },
   });
   check();
 
@@ -354,8 +356,6 @@ function openForm(dish, name = '', lostId) {
   function discard() {
     forget();
     page.close();
-    // The list drops its row.
-    store.emit();
   }
 
   async function submit() {

@@ -518,3 +518,25 @@ test('the dish page says how many portions the ingredients make, and nothing whe
     await settle();
   }
 });
+
+test('the page of a dish whose edit was given up on is marked, and the mark opens what was typed', async (t) => {
+  const source = await open();
+  kit.open(`dish/${porridge.id}`);
+  kit.open(`dish-edit/${porridge.id}`);
+  nameBox().type('Oats');
+  button('Save', page()).click();
+  await giveUp(t, source);
+  back();
+  t.mock.timers.tick(1000);
+  await settle();
+  const mark = () => page().querySelector('.page-bar button.ac-unsaved');
+  assert.match(mark().textContent, /Not saved/);
+  mark().click();
+  assert.equal(location.hash, `#dish-edit/${porridge.id}`);
+  kit.open(location.hash.slice(1));
+  assert.equal(nameBox().value, 'Oats');
+  button('Discard', page()).click();
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.equal(mark(), null);
+});

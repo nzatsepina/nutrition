@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -337,7 +338,7 @@ func TestEveryKindOfChangeAnswersWithBeforeAndAfter(t *testing.T) {
 	c := h.claude(alex)
 
 	var dish change[*planner.Dish]
-	c.ok("edit_dish", args{"id": soup, "name": "Red soup"}, &dish)
+	c.ok("edit_dish", args{"id": soup, "name": "Red soup", "was": args{"name": "Soup"}}, &dish)
 	if dish.Before.Name != "Soup" || dish.After.Name != "Red soup" || *dish.After.Kcal != 500 {
 		t.Errorf("edit_dish: %+v", dish)
 	}
@@ -429,11 +430,12 @@ func TestEditingADishKeepsWhatIsLeftOutAndClearsWhatIsNull(t *testing.T) {
 	h.dish("stew", `"name":"Stew","kcal":400,"protein":30,"oneLine":"Slow","vitamins":{"iron":2}`)
 	var dish change[*planner.Dish]
 	c := h.claude(alex)
-	c.ok("edit_dish", args{"id": "stew", "protein": nil}, &dish)
+	c.ok("edit_dish", args{"id": "stew", "protein": nil, "was": args{"protein": 30}}, &dish)
 	if dish.After.Protein != nil || dish.After.Kcal == nil || *dish.After.Kcal != 400 || dish.After.OneLine != "Slow" {
 		t.Errorf("after: %+v", dish.After)
 	}
-	c.ok("edit_dish", args{"id": "stew", "oneLine": nil, "vitamins": nil}, &dish)
+	c.ok("edit_dish", args{"id": "stew", "oneLine": nil, "vitamins": nil,
+		"was": args{"oneLine": "Slow", "vitamins": args{"iron": 2}}}, &dish)
 	if dish.After.OneLine != "" || len(dish.After.Vitamins) != 0 {
 		t.Errorf("after: %+v", dish.After)
 	}
@@ -450,8 +452,8 @@ func TestClaudeIsRefusedByTheSameRulesAsThePage(t *testing.T) {
 	if r.Error.Dish == nil || r.Error.Dish.ID != soup {
 		t.Errorf("exists does not carry the dish: %+v", r)
 	}
-	c.refused("edit_dish", args{"id": "nothing", "name": "X"}, "not-found")
-	c.refused("edit_dish", args{"id": soup, "serves": 0}, "invalid")
+	c.refused("edit_dish", args{"id": "nothing", "name": "X", "was": args{"name": "Y"}}, "not-found")
+	c.refused("edit_dish", args{"id": soup, "serves": 0, "was": args{"serves": nil}}, "invalid")
 	c.refused("put_meal", args{"date": "2030-04-20", "slot": "main", "dish": soup}, "invalid")
 	c.refused("read_day", args{"date": "2030-04-20"}, "invalid")
 	c.refused("read_week", args{"week": "after"}, "invalid")
@@ -485,7 +487,7 @@ func TestTheCallerNamesNeitherAnIDNorThePerson(t *testing.T) {
 	for tool, a := range map[string]args{
 		"add_dish":         {"name": "Mine", "id": "chosen"},
 		"add_kitchen_item": {"name": "Salt", "place": "pantry", "kind": "level", "id": "chosen"},
-		"edit_dish":        {"id": "soup", "name": "Other", "was": args{"name": "Soup"}},
+		"edit_dish":        {"id": "soup", "name": "Other", "was": args{"name": "Soup"}, "by": "somebody"},
 		"set_taste":        {"dish": "soup", "mark": "love", "for": "somebody"},
 	} {
 		if text, failed := c.raw(tool, a); !failed {
@@ -517,7 +519,7 @@ func TestNothingPrivateOfAnotherPersonIsInAnyAnswer(t *testing.T) {
 	for tool, a := range map[string]args{
 		"read_week": nil, "read_day": {"date": "2030-03-13"}, "list_dishes": nil, "get_dish": {"id": "soup"},
 		"get_shopping_list": nil, "get_kitchen": nil, "get_household": nil, "get_my_details": nil,
-		"edit_dish": {"id": "soup", "name": "Broth"}, "put_meal": {"date": "2030-03-13", "slot": "main", "dish": "salad"},
+		"edit_dish": {"id": "soup", "name": "Broth", "was": args{"name": "Soup"}}, "put_meal": {"date": "2030-03-13", "slot": "main", "dish": "salad"},
 		"set_taste": {"dish": "salad", "mark": "fine"}, "add_dish": {"name": "Salad"},
 	} {
 		text, _ := c.raw(tool, a)
@@ -786,6 +788,48 @@ func TestAKitchenAmountIsNotTypedOverUnseen(t *testing.T) {
 	}
 }
 
+func TestAKitchenItemIsNotChangedOverSomeoneElsesChange(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.page(alex, "kitchen.create", `{"id":"flour","name":"Flour","place":"pantry","kind":"count","amount":2,"unit":"kg"}`)
+	h.page(alex, "kitchen.create", `{"id":"oil","name":"Oil","place":"pantry","kind":"level","level":"little"}`)
+	h.page(alex, "kitchen.create", `{"id":"rice","name":"Rice","place":"pantry","kind":"count","amount":500,"unit":"g"}`)
+	c := h.claude(alex)
+	h.page(sam, "kitchen.update", `{"id":"flour","amount":5,"was":2,"wasUnit":"kg"}`)
+	h.page(sam, "kitchen.update", `{"id":"oil","level":"none"}`)
+	h.page(sam, "kitchen.update", `{"id":"rice","amount":2,"unit":"packs","was":500,"wasUnit":"g"}`)
+
+	for _, stale := range []struct {
+		now string
+		a   args
+	}{
+		{"5 kg", args{"id": "flour", "kind": "level", "level": "little", "was": 2, "wasUnit": "kg"}},
+		{"none", args{"id": "oil", "level": "some", "wasLevel": "little"}},
+		{"2 packs", args{"id": "rice", "unit": "kg", "was": 500, "wasUnit": "g"}},
+		// Read by level, and counted since.
+		{"5 kg", args{"id": "flour", "level": "little", "wasLevel": "some"}},
+	} {
+		if r := c.refused("change_kitchen_item", stale.a, "changed"); !strings.Contains(r.Error.Message, stale.now) {
+			t.Errorf("%v: %q does not say %s", stale.a, r.Error.Message, stale.now)
+		}
+	}
+	for _, unread := range []args{
+		{"id": "flour", "kind": "level"},
+		{"id": "oil", "level": "some"},
+		{"id": "rice", "unit": "kg"},
+		{"id": "rice", "unit": ""},
+		{"id": "rice", "unit": "kg", "wasUnit": "packs"},
+	} {
+		if r := c.refused("change_kitchen_item", unread, "invalid"); !strings.Contains(r.Error.Message, "wasLevel") {
+			t.Errorf("%v: %q", unread, r.Error.Message)
+		}
+	}
+	items := h.kitchen(c)
+	if *items["Flour"].Amount != 5 || *items["Oil"].Level != "none" || items["Rice"].Unit != "packs" {
+		t.Errorf("something was written: %+v", items)
+	}
+}
+
 func TestAKitchenItemTakesOnlyWhatItsKindHolds(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
@@ -812,8 +856,48 @@ func TestAKitchenItemTakesOnlyWhatItsKindHolds(t *testing.T) {
 	if len(items) != 2 || items["Oil"].UseSoon || items["Flour"].UseSoon || items["Flour"].Kind != "count" {
 		t.Errorf("%+v", items)
 	}
-	c.ok("change_kitchen_item", args{"id": "flour", "kind": "level", "level": "little"}, nil)
-	c.ok("change_kitchen_item", args{"id": "oil", "kind": "count", "amount": 2, "unit": "l"}, nil)
+	c.ok("change_kitchen_item", args{"id": "flour", "kind": "level", "level": "little", "was": 2, "wasUnit": "kg"}, nil)
+	c.ok("change_kitchen_item", args{"id": "oil", "kind": "count", "amount": 2, "unit": "l", "wasLevel": "some"}, nil)
+}
+
+func TestADishIsNotEditedOverSomeoneElsesChange(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.dish("stew", `"name":"Stew","kcal":400,"suits":["main"],"vitamins":{"iron":2}`)
+	c := h.claude(alex)
+	h.page(sam, "dish.update", `{"id":"stew","kcal":650,"suits":["other"],"vitamins":{"iron":2,"zinc":5}}`)
+
+	now := args{"kcal": 420, "suits": []string{"breakfast", "main"}, "vitamins": args{"iron": 3}}
+	edit := func(was args) args {
+		a := args{"id": "stew", "was": was}
+		maps.Copy(a, now)
+		return a
+	}
+	r := c.refused("edit_dish", edit(args{"kcal": 400, "suits": []string{"main"}, "vitamins": args{"iron": 2}}), "changed")
+	if r.Error.Dish == nil || *r.Error.Dish.Kcal != 650 || r.Error.Dish.Vitamins["zinc"] != 5 {
+		t.Errorf("the refusal does not give the dish as it is: %+v", r.Error.Dish)
+	}
+	for _, a := range []args{
+		{"id": "stew", "kcal": 420},
+		{"id": "stew", "name": nil},
+		edit(args{"kcal": 650, "suits": []string{"other"}}),
+	} {
+		if r := c.refused("edit_dish", a, "invalid"); !strings.Contains(r.Error.Message, "get_dish") {
+			t.Errorf("%+v", r)
+		}
+	}
+	var dish planner.Dish
+	c.ok("get_dish", args{"id": "stew"}, &dish)
+	if *dish.Kcal != 650 || !slices.Equal(dish.Suits, []string{"other"}) || dish.Vitamins["zinc"] != 5 {
+		t.Fatalf("something was written: %+v", dish)
+	}
+	// A figure the dish did not have is read as null.
+	now["protein"] = 30
+	var edited change[*planner.Dish]
+	c.ok("edit_dish", edit(args{"kcal": dish.Kcal, "suits": dish.Suits, "vitamins": dish.Vitamins, "protein": nil}), &edited)
+	if *edited.After.Kcal != 420 || *edited.After.Protein != 30 {
+		t.Errorf("%+v", edited.After)
+	}
 }
 
 func TestNewIngredientsAndStepsDoNotUndoSomeoneElsesChange(t *testing.T) {
@@ -833,7 +917,8 @@ func TestNewIngredientsAndStepsDoNotUndoSomeoneElsesChange(t *testing.T) {
 			t.Errorf("%+v", r)
 		}
 	}
-	c.refused("edit_dish", args{"id": "stew", "name": "Soup", "ingredients": []args{{"name": "Kale"}}, "was": args{"ingredients": read}}, "changed")
+	c.refused("edit_dish", args{"id": "stew", "name": "Soup", "ingredients": []args{{"name": "Kale"}},
+		"was": args{"name": "Stew", "ingredients": read}}, "changed")
 
 	var dish planner.Dish
 	c.ok("get_dish", args{"id": "stew"}, &dish)
@@ -924,7 +1009,7 @@ func TestOnlyASavedDishIsPlannedOrEdited(t *testing.T) {
 	c.refused("put_meal", args{"date": "2030-03-15", "slot": "main", "dish": ""}, "invalid")
 	for _, dish := range []string{soup, porridge} {
 		c.refused("put_meal", args{"date": "2030-03-15", "slot": "main", "dish": dish}, "not-found")
-		c.refused("edit_dish", args{"id": dish, "name": "Back"}, "not-found")
+		c.refused("edit_dish", args{"id": dish, "name": "Back", "was": args{"name": "Gone"}}, "not-found")
 	}
 	c.refused("replace_meal", args{"date": "2030-03-14", "slot": "main", "dish": porridge, "replaces": soup}, "not-found")
 	var day dayAnswer

@@ -262,9 +262,10 @@ func findStock(ctx context.Context, t *transaction, id string) (stock, error) {
 func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (change, error) {
 	a, err := decode[struct {
 		itemArgs
-		// What a typed amount replaces, as it was shown.
-		Was     *json.Number `json:"was"`
-		WasUnit *string      `json:"wasUnit"`
+		// What the change replaces, as it was shown.
+		Was      *json.Number `json:"was"`
+		WasUnit  *string      `json:"wasUnit"`
+		WasLevel *string      `json:"wasLevel"`
 	}](args)
 	if err != nil {
 		return change{}, err
@@ -273,7 +274,10 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 	if err != nil {
 		return change{}, err
 	}
-	if a.Amount != nil {
+	if a.WasLevel != nil && (was.kind != KindLevel || *a.WasLevel != was.shownLevel()) {
+		return change{}, refuse(Changed)
+	}
+	if a.Amount != nil || a.Was != nil || a.WasUnit != nil {
 		if err := replaces(was, a.Was, a.WasUnit, a.Kind != nil); err != nil {
 			return change{}, err
 		}
@@ -286,8 +290,9 @@ func kitchenUpdate(ctx context.Context, t *transaction, args json.RawMessage) (c
 	return kitchenChange(ctx, t, a.ID, func() (bool, error) { return now != was, saveStock(ctx, t, now) })
 }
 
-// replaces refuses a typed amount that would undo what somebody else did meanwhile. A new kind
-// starts the item afresh, so that amount replaces none.
+// replaces refuses a change to how much there is that would undo what somebody else did
+// meanwhile. A new kind starts the item afresh, so an amount that comes with it need not say what
+// it replaces.
 func replaces(s stock, was *json.Number, unit *string, newKind bool) error {
 	switch {
 	case s.kind == KindLevel && was == nil && unit == nil:

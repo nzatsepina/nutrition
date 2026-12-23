@@ -164,3 +164,26 @@ func TestKitchenTypedAmountGoesWithTheUnitItWasShownIn(t *testing.T) {
 		t.Errorf("kitchen %q", kitchen)
 	}
 }
+
+func TestKitchenChangeGoesWithWhatWasRead(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.steps(
+		step{do: "create Flour pantry count 5 kg", kitchen: "Flour pantry 5 kg"},
+		step{do: "create Oil pantry level none", kitchen: "Flour pantry 5 kg; Oil pantry none"},
+	)
+	for args, want := range map[string]Code{
+		`{"id":"item-Flour","kind":"level","level":"little","was":2,"wasUnit":"kg"}`: Changed,
+		`{"id":"item-Flour","unit":"l","was":5,"wasUnit":"g"}`:                       Changed,
+		`{"id":"item-Flour","level":"little","kind":"level","wasLevel":"some"}`:      Changed,
+		`{"id":"item-Oil","level":"some","wasLevel":"little"}`:                       Changed,
+		`{"id":"item-Oil","useSoon":true,"was":1,"wasUnit":""}`:                      Changed,
+	} {
+		if _, err := h.do(alex, "kitchen.update", args); code(err) != want {
+			t.Errorf("%s: %v, want %s", args, err, want)
+		}
+	}
+	if _, kitchen := h.state(); kitchen != "Flour pantry 5 kg; Oil pantry none" {
+		t.Errorf("kitchen %q", kitchen)
+	}
+}

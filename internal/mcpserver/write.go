@@ -5,9 +5,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nzatsepina/nutrition/internal/amount"
@@ -89,16 +91,11 @@ type newDish struct {
 }
 
 type dishEdit struct {
-	ID   string   `json:"id" jsonschema:"the dish's id, from list_dishes"`
-	Name *string  `json:"name,omitempty" jsonschema:"at most 120 characters"`
-	Was  *dishWas `json:"was,omitempty" jsonschema:"with ingredients or steps: what get_dish showed for each of them that you replace"`
+	ID   string  `json:"id" jsonschema:"the dish's id, from list_dishes"`
+	Name *string `json:"name,omitempty" jsonschema:"at most 120 characters"`
+	// Which fields it must hold depends on what else is sent; the planner holds each to its type.
+	Was map[string]any `json:"was,omitempty" jsonschema:"for every other field you send, id apart, what get_dish showed for it: null where it showed null, [] or {} where it showed that"`
 	dishFields
-}
-
-// dishWas is what the lists being replaced held when they were read.
-type dishWas struct {
-	Ingredients []ingredient `json:"ingredients,omitempty"`
-	Steps       []string     `json:"steps,omitempty"`
 }
 
 type byID struct {
@@ -129,7 +126,7 @@ type replacement struct {
 type itemFields struct {
 	UseSoon *bool    `json:"useSoon,omitempty" jsonschema:"true when it should be used up first"`
 	Amount  *float64 `json:"amount,omitempty" jsonschema:"for a counted item: how much there is, as a number of the unit"`
-	Unit    string   `json:"unit,omitempty" jsonschema:"for a counted item: g, kg, ml, l, or empty for pieces"`
+	Unit    *string  `json:"unit,omitempty" jsonschema:"for a counted item: g, kg, ml, l, or empty for pieces"`
 	Level   string   `json:"level,omitempty" jsonschema:"for an item kept by level: none, almost-none, little, some or plenty"`
 }
 
@@ -141,12 +138,13 @@ type newItem struct {
 }
 
 type itemEdit struct {
-	Was     *float64 `json:"was,omitempty" jsonschema:"with amount on a counted item: the amount get_kitchen showed"`
-	WasUnit *string  `json:"wasUnit,omitempty" jsonschema:"with amount on a counted item, always: the unit get_kitchen showed, empty for pieces"`
-	ID      string   `json:"id" jsonschema:"the item's id, from get_kitchen"`
-	Name    string   `json:"name,omitempty"`
-	Place   string   `json:"place,omitempty" jsonschema:"fridge, freezer or pantry"`
-	Kind    string   `json:"kind,omitempty" jsonschema:"count or level; switching starts the amount or level afresh"`
+	Was      *float64 `json:"was,omitempty" jsonschema:"for a counted item whose amount, unit or kind you change: the amount get_kitchen showed"`
+	WasUnit  *string  `json:"wasUnit,omitempty" jsonschema:"with was: the unit get_kitchen showed, empty for pieces"`
+	WasLevel *string  `json:"wasLevel,omitempty" jsonschema:"for an item kept by level whose level or kind you change: the level get_kitchen showed"`
+	ID       string   `json:"id" jsonschema:"the item's id, from get_kitchen"`
+	Name     string   `json:"name,omitempty"`
+	Place    string   `json:"place,omitempty" jsonschema:"fridge, freezer or pantry"`
+	Kind     string   `json:"kind,omitempty" jsonschema:"count or level; switching starts the amount or level afresh"`
 	itemFields
 }
 
@@ -156,7 +154,7 @@ const (
 	mealLimits = "Meals can be changed from 14 days before today to 14 after, written YYYY-MM-DD, on breakfast, main or other."
 	itemLimits = "A kitchen item needs a name, a place (fridge, freezer or pantry) and a kind: count, with an amount of 0 or more " +
 		"and a unit such as g, kg, ml, l or none for pieces, or level, one of none, almost-none, little, some, plenty. " +
-		"A new amount of a counted item also needs was and wasUnit."
+		"A new amount, unit, level or kind also needs what was read: was and wasUnit, or wasLevel."
 )
 
 // nutrients are the vitamins and minerals the screens count.
@@ -177,28 +175,42 @@ func counted(vitamins *map[string]float64) error {
 	return nil
 }
 
-// readFirst refuses a list replaced without what it held, or what one held without a new one.
+// readFirst refuses a field replaced without what it held, or what one held without a new one.
 func readFirst(raw json.RawMessage) error {
-	type lists struct {
-		Ingredients, Steps json.RawMessage
+	var sent map[string]json.RawMessage
+	var a struct {
+		Was map[string]json.RawMessage `json:"was"`
 	}
-	var sent struct {
-		lists
-		Was lists
-	}
-	if err := json.Unmarshal(raw, &sent); err != nil {
+	if err := errors.Join(json.Unmarshal(raw, &sent), json.Unmarshal(raw, &a)); err != nil {
 		return err
 	}
-	for _, l := range []struct {
-		name     string
-		now, was json.RawMessage
-	}{{"ingredients", sent.Ingredients, sent.Was.Ingredients}, {"steps", sent.Steps, sent.Was.Steps}} {
-		if (l.now == nil) != (l.was == nil) {
-			return refuse(planner.Invalid, fmt.Sprintf("Give %[1]s and was.%[1]s together: the new list, and the one "+
-				"get_dish showed, [] if it had none.", l.name))
+	delete(sent, "id")
+	delete(sent, "was")
+	both := maps.Clone(sent)
+	maps.Copy(both, a.Was)
+	for _, name := range slices.Sorted(maps.Keys(both)) {
+		_, now := sent[name]
+		if _, was := a.Was[name]; now != was {
+			return refuse(planner.Invalid, fmt.Sprintf("Give %[1]s and was.%[1]s together: the new value, and the one "+
+				"get_dish showed, null or empty if it had none.", name))
 		}
 	}
 	return nil
+}
+
+// dishTaken refuses an edit of a dish that is not as it was read, giving it as it is.
+func (h *household) dishTaken(ctx context.Context, id string) error {
+	v, err := h.view(ctx)
+	if err != nil {
+		return err
+	}
+	out := &refusal{Code: planner.Changed, Message: "Nothing was saved: the dish is not what was holds, because somebody " +
+		"changed it or a value was not copied exactly. It is given here as it is now. Tell the person what differs, and if " +
+		"the change should still be made send it with these values in was."}
+	if d, ok := v.dish(id); ok {
+		out.Dish = &d
+	}
+	return out
 }
 
 // saved refuses a dish that is not one the household has now. The planner takes a removed one, for
@@ -229,7 +241,7 @@ func (h *household) plan(ctx context.Context, in planned, was, taken string) (an
 // fits refuses what an item of this kind does not hold.
 func fits(kind string, f itemFields) error {
 	switch {
-	case kind == planner.KindLevel && (f.Amount != nil || f.Unit != ""):
+	case kind == planner.KindLevel && (f.Amount != nil || f.Unit != nil && *f.Unit != ""):
 		return refuse(planner.Invalid, "An item kept by level takes level, not amount or unit. To count it, give kind count.")
 	case kind == planner.KindCount && f.Level != "":
 		return refuse(planner.Invalid, "A counted item takes amount and unit, not level. To keep it by level, give kind level.")
@@ -237,7 +249,8 @@ func fits(kind string, f itemFields) error {
 	return nil
 }
 
-// fitsItem holds a change to the item as it is now.
+// fitsItem holds a change to the item as it is now, and to having been read where it says how much
+// there is. The planner compares what was read.
 func (h *household) fitsItem(ctx context.Context, in itemEdit) error {
 	s, err := h.planner.Snapshot(ctx, h.email)
 	if err != nil {
@@ -247,14 +260,43 @@ func (h *household) fitsItem(ctx context.Context, in itemEdit) error {
 	if i < 0 {
 		return nil // the planner says so
 	}
-	kind := cmp.Or(in.Kind, s.Kitchen[i].Kind)
-	if err := fits(kind, in.itemFields); err != nil {
+	now := s.Kitchen[i].Kind
+	// Read as the other kind, so somebody changed it: the planner refuses that as changed.
+	if now == planner.KindCount && in.WasLevel != nil || now == planner.KindLevel && in.WasUnit != nil {
+		return nil
+	}
+	if err := fits(cmp.Or(in.Kind, now), in.itemFields); err != nil {
 		return err
 	}
-	if in.Amount != nil && kind == planner.KindCount && s.Kitchen[i].Kind == kind && (in.Was == nil || in.WasUnit == nil) {
-		return refuse(planner.Invalid, "Give was and wasUnit with the amount: the amount and unit get_kitchen shows for this item.")
+	replaces := in.Amount != nil || in.Unit != nil || in.Level != "" || in.Kind != ""
+	if replaces && in.WasLevel == nil && (in.Was == nil || in.WasUnit == nil) {
+		return refuse(planner.Invalid, "Give what get_kitchen shows for this item with the change: was and wasUnit "+
+			"for a counted item, wasLevel for one kept by level.")
 	}
 	return nil
+}
+
+// itemTaken refuses a change to an item that is not as it was read, saying how it is.
+func (h *household) itemTaken(ctx context.Context, id string) error {
+	s, err := h.planner.Snapshot(ctx, h.email)
+	if err != nil {
+		return err
+	}
+	out := &refusal{Code: planner.Changed, Message: "Nothing was changed: the item is not as you read it. Read the kitchen again."}
+	for _, k := range s.Kitchen {
+		if k.ID != id {
+			continue
+		}
+		how := ""
+		if k.Level != nil {
+			how = "kept by level, at " + *k.Level
+		} else {
+			how = "counted, " + strconv.FormatFloat(*k.Amount, 'f', -1, 64) + " " + cmp.Or(k.Unit, "pieces")
+		}
+		out.Message = fmt.Sprintf("Nothing was changed: %s is not as you read it. It is now %s. Tell the person, and if "+
+			"the change should still be made send it with that as what you read.", k.Name, how)
+	}
+	return out
 }
 
 // elsewhere refuses an amount without a number for a name the list has with one, which the planner
@@ -339,15 +381,17 @@ func (h *household) writes() {
 			return forward[newDish](h, "claude.dish.create", "", dishLimits)(ctx, in, raw)
 		})
 	add(h, "edit_dish", changing(true, true), "Change a saved dish. A field left out stays as it is and a field other than name given as null is cleared; "+
-		"ingredients, steps, suits and vitamins are replaced whole. To replace ingredients or steps, read the dish with get_dish "+
-		"and give what it showed in was. Figures you change are marked as estimates.",
+		"ingredients, steps, suits and vitamins are replaced whole. Read the dish with get_dish first and give in was what it "+
+		"showed for each field you send. Figures you give are marked as estimates.",
 		func(ctx context.Context, in dishEdit, raw json.RawMessage) (any, error) {
 			if err := cmp.Or(counted(in.Vitamins), readFirst(raw), h.saved(ctx, in.ID)); err != nil {
 				return nil, err
 			}
 			out, err := forward[dishEdit](h, "claude.dish.update", "Nothing changed: the dish was already so.", dishLimits)(ctx, in, raw)
-			return out, otherwise(err, planner.Changed, "Nothing was saved: the ingredients or steps are not what was holds, "+
-				"because somebody changed them or they were not copied exactly. Read the dish again with get_dish and change what it shows now.")
+			if refused, ok := refusalOf(err); ok && refused.Code == planner.Changed {
+				return nil, h.dishTaken(ctx, in.ID)
+			}
+			return out, err
 		})
 	add(h, "remove_dish", changing(true, true), "Remove a saved dish. Meals that already have it keep it. Ask the person first.",
 		forward[byID](h, "dish.remove", "Nothing changed: the dish was already removed.", messages[planner.Invalid]))
@@ -415,7 +459,6 @@ func (h *household) writes() {
 			return out, otherwise(err, planner.NotFound, "The list has no such row. Read it again.")
 		})
 
-	const kept = "The item is no longer what this change was made for: read the kitchen again."
 	add(h, "add_kitchen_item", changing(false, false), "Add something to the kitchen.",
 		func(ctx context.Context, in newItem, raw json.RawMessage) (any, error) {
 			if err := fits(in.Kind, in.itemFields); err != nil {
@@ -424,13 +467,17 @@ func (h *household) writes() {
 			return forward[newItem](h, "kitchen.create", "", itemLimits)(ctx, in, raw)
 		})
 	add(h, "change_kitchen_item", changing(true, true), "Change a kitchen item. What is left out stays as it is; an amount given is the new total, not a change to it. "+
-		"A new amount of a counted item needs was and wasUnit, the amount and unit get_kitchen shows.",
+		"To change the amount, unit, level or kind, give what get_kitchen showed: was and wasUnit for a counted item, "+
+		"wasLevel for one kept by level.",
 		func(ctx context.Context, in itemEdit, raw json.RawMessage) (any, error) {
 			if err := h.fitsItem(ctx, in); err != nil {
 				return nil, err
 			}
 			out, err := forward[itemEdit](h, "kitchen.update", "Nothing changed: the item was already so.", itemLimits)(ctx, in, raw)
-			return out, otherwise(err, planner.Changed, kept)
+			if refused, ok := refusalOf(err); ok && refused.Code == planner.Changed {
+				return nil, h.itemTaken(ctx, in.ID)
+			}
+			return out, err
 		})
 	add(h, "remove_kitchen_item", changing(true, true), "Remove something from the kitchen. Ask the person first.",
 		forward[byID](h, "kitchen.remove", "Nothing changed: the item was already removed.", messages[planner.Invalid]))

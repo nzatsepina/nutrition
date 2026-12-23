@@ -52,7 +52,7 @@ class El extends Node {
   click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
   type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
   focus() { if (this.isConnected) document.activeElement = this; }
-  getBoundingClientRect() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+  getBoundingClientRect() { return { top: (this.parent?.childNodes.indexOf(this) ?? 0) * 72, right: 0, bottom: 0, left: 0 }; }
   matches(selector) {
     return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
       if (part[0] === '.') return this.names.has(part.slice(1));
@@ -124,6 +124,8 @@ const sheet = () => $$('.bsheet').at(-1);
 const button = (text, root = sheet()) => $$('button', root).find((b) => b.textContent === text);
 const field = (label, root = sheet()) => $(`input[aria-label="${label}"]`, root);
 const said = () => $$('.toast').at(-1)?.textContent ?? '';
+// Closed pages stay until their movement ends, so the newest is the one on screen.
+const notice = () => $$('.shop-banner').at(-1);
 
 // A source the test answers by hand: every send waits until it is told what came back.
 function fakeSource() {
@@ -271,7 +273,7 @@ test('a tick that did not get through is kept, marked, and called saved only onc
   source.sends[0].reject(new Error('not reached'));
   await settle();
   assert.match(rowOf(page, 'r-beef').textContent, /Not saved/);
-  button('Retry', page).click();
+  button('Retry', notice()).click();
   assert.doesNotMatch(said(), /^\d+ saved/);
   source.sends[1].resolve(snapshot(43, (s) => { s.shop[0].ticked = true; }));
   await settle();
@@ -284,7 +286,7 @@ test('a change refused on a retry is not called saved', async () => {
   item(page, 'r-beef').click();
   source.sends[0].reject(new Error('not reached'));
   await settle();
-  button('Retry', page).click();
+  button('Retry', notice()).click();
   source.sends[1].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'invalid', snapshot: snapshot(43) }));
   await settle();
   assert.match(said(), /was not saved/);
@@ -307,7 +309,7 @@ test('after the sign-in runs out, every action on the list asks for a reload', a
     assert.match(said(), /Reload the page to sign in again/, what);
   };
   asked('tick', () => item(page, 'r-coffee').click());
-  asked('retry', () => button('Retry', page).click());
+  asked('retry', () => button('Retry', notice()).click());
   asked('add', () => {
     $('[aria-label="Add item"]', page).click();
     field('Name').type('Tea');
@@ -364,4 +366,34 @@ test('the add form closes once the item is saved, or kept to be sent later', asy
     await settle();
     assert.equal(form.inert, true);
   }
+});
+
+test('the notice sits outside the list, where it cannot move a row', async () => {
+  const { source, page } = await open();
+  source.online(false);
+  await settle();
+  const shown = notice();
+  assert.equal(shown.hidden, false);
+  assert.equal(page.contains(shown), false);
+});
+
+test('a press on a row that has just moved does nothing, until the row has stood still', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { source, page } = await open((s) => { s.shop.forEach((r) => { r.ticked = false; }); });
+  const list = $('.shop-list', page);
+  const [first, second] = keys(page);
+  const reaches = (key, detail = 1) => {
+    let stopped = false;
+    for (const fn of list.listeners.pointerdown) fn({});
+    for (const fn of list.listeners.click) fn({ detail, target: item(page, key), stopPropagation: () => { stopped = true; } });
+    return !stopped;
+  };
+  assert.equal(reaches(second), true);
+  now += 1000;
+  await arrive(source, (s) => { s.shop.forEach((r) => { r.ticked = r.row === first; }); });
+  now += 100;
+  assert.deepEqual([reaches(second), reaches(second, 0)], [false, true], 'a key has no aim to miss');
+  now += 500;
+  assert.equal(reaches(second), true);
 });

@@ -52,7 +52,7 @@ class El extends Node {
   click() { if (!this.disabled) for (const fn of this.listeners.click ?? []) fn({ target: this }); }
   type(value) { this.value = value; for (const fn of this.listeners.input ?? []) fn({ target: this }); }
   focus() { if (this.isConnected) document.activeElement = this; }
-  getBoundingClientRect() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+  getBoundingClientRect() { return { top: (this.parent?.childNodes.indexOf(this) ?? 0) * 72, right: 0, bottom: 0, left: 0 }; }
   matches(selector) {
     return selector.match(/^[a-z0-9]+|\.[\w-]+|\[[^\]]+\]/g).every((part) => {
       if (part[0] === '.') return this.names.has(part.slice(1));
@@ -123,6 +123,8 @@ const $$ = (selector, root = document.body) => root.querySelectorAll(selector);
 const sheet = () => $$('.bsheet').at(-1);
 const button = (text, root = sheet()) => $$('button', root).find((b) => b.textContent === text);
 const field = (label, root = sheet()) => $(`input[aria-label="${label}"]`, root);
+// Closed pages stay until their movement ends, so the newest is the one on screen.
+const bar = () => $$('.page-bar').at(-1);
 const said = () => $$('.toast').at(-1)?.textContent ?? '';
 
 // A source the test answers by hand: every send waits until it is told what came back.
@@ -312,7 +314,7 @@ test('after the sign-in runs out, every action in the kitchen asks for a reload'
   };
   asked('step', () => ctl(page, 'k-beet', 'more').click());
   asked('level', () => ctl(page, 'k-rice', 'plenty').click());
-  asked('retry', () => button('Retry', page).click());
+  asked('retry', () => button('Retry', bar()).click());
   asked('not saved', () => ctl(page, 'k-peas', 'unsaved').click());
   asked('add', () => {
     $('[aria-label="Add item"]', page).click();
@@ -344,7 +346,7 @@ test('a send that fails during a press leaves the button under it, and both pres
   const full = ctl(page, 'k-rice', 'seg2');
   more.click();
   full.click();
-  const retryAll = () => button('Retry', page);
+  const retryAll = () => button('Retry', bar());
   source.sends[0].reject(new Error('not reached'));
   await settle();
   assert.ok(ctl(page, 'k-peas', 'more') === more);
@@ -391,4 +393,36 @@ test('the add form closes once the item is saved, or kept to be sent later', asy
     await settle();
     assert.equal(form.inert, true);
   }
+});
+
+test('the notice sits outside the list, where it cannot move a row', async () => {
+  const { source, page } = await open();
+  source.online(false);
+  await settle();
+  assert.ok(button('Retry', bar()));
+  assert.equal($$('.k-banner', page).length, 0);
+});
+
+test('a press on a row that another change has just moved does nothing', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { source, page } = await open();
+  const list = $('.k-list', page);
+  const reaches = (id) => {
+    let stopped = false;
+    for (const fn of list.listeners.pointerdown) fn({});
+    for (const fn of list.listeners.click) fn({ detail: 1, target: ctl(page, id, 'name'), stopPropagation: () => { stopped = true; } });
+    return !stopped;
+  };
+  const moved = () => row(page, 'k-rice').parent.childNodes.indexOf(row(page, 'k-rice'));
+  const at = moved();
+  now += 1000;
+  await arrive(source, (s) => {
+    const rice = s.kitchen.find((i) => i.id === 'k-rice');
+    s.kitchen.unshift({ ...rice, id: 'k-new', name: 'Barley' });
+  });
+  assert.equal(moved(), at + 1, 'the new row went in above it');
+  assert.equal(reaches('k-rice'), false);
+  now += 500;
+  assert.equal(reaches('k-rice'), true);
 });

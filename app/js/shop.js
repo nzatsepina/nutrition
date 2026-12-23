@@ -6,6 +6,7 @@ const picked = new Set(); // list ids in view; empty means "not chosen yet", whi
 let page = null;
 let stopListening = null;
 let ui = null;
+let notice = null; // in the page's bar
 let drawn = []; // what the page on screen was drawn from
 const SHORT = { market: 'Market', delivery: 'Delivery', topup: 'Top-up' };
 
@@ -17,6 +18,28 @@ export function arrange(parent, nodes) {
   for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
   nodes.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null); });
   if (at !== document.activeElement && at?.isConnected) at.focus({ preventScroll: true });
+}
+
+const SETTLE_MS = 400;
+
+// A row that has just moved may not be the one the finger was aimed at, so a pointer's press on it
+// does nothing. Gives the function to draw the list through.
+export function guardMoves(list, selector) {
+  const moved = new WeakMap();
+  let pressed = 0;
+  const tops = () => new Map([...list.querySelectorAll(selector)].map((row) => [row, row.getBoundingClientRect().top]));
+  list.addEventListener('pointerdown', () => { pressed = performance.now(); }, true);
+  list.addEventListener('click', (e) => {
+    // A click from a key has no detail.
+    if (e.detail && pressed - moved.get(e.target.closest(selector)) < SETTLE_MS) e.stopPropagation();
+  }, true);
+  return (draw) => {
+    const before = tops();
+    draw();
+    if (!before.size) return;
+    const now = performance.now();
+    for (const [row, top] of tops()) if (before.get(row) !== top) moved.set(row, now);
+  };
 }
 
 const snap = () => store.getState().snapshot;
@@ -180,6 +203,8 @@ function buildRow(key) {
   const name = h('span.shop-name');
   const needs = h('ul.shop-needs');
   const tags = h('span.shop-tags');
+  // Laid over the row's lower padding, so that the row keeps its height.
+  const mark = h('span.shop-unsaved', icon('alert', 14), 'Not saved');
   const qty = h('span.shop-qty.num');
   const item = h('button.shop-item', { type: 'button', role: 'checkbox', dataset: { id: key }, onclick: () => tick(key, box) },
     box, h('span.shop-main', name, needs, tags), qty);
@@ -205,11 +230,10 @@ function buildRow(key) {
       }
       name.textContent = row.name;
       needs.replaceChildren(...days.map(([dish, day]) => h('li', h('span.shop-need-dish', dish), h('b', day))));
-      tags.hidden = !tag && !unsaved;
-      tags.replaceChildren(...[
-        tag && h('span.shop-tag', tag),
-        unsaved && h('span.shop-unsaved', icon('alert', 14), 'Not saved'),
-      ].filter(Boolean));
+      if (unsaved) item.append(mark); else mark.remove();
+      tags.hidden = !tag;
+      // A row the server has not placed yet keeps the line its list's name will take.
+      tags.replaceChildren(...(tag ? [h('span.shop-tag', { class: row.list ? '' : 'blank' }, row.list ? tag : '\u00a0')] : []));
       qty.textContent = amountText(row);
       more.setAttribute('aria-label', `Options for ${row.name}`);
     },
@@ -223,10 +247,11 @@ function skeleton() {
     [0, 1, 2, 3, 4].map(() => h('div.sk-row', h('i.bone.sk-box'), h('div', h('i.bone.sk-l1'), h('i.bone.sk-l2')))));
 }
 
+const buildNotice = () => h('div.shop-banner.bar-notice', { role: 'status' },
+  h('span.shop-banner-text'),
+  h('button.btn.soft.small', { type: 'button', onclick: retry }, icon('refresh', 16), 'Retry'));
+
 function buildFrame() {
-  const banner = h('div.shop-banner',
-    h('span.shop-banner-text'),
-    h('button.btn.soft.small', { type: 'button', onclick: retry }, icon('refresh', 16), 'Retry'));
   const done = h('span.shop-fig', { 'aria-hidden': 'true' });
   const of = h('span.shop-of', { 'aria-hidden': 'true' });
   const said = h('span.sr');
@@ -238,24 +263,24 @@ function buildFrame() {
   const list = h('ul.shop-list');
   const emptyLabel = h('p.shop-empty-label');
   const empty = h('div.shop-empty', h('span.shop-empty-mark', icon('cart', 36)), emptyLabel);
+  const steady = guardMoves(list, '.shop-row');
   const nodes = [
-    banner,
     h('div.shop-summary', h('div.shop-figure', done, of, said, add), progress.el),
     h('div.shop-pick', h('div.shop-pick-head', h('span.label', 'Lists'), all), chips),
     list,
     empty,
   ];
-  return { nodes, banner, done, of, said, progress, all, allMark, chips, list, empty, emptyLabel, chipsById: new Map(), rows: new Map() };
+  return { nodes, steady, done, of, said, progress, all, allMark, chips, list, empty, emptyLabel, chipsById: new Map(), rows: new Map() };
 }
 
 function drawBanner(state) {
   const count = state.unsaved.length;
-  ui.banner.hidden = state.online && !count;
-  ui.banner.firstChild.replaceChildren(...[
+  notice.hidden = state.online && !count;
+  notice.firstChild.replaceChildren(...[
     !state.online && h('span.shop-banner-flag', icon('offline', 18), 'Offline'),
     count > 0 && h('span', `${count} not saved`),
   ].filter(Boolean));
-  ui.banner.lastChild.hidden = !count;
+  notice.lastChild.hidden = !count;
 }
 
 function render() {
@@ -301,13 +326,12 @@ function render() {
   // A row just added may have no list until the server places it, so it shows in every view.
   const shown = shop.filter((r) => !r.list || ids.includes(r.list)).sort((a, b) => a.ticked - b.ticked); // stable: ticked sink below pending
   const byId = Object.fromEntries(lists.map((l) => [l.id, l]));
-  const nodes = shown.map((row) => {
+  ui.steady(() => arrange(ui.list, shown.map((row) => {
     if (!ui.rows.has(row.row)) ui.rows.set(row.row, buildRow(row.row));
     const view = ui.rows.get(row.row);
-    view.update(row, ids.length > 1 && row.list && `${SHORT[row.list]} · ${byId[row.list].day}`, dayLabel);
+    view.update(row, ids.length > 1 && (row.list ? `${SHORT[row.list]} · ${byId[row.list].day}` : 'unplaced'), dayLabel);
     return view.el;
-  });
-  arrange(ui.list, nodes);
+  })));
   ui.list.hidden = !shown.length;
   ui.empty.hidden = !!shown.length;
   ui.emptyLabel.textContent = shop.length ? 'Nothing on this list' : 'Nothing to buy';
@@ -324,8 +348,10 @@ function redraw() {
 export function openShop() {
   if (page) return page;
   ui = null;
+  notice = buildNotice();
+  notice.hidden = true;
   page = push({
-    title: 'Shopping', route: 'shop',
+    title: 'Shopping', route: 'shop', right: notice,
     onClose: () => { stopListening?.(); stopListening = null; page = null; ui = null; },
   });
   stopListening = store.subscribe(render);

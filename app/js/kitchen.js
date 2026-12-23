@@ -1,7 +1,7 @@
 // The kitchen page: what is in the fridge, freezer and pantry, and what to buy more of.
 import { h, icon, push, openSheet, toast, register, segmented } from './kit.js';
 import * as store from './store.js';
-import { arrange } from './shop.js';
+import { arrange, guardMoves } from './shop.js';
 
 const PLACES = [
   { value: 'fridge', label: 'Fridge', icon: 'fridge' },
@@ -53,7 +53,8 @@ export function openKitchen({ later = false } = {}) {
   page = push({
     title: 'Kitchen',
     route: 'kitchen',
-    body: [ui.figure, ui.bar, ui.notice, ui.filter, ui.list],
+    right: ui.notice,
+    body: [ui.figure, ui.bar, ui.filter, ui.list],
     onClose: () => { unsubscribe?.(); unsubscribe = null; page = null; ui = null; },
   });
   unsubscribe = store.subscribe(render);
@@ -90,8 +91,10 @@ function buildFrame() {
   const off = icon('offline');
   const says = h('span');
   const again = h('button.btn.small.soft', { type: 'button', onclick: retry }, icon('refresh'), 'Retry');
-  const banner = h('div.k-banner', { role: 'status' });
-  return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list: h('div.k-list') };
+  const banner = h('div.k-banner.bar-notice', { role: 'status' });
+  const list = h('div.k-list');
+  const steady = guardMoves(list, '.k-row');
+  return { bar, add, figure, filter, input, pill, banner, alert, off, says, again, notice: h('div.k-notice'), list, steady };
 }
 
 function render() {
@@ -137,6 +140,13 @@ function renderList() {
     return ui.list.replaceChildren(emptyState('fridge', 'The kitchen is empty', h('button.btn.primary', { type: 'button', onclick: () => openItemSheet() }, icon('plus'), 'Add an item')));
   }
   const kept = focusedControl();
+  ui.steady(() => drawGroups(kitchen, q));
+  const ids = new Set(kitchen.map((it) => it.id));
+  for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id);
+  if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
+}
+
+function drawGroups(kitchen, q) {
   const groups = store.kitchenGroups();
   const parts = [];
   for (const g of GROUPS) {
@@ -153,9 +163,6 @@ function renderList() {
     parts.push(emptyState('fridge', `Nothing in the ${placeLabel(placeFilter).toLowerCase()}`));
   }
   arrange(ui.list, parts);
-  const ids = new Set(kitchen.map((it) => it.id));
-  for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id);
-  if (kept) ui.list.querySelector(`.k-row[data-id="${kept.id}"] [data-ctl="${kept.ctl}"]`)?.focus({ preventScroll: true });
 }
 
 function sectionOf(group) {
@@ -219,6 +226,7 @@ function row(id) {
       standing.replaceChildren(icon(STANDING_ICON[stands], 14), standingLabel(stands));
       if (group === 'useSoon') place.replaceChildren(icon(PLACES.find((p) => p.value === item.place).icon, 14), placeLabel(item.place));
       arrange(sub, [standing, group === 'useSoon' && place, isUnsaved && unsaved].filter(Boolean));
+      sub.classList.toggle('unsaved', isUnsaved);
       if (kind !== item.kind) {
         el.classList.remove('count', 'level');
         el.classList.add((kind = item.kind));

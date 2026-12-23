@@ -77,6 +77,8 @@ let fetching = null;
 let fetchAgain = false;
 let loadFailed = false;
 let loadWorks = false; // whether the last load got an answer
+// A server that reads but cannot write would otherwise cost every waiting change, one after another.
+let gaveUpOnErrors = false; // and nothing has been saved since
 let owner = ''; // the person whose unsent commands are in the browser's storage
 let sequence = 0; // keeps apart commands made in the same millisecond
 const renamed = new Map(); // the made-up key of an added row → the key the server gave it
@@ -142,6 +144,7 @@ export function start(from) {
   fetchAgain = false;
   loadFailed = false;
   loadWorks = false;
+  gaveUpOnErrors = false;
   owner = '';
   renamed.clear();
   pastEpochs.clear();
@@ -645,6 +648,7 @@ function pump() {
         command.done = true;
         command.failed = false;
         command.tell(true);
+        gaveUpOnErrors = false;
         forget(command);
         if (mine !== turn) return;
         sendAgain.reset();
@@ -666,7 +670,8 @@ function pump() {
           // Only an error from a server that otherwise answers counts against the command.
           await refresh();
           if (mine !== turn) return;
-          if (loadWorks && (command.errors = (command.errors ?? 0) + 1) >= SERVER_ERRORS) {
+          if (loadWorks && (command.errors = (command.errors ?? 0) + 1) >= SERVER_ERRORS && !gaveUpOnErrors) {
+            gaveUpOnErrors = true;
             giveUp(command, GIVEN_UP);
             sendAgain.reset();
             if (recompute()) emit();

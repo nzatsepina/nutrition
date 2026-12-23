@@ -876,3 +876,25 @@ test('a screen that cannot draw the new person does not stop the reload', async 
   await settle();
   assert.equal(reloads, 1);
 });
+
+test('a server that fails on everything costs one change, until another has been saved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, source, notices } = await open();
+  store.toggleTick('r-beef');
+  store.setTaste('d-plov', 'love');
+  const failOften = async (times) => {
+    for (let n = 0; n < times; n++) {
+      await fail(source, serverError, (load) => load.resolve(snapshot()));
+      t.mock.timers.tick(60000);
+    }
+  };
+  await failOften(20);
+  assert.equal(notices.length, 1);
+  assert.equal(source.sends.at(-1).command.type, 'taste.set');
+
+  source.sends.at(-1).resolve(snapshot(43));
+  await settle();
+  store.toggleTick('r-coffee');
+  await failOften(5);
+  assert.equal(notices.length, 2, 'after a success the server is trusted again');
+});

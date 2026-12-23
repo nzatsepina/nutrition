@@ -36,8 +36,6 @@ const SLOTS = ['breakfast', 'main', 'other'];
 // The main meal is in the evening on weekdays and at midday on weekends.
 const BY_TIME = { weekday: ['breakfast', 'other', 'main'], weekend: ['breakfast', 'main', 'other'] };
 const OFFLINE_OK = ['tick', 'count', 'shop.tick', 'shop.untick', 'kitchen.step'];
-// The distinct supplement colours; a supplement beyond them is neutral.
-const COLOURS = 4;
 const HOLD_MS = 2000;
 // How long after a press lets go to wait for its click.
 const CLICK_MS = 350;
@@ -929,19 +927,6 @@ export function saveProfile({ firstName, ...patch }) {
   const changed = differing(state.profile, patch);
   if (!Object.keys(changed).length) return { ok: true };
   return sayIfUnsaved(send('me.profile', changed, { label: 'Profile' }));
-}
-
-export function saveSupplement({ id, ...fields }) {
-  const known = state.supplements.find((s) => s.id === id);
-  if (known) {
-    const changed = differing(known, fields);
-    if (!Object.keys(changed).length) return { ok: true };
-    return sayIfUnsaved(send('supplement.update', { id, ...changed }, { label: fields.name ?? known.name }));
-  }
-  const used = state.supplements.map((s) => s.colour);
-  let colour = 0;
-  while (colour < COLOURS && used.includes(colour)) colour++;
-  return sayIfUnsaved(send('supplement.create', { id: id ?? newId(), colour, ...fields }, { label: fields.name }));
 }
 
 export function removeSupplement(id) {

@@ -581,10 +581,7 @@ test('a change of one thing sends that thing alone', async () => {
   assert.deepEqual(await next(), { weekStart: 'sunday' });
   store.saveProfile({ name: 'Sam Other', timeZone: st.profile.timeZone });
   assert.deepEqual(await next(), { name: 'Sam Other' });
-  const [first] = st.supplements;
-  store.saveSupplement({ ...first, serving: '2 drops' });
-  assert.deepEqual(await next(), { id: first.id, serving: '2 drops' });
   const sent = source.sends.length;
-  store.saveSupplement({ ...st.supplements[0] });
+  store.saveProfile({ name: st.profile.name });
   assert.equal(source.sends.length, sent, 'nothing differs, so nothing is sent');
 });

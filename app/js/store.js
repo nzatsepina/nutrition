@@ -380,8 +380,8 @@ export const nameKey = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 // What a command changes, on a snapshot it may write to. It is also run on snapshots that already
 // hold the change, so every branch sets a value and none adds to one.
 export function applyCommand(s, { type, args, as }) {
-  // `was` is for the server to compare with; it is no part of what an update changes.
-  const a = type.endsWith('.update') ? (({ was, ...rest }) => rest)(args) : args;
+  // `was` and `wasUnit` are for the server to compare with; they are no part of what an update changes.
+  const a = type.endsWith('.update') ? (({ was, wasUnit, ...rest }) => rest)(args) : args;
   const find = (list, id) => list.find((x) => x.id === id);
   const row = () => s.shop.find((r) => r.row === a.row);
   const put = (list, item) => { if (!find(list, item.id)) list.push(item); };
@@ -401,14 +401,19 @@ export function applyCommand(s, { type, args, as }) {
       s.taste.sort((x, y) => (x.dish < y.dish ? -1 : 1));
       break;
     case 'shop.tick':
+      if (row()) row().ticked = true;
+      break;
     case 'shop.untick':
-      if (row()) row().ticked = type === 'shop.tick';
+      if (row()) row().ticked = false;
+      // With nothing planned or added to ask for, an unticked row is off the list.
+      s.shop = s.shop?.filter((r) => r.row !== a.row || r.added || r.needs.length);
       break;
     case 'shop.move':
       if (row()) row().list = a.list;
       break;
     case 'shop.remove':
-      s.shop = s.shop?.filter((r) => r.row !== a.row || r.needs.length);
+      // A bought row stays until its tick is taken back.
+      s.shop = s.shop?.filter((r) => r.row !== a.row || r.needs.length || r.ticked);
       if (row()) row().added = false;
       break;
     case 'shop.add':
@@ -435,7 +440,9 @@ export function applyCommand(s, { type, args, as }) {
       if (!item) break;
       if (type === 'kitchen.update') {
         if (item.kind !== a.kind && a.kind) item.need = null;
-        Object.assign(item, a);
+        // What the number becomes in another unit is for the server to say.
+        const { unit, ...rest } = a;
+        Object.assign(item, 'amount' in a ? a : rest);
       }
       // The server applies the difference once; a snapshot that no longer holds `was` has its own say.
       if (type === 'kitchen.step' && item.amount === a.was) item.amount = a.now;

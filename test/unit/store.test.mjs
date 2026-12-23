@@ -880,11 +880,37 @@ test('what an edit was made against stays out of the page\'s data', async () => 
   const supplement = st.snapshot.supplements[0];
   store.send('dish.update', { id, name: 'Soup', was: { name: 'Stew' } });
   store.send('supplement.update', { id: supplement.id, name: 'Zinc', was: { name: supplement.name } });
-  store.send('kitchen.update', { id: item.id, amount: 9, was: item.amount });
+  store.send('kitchen.update', { id: item.id, amount: 9, was: item.amount, wasUnit: item.unit });
   for (const list of ['dishes', 'supplements', 'kitchen']) {
-    assert.equal(st.snapshot[list].some((x) => 'was' in x), false, list);
+    assert.equal(st.snapshot[list].some((x) => 'was' in x || 'wasUnit' in x), false, list);
   }
   assert.equal(st.snapshot.dishes[0].name, 'Soup');
+});
+
+test('a removed or unticked row stays only while something still holds it on the list', async () => {
+  const bought = (key, change) => ({ row: key, name: key, amount: '1', unit: '', list: 'market', ticked: true, added: true, needs: [], ...change });
+  const need = { date: '2030-03-14', dishId: 'd-plov', dishName: 'Plov' };
+  const { store, st } = await open(snapshot(42, (s) => {
+    s.shop = [bought('removed-bought'), bought('removed-wanted', { ticked: false }), bought('unticked-leftover', { added: false }),
+      bought('unticked-planned', { added: false, needs: [need] })];
+  }));
+  store.send('shop.remove', { row: 'removed-bought' });
+  store.send('shop.remove', { row: 'removed-wanted' });
+  store.send('shop.untick', { row: 'unticked-leftover' });
+  store.send('shop.untick', { row: 'unticked-planned' });
+  assert.deepEqual(st.snapshot.shop.map((r) => [r.row, r.ticked, r.added]),
+    [['removed-bought', true, false], ['unticked-planned', false, false]]);
+});
+
+// Only the server can say what a number becomes in another unit.
+test('a unit changed alone shows with the server\'s number, and one typed with its number shows at once', async () => {
+  const { store, st } = await open();
+  const [first, second] = st.snapshot.kitchen.filter((i) => i.kind === 'count');
+  const held = (id) => { const i = st.snapshot.kitchen.find((x) => x.id === id); return [i.amount, i.unit]; };
+  store.send('kitchen.update', { id: first.id, unit: 'g' });
+  store.send('kitchen.update', { id: second.id, unit: 'g', amount: 500, was: second.amount, wasUnit: second.unit });
+  assert.deepEqual(held(first.id), [first.amount, first.unit]);
+  assert.deepEqual(held(second.id), [500, 'g']);
 });
 
 test('anybody\'s kept changes are removed from the browser once they are too old to send', async (t) => {
@@ -1034,7 +1060,7 @@ test('the preview applies a command sent twice only once', async () => {
 test('the preview adds a counted step to what the kitchen holds by now', async () => {
   const { first, send } = await preview();
   const item = first.kitchen.find((i) => i.kind === 'count');
-  await send('kitchen.update', { id: item.id, amount: 7 });
+  await send('kitchen.update', { id: item.id, amount: 7, was: item.amount, wasUnit: item.unit });
   const after = await send('kitchen.step', { id: item.id, was: item.amount, now: item.amount + 1 });
   assert.equal(after.kitchen.find((i) => i.id === item.id).amount, 8);
 });
@@ -1048,11 +1074,15 @@ test('the preview refuses an edit made against what is no longer saved', async (
   const stale = [
     ['dish.update', { id: dish.id, name: 'Soup', was: { name: 'Stew' } }],
     ['supplement.update', { id: supplement.id, name: 'Zinc', was: { name: 'Iron' } }],
-    ['kitchen.update', { id: counted.id, amount: 9, was: counted.amount + 1 }],
+    ['kitchen.update', { id: counted.id, amount: 9, was: counted.amount + 1, wasUnit: counted.unit }],
+    ['kitchen.update', { id: counted.id, amount: 9, was: counted.amount, wasUnit: 'sacks' }],
     ['meal.put', { date, slot: meal.slot, dish: null, was: 'd-other' }],
   ];
   for (const [type, args] of stale) await assert.rejects(send(type, args), refusal('changed'), type);
   await assert.rejects(send('dish.update', { id: dish.id, name: 'Soup', was: { oneLine: 'x' } }), refusal('invalid'));
+  await assert.rejects(send('kitchen.update', { id: counted.id, amount: 9, was: counted.amount }), refusal('invalid'));
+  const renamed = await send('kitchen.update', { id: counted.id, unit: 'sacks' });
+  assert.equal(renamed.kitchen.find((i) => i.id === counted.id).unit, 'sacks');
 });
 
 test('the preview takes an edit that changes one field, and takers in any order', async () => {

@@ -136,7 +136,15 @@ export function previewSource(flag) {
     const saved = snapshot[SAVED_IN[type] ?? 'kitchen'].find((x) => x.id === args.id);
     if (!saved) throw refuse('not-found');
     if (type === 'kitchen.step' && saved.kind !== 'count') throw refuse('changed');
-    if (type === 'kitchen.update' && was != null && args.amount != null && (saved.kind !== 'count' || saved.amount !== was)) throw refuse('changed');
+    if (type === 'kitchen.update' && args.amount != null) {
+      const { wasUnit } = args;
+      if (saved.kind !== 'count') {
+        if (was != null || wasUnit != null) throw refuse('changed');
+      } else {
+        if (wasUnit === undefined && !args.kind) throw refuse('invalid');
+        if (wasUnit !== saved.unit || (was != null && was !== saved.amount)) throw refuse('changed');
+      }
+    }
     if (type === 'dish.update' || type === 'supplement.update') {
       for (const [field, value] of Object.entries(was ?? {})) {
         if (!(field in args)) throw refuse('invalid');
@@ -145,8 +153,13 @@ export function previewSource(flag) {
     }
   }
 
-  // The server adds the difference to what is held by now.
+  // The server adds the difference to what is held by now, and keeps an item's number through a new
+  // unit that the made-up data has no sums for.
   function asHeld(command) {
+    if (command.type === 'kitchen.update' && command.args.unit !== undefined && command.args.amount === undefined) {
+      const { amount } = snapshot.kitchen.find((i) => i.id === command.args.id);
+      return { ...command, args: { ...command.args, amount } };
+    }
     if (command.type !== 'kitchen.step') return command;
     const { id, was, now } = command.args;
     const { amount } = snapshot.kitchen.find((i) => i.id === id);

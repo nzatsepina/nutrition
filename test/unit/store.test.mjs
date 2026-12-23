@@ -898,3 +898,17 @@ test('a server that fails on everything costs one change, until another has been
   await failOften(5);
   assert.equal(notices.length, 2, 'after a success the server is trusted again');
 });
+
+test('what an edit was made against stays out of the page\'s data', async () => {
+  const { store, st } = await open();
+  const { id } = st.snapshot.dishes[0];
+  const item = st.snapshot.kitchen.find((i) => i.kind === 'count');
+  const supplement = st.snapshot.supplements[0];
+  store.send('dish.update', { id, name: 'Soup', was: { name: 'Stew' } });
+  store.send('supplement.update', { id: supplement.id, name: 'Zinc', was: { name: supplement.name } });
+  store.send('kitchen.update', { id: item.id, amount: 9, was: item.amount });
+  for (const list of ['dishes', 'supplements', 'kitchen']) {
+    assert.equal(st.snapshot[list].some((x) => 'was' in x), false, list);
+  }
+  assert.equal(st.snapshot.dishes[0].name, 'Soup');
+});

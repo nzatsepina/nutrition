@@ -367,7 +367,9 @@ export const nameKey = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
 // What a command changes, on a snapshot it may write to. It is also run on snapshots that already
 // hold the change, so every branch sets a value and none adds to one.
-export function applyCommand(s, { type, args: a, as }) {
+export function applyCommand(s, { type, args, as }) {
+  // `was` is for the server to compare with; it is no part of what an update changes.
+  const a = type.endsWith('.update') ? (({ was, ...rest }) => rest)(args) : args;
   const find = (list, id) => list.find((x) => x.id === id);
   const row = () => s.shop.find((r) => r.row === a.row);
   const put = (list, item) => { if (!find(list, item.id)) list.push(item); };

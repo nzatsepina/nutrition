@@ -123,7 +123,7 @@ test('a command that did not arrive stays not saved and is sent again as it was'
   source.sends[1].resolve(snapshot(43, (s) => { s.shop[0].ticked = true; }));
   await settle();
   source.sends[2].resolve(snapshot(44));
-  assert.deepEqual(await done, { ok: true, saved: 2, pending: 0 });
+  assert.deepEqual(await done, { ok: true, saved: 2, refused: 0, pending: 0 });
   assert.equal(source.sends[2].command.type, 'shop.untick');
   assert.equal(st.unsaved.length, 0);
 });
@@ -945,4 +945,22 @@ test('a picture saved after the person changed does not bring the earlier one ba
   answer.resolve(snapshot(43));
   await upload;
   assert.equal(st.snapshot.me.id, 'p-robin');
+});
+
+test('a retry counts what it gave up and what was refused apart from what it saved', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 2, 13, 12) });
+  const { store, source, notices } = await open();
+  store.toggleTick('r-beef');
+  source.sends[0].reject(unreachable());
+  await settle();
+  t.mock.timers.setTime(Date.UTC(2030, 2, 14, 11));
+  store.setTaste('d-plov', 'love');
+  store.setTaste('d-bread', 'never');
+  t.mock.timers.setTime(Date.UTC(2030, 2, 14, 13));
+  const { done } = store.retry();
+  source.sends[1].reject(failure('refused', { code: 'invalid', snapshot: snapshot(42) }));
+  await settle();
+  source.sends[2].resolve(snapshot(43));
+  assert.deepEqual(await done, { ok: false, saved: 1, refused: 2, pending: 0 });
+  assert.deepEqual(notices.map((n) => n.code), ['given-up', 'invalid']);
 });

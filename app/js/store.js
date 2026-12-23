@@ -595,6 +595,7 @@ function settleRow(add, snapshot) {
     }
   } else {
     for (const c of queue.filter((x) => x.args.row === from)) {
+      c.refused = true;
       c.tell(false);
       forget(c);
     }
@@ -606,6 +607,7 @@ function settleRow(add, snapshot) {
 
 // Gives a command up for good, and says so.
 function giveUp(command, code) {
+  command.refused = true;
   command.tell(false);
   queue = queue.filter((c) => c !== command);
   forget(command);
@@ -711,18 +713,19 @@ function pump() {
   return sending;
 }
 
-// Sends again what was not saved. `done` settles to {ok, saved, pending} once the answers are in;
-// the other fields are what is known at once.
+// Sends again what was not saved. `done` settles to {ok, saved, refused, pending} once the answers are
+// in, ok meaning that all of it was saved; the other fields are what is known at once.
 export function retry() {
-  if (leaving) return { ok: false, saved: 0, pending: 0, done: Promise.resolve({ ok: false, saved: 0, pending: 0 }) };
+  if (leaving) return { ok: false, saved: 0, pending: 0, done: Promise.resolve({ ok: false, saved: 0, refused: 0, pending: 0 }) };
   const waiting = queue.filter((c) => c.failed && !c.done);
   const reachable = state.online && !!owner;
   if (reachable) for (const c of waiting) c.failed = false;
   if (recompute()) emit();
-  const mine = turn;
   const done = pump().then(() => {
-    const pending = waiting.filter((c) => !c.done && (mine !== turn || queue.includes(c))).length;
-    return { ok: !pending, saved: waiting.length - pending, pending };
+    const saved = waiting.filter((c) => c.done).length;
+    const refused = waiting.filter((c) => c.refused).length;
+    const pending = waiting.length - saved - refused;
+    return { ok: !refused && !pending, saved, refused, pending };
   });
   return { ok: reachable, saved: reachable ? waiting.length : 0, pending: reachable ? 0 : waiting.length, done };
 }

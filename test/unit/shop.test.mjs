@@ -150,6 +150,8 @@ async function arrive(source, change) {
   await settle();
 }
 const shop = await import('../../app/js/shop.js');
+// As the page's frame does, which listens before the screens are mounted.
+store.onNotice(({ message }) => kit.toast(message));
 shop.mount();
 
 beforeEach((t) => t.mock.timers.enable({ apis: ['setTimeout'] }));
@@ -256,8 +258,6 @@ test('any item can be moved to another list', async () => {
 
 test('an untick that comes too late says so', async () => {
   const { source, page } = await open();
-  store.onNotice(({ message }) => kit.toast(message));
-  shop.mount();
   item(page, 'r-carrots').click();
   source.sends[0].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'too-late', snapshot: snapshot(43) }));
   await settle();
@@ -271,9 +271,20 @@ test('a tick that did not get through is kept, marked, and called saved only onc
   await settle();
   assert.match(rowOf(page, 'r-beef').textContent, /Not saved/);
   button('Retry', page).click();
-  assert.doesNotMatch(said(), /saved$/);
+  assert.doesNotMatch(said(), /^\d+ saved/);
   source.sends[1].resolve(snapshot(43, (s) => { s.shop[0].ticked = true; }));
   await settle();
   assert.equal(said(), '1 saved');
   assert.doesNotMatch(rowOf(page, 'r-beef').textContent, /Not saved/);
+});
+
+test('a change refused on a retry is not called saved', async () => {
+  const { source, page } = await open();
+  item(page, 'r-beef').click();
+  source.sends[0].reject(new Error('not reached'));
+  await settle();
+  button('Retry', page).click();
+  source.sends[1].reject(Object.assign(new Error('refused'), { kind: 'refused', code: 'invalid', snapshot: snapshot(43) }));
+  await settle();
+  assert.match(said(), /was not saved/);
 });

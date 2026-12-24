@@ -1450,3 +1450,17 @@ test('a slot with neither a record nor a meal takes nothing', async () => {
   const { store } = await open(household());
   assert.equal(store.recordMeal(DAY.tue, 'other', { skipped: true }).ok, false);
 });
+
+test('another person’s unsent records are forgotten once they are too old to be taken', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 2, 13, 12) });
+  const storage = fakeStorage();
+  const keep = (days, type) => {
+    const slot = `nutrition.unsent.p-other.${String(Date.now() - days * 864e5).padStart(15, '0')}.000001.c${days}${type.slice(0, 3)}`;
+    storage.kept.set(slot, JSON.stringify({ id: `c${days}`, type, args: {}, at: Date.now() - days * 864e5 }));
+    return slot;
+  };
+  keep(15, 'eaten.put');
+  const stays = [keep(13, 'eaten.remove'), keep(15, 'taste.set')];
+  await open(snapshot(), storage);
+  assert.deepEqual([...storage.kept.keys()].sort(), stays.sort());
+});

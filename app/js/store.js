@@ -629,13 +629,24 @@ function watchLate(command) {
   }, wait);
 }
 
+function isEatenSlot(slot) {
+  try {
+    return JSON.parse(localStorage.getItem(slot)).type.startsWith('eaten.');
+  } catch {
+    return false;
+  }
+}
+
 // Those of someone who never comes back would otherwise stay on the device for good.
 function forgetOld() {
   try {
     const slots = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
     for (const slot of slots) {
       const at = /^nutrition\.unsent\..*\.(\d{15})\.\d{6}\.[^.]*$/.exec(slot)?.[1];
-      if (at && Date.now() - Number(at) > KEPT_MS) localStorage.removeItem(slot);
+      if (!at) continue;
+      const age = Date.now() - Number(at);
+      // What was eaten is refused long before the rest is given up.
+      if (age > KEPT_MS || (age > EATEN_KEPT_MS && isEatenSlot(slot))) localStorage.removeItem(slot);
     }
   } catch { /* storage that cannot be reached keeps nothing */ }
 }

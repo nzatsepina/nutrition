@@ -2,7 +2,7 @@
 import { h, icon, leavePages, setHero, shell, toast, topRoute } from './kit.js';
 import { WEEKDAYS } from './data.js';
 import * as store from './store.js';
-import { openExtra, openMeal } from './eaten.js';
+import { openExtra, openMeal, plainTick } from './eaten.js';
 
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const dateOf = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -273,11 +273,27 @@ function slotLabel(slot, date) {
   return slot === 'main' ? `Main meal · ${midday ? 'midday' : 'evening'}` : midday ? 'Midday' : 'Evening';
 }
 
-// A blocked change says why; any other refusal has nothing to add to what is on screen.
+// A blocked change says why; any other refusal has nothing to add to what is on screen. One kept to
+// be sent later is made as far as this page goes.
 const made = (result) => {
   if (result.blocked) store.blocked();
-  return result.ok;
+  return result.ok || !!result.queued;
 };
+
+const UNDO_MS = 5000;
+// Meal id -> {undo, until} of a changed record just unticked, held while its message could still be up.
+const unticked = new Map();
+const offerUndo = (words, undo) => toast(words, { duration: UNDO_MS, action: { label: 'Undo', onclick: undo } });
+
+// The undo of a tick, which also brings back what unticking those meals a moment before took away.
+function undoTick(result) {
+  const earlier = result.recordIds.map((id) => unticked.get(id)).filter((u) => u && Date.now() < u.until).map((u) => u.undo);
+  const undo = () => {
+    made(result.undo());
+    earlier.forEach((back) => back());
+  };
+  return { undo, restores: earlier.length > 0 };
+}
 
 // Read at the tap, so that it acts on the record as it is by then.
 function tick(date, slot) {
@@ -285,9 +301,21 @@ function tick(date, slot) {
   if (!row) return;
   const { record } = row;
   const result = record ? store.clearMeal(date, slot) : store.recordMeal(date, slot);
-  if (!made(result) || !record) return;
-  const plain = record.state === 'eaten' && record.portion === 1 && record.dish === record.planned?.dish && row.plan;
-  if (!plain) toast('Back to the plan', { action: { label: 'Undo', onclick: () => made(result.undo()) } });
+  if (!made(result)) return;
+  if (!record) {
+    // A second tap on the circle must not take the place of the only way back.
+    const { undo, restores } = undoTick(result);
+    if (restores) {
+      unticked.set(result.recordIds[0], { undo, until: Date.now() + UNDO_MS });
+      offerUndo('Ticked', undo);
+    }
+    return;
+  }
+  if (plainTick(record, row.plan)) return;
+  const [id] = result.recordIds;
+  const undo = () => made(result.undo());
+  unticked.set(id, { undo, until: Date.now() + UNDO_MS });
+  offerUndo(row.plan ? 'Back to the plan' : 'Cleared', undo);
 }
 
 // The rows stay the same elements, so that a circle fills in place and keeps the focus.
@@ -393,7 +421,7 @@ function foot(day) {
   const label = day.unmarked === day.rows.length ? 'Tick all' : 'Tick the rest';
   const tickRest = () => {
     const result = store.tickAll(date);
-    if (made(result)) toast(`${store.dayOf(date).weekday} ticked`, { action: { label: 'Undo', onclick: () => made(result.undo()) } });
+    if (made(result)) offerUndo(`${store.dayOf(date).weekday} ticked`, undoTick(result).undo);
   };
   return part('foot', [date, rest && label], () => h('div.bd-foot',
     h('button.btn.quiet.bd-add', { type: 'button', dataset: { f: 'extra' }, onclick: () => openExtra(date, null) }, icon('plus'), 'Something extra'),

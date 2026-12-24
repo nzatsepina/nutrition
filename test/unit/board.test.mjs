@@ -513,3 +513,75 @@ test('a skipped record of a slot with nothing planned is named by its slot', asy
   location.hash = `day/${day(-1)}`;
   assert.equal(control(`edit:m-${day(-1)}-main`).getAttribute('aria-label'), 'Change Main meal · evening');
 });
+
+const pressUndo = () => byId.layer.all((el) => el.names.has('toast-action')).at(-1).click();
+const skipped = (date) => record(date, 'main', { state: 'skipped', food: null });
+
+test('behind an unsent change, unticking and Tick all still offer Undo', async () => {
+  await openDay(day(-2), (s) => { s.eaten = [skipped(day(-2))]; });
+  source.answer = () => Promise.reject(new Error('unreachable'));
+  store.addExtra(day(-2), { dish: 'rice' });
+  await settle();
+  circle(day(-2), 'main').click();
+  assert.match(said(), /Back to the plan.*Undo/);
+  pressUndo();
+  assert.equal(store.eatenDay(day(-2)).rows[1].record?.state, 'skipped');
+
+  control('rest').click();
+  assert.match(said(), /Undo/);
+  pressUndo();
+  assert.deepEqual(pressed(day(-2)), ['false', 'true']);
+  keeping();
+  store.retry();
+  await settle();
+});
+
+test('tapping a changed record’s circle again and again still leaves it for Undo', async () => {
+  for (const taps of [2, 3, 4]) {
+    await openDay(TODAY, (s) => { s.eaten = [record(TODAY, 'main', { portion: 2 })]; });
+    for (let i = 0; i < taps; i++) circle(TODAY, 'main').click();
+    pressUndo();
+    assert.equal(store.eatenDay(TODAY).rows[1].record?.portion, 2, `${taps} taps`);
+    await settle();
+    mock.timers.tick(5000);
+  }
+});
+
+test('Tick the rest right after unticking a changed record keeps it for Undo', async () => {
+  await openDay(day(-2), (s) => { s.eaten = [skipped(day(-2))]; });
+  circle(day(-2), 'main').click();
+  control('rest').click();
+  pressUndo();
+  assert.equal(store.eatenDay(day(-2)).rows[1].record?.state, 'skipped');
+  assert.equal(store.eatenDay(day(-2)).rows[0].record, null);
+  await settle();
+});
+
+test('once its Undo has had its time, a tick is an ordinary one again', async () => {
+  await openDay(TODAY, (s) => { s.eaten = [skipped(TODAY)]; });
+  circle(TODAY, 'main').click();
+  mock.timers.tick(5000);
+  byId.layer.all((el) => el.names.has('toast')).forEach((el) => el.remove());
+  circle(TODAY, 'main').click();
+  assert.equal(said(), '');
+  await settle();
+});
+
+test('unticking where nothing is planned says so, with no word of a plan', async () => {
+  await openDay(day(-1), (s) => { s.eaten = [record(day(-1), 'main')]; });
+  circle(day(-1), 'main').click();
+  assert.match(said(), /Cleared.*Undo/);
+  assert.doesNotMatch(said(), /plan/);
+  await settle();
+});
+
+test('a circle toggled on for a while keeps the changed record for as long as Undo is offered', async () => {
+  await openDay(TODAY, (s) => { s.eaten = [record(TODAY, 'main', { portion: 2 })]; });
+  for (const wait of [3000, 3000, 0, 0]) {
+    circle(TODAY, 'main').click();
+    mock.timers.tick(wait);
+  }
+  pressUndo();
+  assert.equal(store.eatenDay(TODAY).rows[1].record?.portion, 2);
+  await settle();
+});

@@ -1,5 +1,5 @@
 // The sheet that records what was eaten, or changes what is planned on a day ahead.
-import { h, icon, openSheet, segmented, toast } from './kit.js';
+import { h, icon, openSheet, register, segmented, toast } from './kit.js';
 import { LIMITS, matching, putOnPlan, reconcile } from './dishes.js';
 import * as store from './store.js';
 
@@ -18,21 +18,30 @@ function mealName(date, slot) {
 // What "Ate it" would record: the record may hold no planned dish, while the plan has one by now.
 const plannedFor = (meal) => meal.planned ?? (meal.plan ? { dish: meal.plan, name: store.dishOf(meal.plan)?.name } : null);
 
-const plainTick = (r) => r.state === 'eaten' && !!r.dish && r.dish === r.planned?.dish && r.portion === 1;
+// A record that one tap on the circle would make again, `plan` being the dish the slot holds now.
+export const plainTick = (r, plan) => r.state === 'eaten' && r.portion === 1 && !!r.dish && r.dish === r.planned?.dish && r.dish === plan;
 
 export const openMeal = (date, slot) => show(date, slot, null);
 
 // `id` is null for a new extra.
 export const openExtra = (date, id) => show(date, null, id);
 
+register('eaten', ([date, slot]) => openMeal(date, slot));
+register('extra', ([date, id]) => openExtra(date, id === 'new' ? null : id));
+
 function show(date, slot, id) {
+  const route = slot ? `eaten/${date}/${slot}` : `extra/${date}/${id ?? 'new'}`;
   const day = () => store.eatenDay(date);
   const row = () => day().rows.find((r) => r.slot === slot);
   const recordNow = () => (slot ? row()?.record : day().extras.find((x) => x.id === id)?.record) ?? null;
   const { when, open } = day();
   const first = recordNow();
   // A day ahead is not recorded, and one too far back no longer is.
-  if (when === 'ahead' ? !row()?.plan : !open || (slot ? !row() : id && !first)) return;
+  if (when === 'ahead' ? !row()?.plan : !open || (slot ? !row() : id && !first)) {
+    // A reload or Forward can land on the address of a sheet with nothing left to show.
+    if (store.parseHash(location.hash).route === route) history.back();
+    return;
+  }
 
   const planAtOpen = slot ? plannedFor(row()) : null;
   const other = first && (first.state === 'eaten' && (!slot || first.dish !== planAtOpen?.dish));
@@ -145,6 +154,12 @@ function show(date, slot, id) {
 
   // Says how a change to the records went. What could not be made leaves the sheet open.
   function done(make, message) {
+    // Saving over what another screen has recorded since the sheet opened would lose it.
+    if (recordNow()?.mark !== first?.mark) {
+      leave();
+      return toast('Not saved: it was changed elsewhere first', { refusal: true });
+    }
+    const plan = row()?.plan;
     still = true;
     const result = make();
     if (result.blocked || !result.recordIds) {
@@ -154,7 +169,7 @@ function show(date, slot, id) {
     leave();
     const old = result.before[0];
     const undo = () => { if (result.undo().blocked) store.blocked(); };
-    toast(message, old && !plainTick(old) ? { action: { label: 'Undo', onclick: undo } } : {});
+    toast(message, old && !plainTick(old, plan) ? { action: { label: 'Undo', onclick: undo } } : {});
   }
 
   async function submit() {
@@ -186,7 +201,7 @@ function show(date, slot, id) {
   draw();
   const unsubscribe = store.subscribe(() => draw());
   sheet = openSheet({
-    title, route: slot ? `eaten/${date}/${slot}` : `extra/${date}/${id ?? 'new'}`, onClose: unsubscribe,
+    title, route, onClose: unsubscribe,
     body: [planned, h('div.eat-form', modes, whomFold, elseFold, portionFold, save, drop)],
   });
   sheet.el.classList.add('eat-sheet');

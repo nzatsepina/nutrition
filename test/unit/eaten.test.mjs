@@ -254,3 +254,42 @@ test('a record where nothing is planned can be resized, skipped and cleared, wit
   press('Clear');
   assert.equal(sent(source)[0].type, 'eaten.remove');
 });
+
+test('a sheet does not save over a record that changed after it was opened', async () => {
+  for (const [before, act] of [[[record()], () => { press('2'); press('Save'); }], [[record()], () => press('Back to the plan')], [[], () => { press('Skipped'); press('Save'); }]]) {
+    const source = await open((s) => { s.eaten = structuredClone(before); });
+    openMeal(TODAY, 'main');
+    store.recordMeal(TODAY, 'main', { portion: 0.5 }); // as another screen would
+    act();
+    assert.match(said(), /changed elsewhere first/);
+    assert.equal(sent(source).length, 1);
+    assert.equal(store.eatenDay(TODAY).rows[0].record.portion, 0.5);
+    assert.equal(sheet(), undefined);
+    for (const el of body.querySelectorAll('.toast')) el.remove();
+  }
+});
+
+test('clearing a tick that a tap could not bring back offers Undo', async () => {
+  await open((s) => {
+    s.days.find((d) => d.date === TODAY).meals = [];
+    s.eaten = [record()];
+  });
+  openMeal(TODAY, 'main');
+  press('Clear');
+  undo().click();
+  assert.ok(store.eatenDay(TODAY).rows[0].record);
+});
+
+test('the address of a sheet opens it again, and one with nothing to show is left', async (t) => {
+  await open();
+  for (const [route, title] of [[`eaten/${PAST}/main`, /Main meal/], [`extra/${TODAY}/new`, /Something extra/]]) {
+    kit.open(route);
+    assert.match(sheet()?.textContent ?? '', title);
+    sheet().querySelector('[aria-label="Close"]').click();
+  }
+  const back = t.mock.method(history, 'back');
+  t.after(() => { location.hash = ''; });
+  location.hash = '#extra/2030-03-13/gone';
+  kit.open('extra/2030-03-13/gone');
+  assert.equal(back.mock.callCount(), 1);
+});

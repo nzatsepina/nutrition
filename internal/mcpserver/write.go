@@ -381,12 +381,6 @@ func cut(asked string, before any) string {
 
 // putMeal puts dish on a slot that holds was, either of them empty for no dish.
 func (h *household) putMeal(ctx context.Context, date, slot, dish, was, taken string) (any, error) {
-	orNull := func(s string) *string {
-		if s == "" {
-			return nil
-		}
-		return &s
-	}
 	r, err := h.do(ctx, "meal.put", map[string]any{"date": date, "slot": slot, "dish": orNull(dish), "was": orNull(was)})
 	if err != nil {
 		if refused, ok := refusalOf(err); ok && refused.Code == planner.Changed {

@@ -46,9 +46,12 @@ In Claude Code, run `claude mcp add --scope user --transport http meals https://
   targets, and your own details (name, email, body details, targets, settings).
 - Add, edit and remove dishes; plan, replace and remove meals and fill empty days; add, tick, untick, move and
   remove shopping items; change the kitchen; set your own taste for a dish.
+- Read and record what you ate, today and up to 14 days back: say "I skipped lunch" or "I had soup instead", add
+  something beside the meals, or ask what you averaged. Only you see these records, and they change neither the
+  plan, the kitchen nor the shopping list.
 
 It cannot change body details, targets, supplements, profile, settings or roles, and cannot read another person's
-body details. It is told that someone marked a dish Never, not who.
+body details or what they ate. It is told that someone marked a dish Never, not who.
 
 Claude is told to ask before it deletes or replaces anything. That is an instruction, not a lock in the app. What
 it reads goes to your Claude account.

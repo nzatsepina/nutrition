@@ -127,7 +127,8 @@ func (v view) targets() planner.Targets {
 
 func (h *household) reads() {
 	add(h, "read_week", reading(), "The meals of last week, this week or next week, as the person's week runs: each day's date and weekday, "+
-		"its meals with their time of day (morning, midday or evening), dishes and totals for one portion of each, and the person's own daily targets.",
+		"its meals with their time of day (morning, midday or evening), dishes and totals for one portion of each, and the person's own daily targets. "+
+		"These are the plan and its totals; what the person ate is read with read_eaten.",
 		func(ctx context.Context, in struct {
 			Week string `json:"week,omitempty" jsonschema:"which week: last, this (the default) or next"`
 		}, _ json.RawMessage) (any, error) {
@@ -159,7 +160,8 @@ func (h *household) reads() {
 			}{v.Today, v.targets(), days}, nil
 		})
 
-	add(h, "read_day", reading(), "One day's meals, with their time of day, and totals, beside the person's own daily targets.",
+	add(h, "read_day", reading(), "One day's meals, with their time of day, and totals, beside the person's own daily targets. "+
+		"These are the plan and its totals; what the person ate is read with read_eaten.",
 		func(ctx context.Context, in struct {
 			Date string `json:"date" jsonschema:"YYYY-MM-DD, from 14 days before today to 14 after"`
 		}, _ json.RawMessage) (any, error) {

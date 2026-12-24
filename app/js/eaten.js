@@ -18,8 +18,16 @@ function mealName(date, slot) {
 // What "Ate it" would record: the record may hold no planned dish, while the plan has one by now.
 const plannedFor = (meal) => meal.planned ?? (meal.plan ? { dish: meal.plan, name: store.dishOf(meal.plan)?.name } : null);
 
+// What a tick keeps of a dish, in one order whatever order the server sends it in.
+const kept = (name, food, planned) => JSON.stringify([name, planned.name, planned.kcal ?? null,
+  ...['kcal', 'protein', 'fibre', 'fat', 'carb'].map((k) => food?.[k] ?? null), Object.entries(food?.vitamins ?? {}).sort()]);
+
 // A record that one tap on the circle would make again, `plan` being the dish the slot holds now.
-export const plainTick = (r, plan) => r.state === 'eaten' && r.portion === 1 && !!r.dish && r.dish === r.planned?.dish && r.dish === plan;
+export function plainTick(r, plan) {
+  const dish = plan && store.dishOf(plan);
+  return !!dish && r.state === 'eaten' && r.portion === 1 && r.dish === plan && r.planned?.dish === plan
+    && kept(r.name, r.food, r.planned) === kept(dish.name, dish, dish);
+}
 
 export const openMeal = (date, slot) => show(date, slot, null);
 
@@ -171,8 +179,12 @@ function show(date, slot, id) {
     }
     leave();
     const old = result.before[0];
-    const undo = () => { if (result.undo().blocked) store.blocked(); };
-    toast(message, old && !plainTick(old, plan) ? { action: { label: 'Undo', onclick: undo } } : {});
+    const undo = () => {
+      const undone = result.undo();
+      if (undone.blocked) store.blocked();
+      else if (undone.queued) toast('Not saved');
+    };
+    toast(result.queued ? 'Not saved' : message, old && !plainTick(old, plan) ? { action: { label: 'Undo', onclick: undo } } : {});
   }
 
   async function submit() {

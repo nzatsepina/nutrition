@@ -37,6 +37,12 @@ const record = (over) => ({
   planned: { dish: 'd-plov', name: 'Plov', kcal: 780 }, ...over,
 });
 
+// What a tap on the circle records today for the planned dish.
+const tick = (over) => {
+  const { name, kcal, protein, fibre, fat, carb, vitamins } = example.dishes.find((d) => d.id === 'd-plov');
+  return record({ name, food: { kcal, protein, fibre, fat, carb, vitamins }, planned: { dish: 'd-plov', name, kcal }, ...over });
+};
+
 const sheet = () => body.querySelectorAll('.bsheet').filter((el) => !el.inert).at(-1);
 const shown = (el) => !el.hidden && !el.classList.contains('off') && (!el.parent || shown(el.parent));
 const buttons = () => sheet().querySelectorAll('button').filter(shown);
@@ -86,7 +92,7 @@ test('"Back to the plan" removes a record, and Undo brings back one that held mo
 });
 
 test('no Undo where there was nothing, or only a plain tick', async () => {
-  for (const eaten of [[], [record()]]) {
+  for (const eaten of [[], [tick()]]) {
     await open((s) => { s.eaten = structuredClone(eaten); });
     openMeal(TODAY, 'main');
     press('Skipped');
@@ -294,6 +300,44 @@ test('clearing a tick that a tap could not bring back offers Undo', async () => 
   press('Clear');
   undo().click();
   assert.ok(store.eatenDay(TODAY).rows[0].record);
+});
+
+test('clearing a tick that a tap would now store differently offers Undo', async () => {
+  const t = tick();
+  const older = [
+    { food: { ...t.food, kcal: 360 } },
+    { food: { ...t.food, vitamins: { ...t.food.vitamins, C: 1 } } },
+    { name: 'Old plov' },
+    { planned: { ...t.planned, kcal: 360 } },
+  ];
+  for (const over of older) {
+    await open((s) => { s.eaten = [tick(over)]; });
+    openMeal(TODAY, 'main');
+    press('Back to the plan');
+    assert.ok(undo(), JSON.stringify(over));
+    for (const el of body.querySelectorAll('.toast')) el.remove();
+  }
+});
+
+test('with no connection a change is called not saved, and keeps its Undo', async () => {
+  const source = await open();
+  source.online(false);
+  openExtra(TODAY, null);
+  type('Toffee');
+  press('Small');
+  press('Add');
+  assert.match(said(), /Not saved/);
+  assert.equal(undo(), null);
+
+  const [{ id }] = store.eatenDay(TODAY).extras;
+  openExtra(TODAY, id);
+  press('Remove');
+  assert.match(toasts().at(-1).textContent, /Not saved/);
+  const offered = undo();
+  for (const el of body.querySelectorAll('.toast')) el.remove();
+  offered.click();
+  assert.equal(store.eatenDay(TODAY).extras.length, 1);
+  assert.match(said(), /Not saved/);
 });
 
 test('the address of a sheet opens it again, and one with nothing to show is left', async (t) => {

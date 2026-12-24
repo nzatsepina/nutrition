@@ -13,7 +13,7 @@
 //   openOnce(route)                the same, or goes back to that page where it is open already
 //   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
-//   toast(message, { action: { label, onclick }, duration, news, refusal })
+//   toast(message, { action: { label, onclick }, duration, news, refusal, passing })
 //   register(name, fn)             hash route '#name/a/b' calls fn(['a', 'b'])
 //   stepOnly(route)                a sheet's route that only its own screen can open
 //   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
@@ -475,10 +475,12 @@ const waiting = []; // those that wait for a message with a button to have had i
 // A message with a button, or one saying why a change was refused (`refusal`), keeps its place for its
 // full time, so that what it offers or explains is not lost. Only a button the person asked for, or for
 // a refusal another one, takes it sooner. `news` is a message they did not ask for, which waits too.
-export function toast(message, { action, duration = 5000, news = false, refusal = false } = {}) {
+export function toast(message, { action, duration = 5000, news = false, refusal = false, passing = false } = {}) {
   const next = { message, action, duration, news, refusal };
   const keeps = (current?.action || current?.refusal) && current.el.isConnected && current.message !== message;
   if (!keeps || (action && !news) || (refusal && current.refusal)) return show(next);
+  // One that only confirms (`passing`) would be stale once the Undo has had its time.
+  if (passing && current.action?.label === 'Undo') return;
   // As on screen, a plain one gives way to the next, a refusal to a later one, and nothing is said twice.
   for (let i = waiting.length - 1; i >= 0; i--) {
     const w = waiting[i];

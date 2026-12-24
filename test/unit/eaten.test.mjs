@@ -102,6 +102,17 @@ test('no Undo where there was nothing, or only a plain tick', async () => {
   }
 });
 
+test('a save\'s plain word is not held back behind an Undo to be said late', async (t) => {
+  await open((s) => { s.eaten = [record({ portion: 2 })]; });
+  openMeal(TODAY, 'main');
+  press('Back to the plan');
+  openMeal(PAST, 'main');
+  press('Save');
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.doesNotMatch(said(), /Marked/);
+});
+
 test('newly typed food has no size chosen, and cannot be saved until one is', async () => {
   const source = await open();
   openMeal(PAST, 'main');

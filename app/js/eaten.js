@@ -218,7 +218,7 @@ function show(date, slot, id) {
       if (undone.blocked) store.blocked();
       else if (undone.queued) toast('Not saved');
     };
-    toast(result.queued ? 'Not saved' : message, old && !plainTick(old, plan) ? { action: { label: 'Undo', onclick: undo } } : {});
+    toast(result.queued ? 'Not saved' : message, old && !plainTick(old, plan) ? { action: { label: 'Undo', onclick: undo } } : { passing: !result.queued });
   }
 
   async function submit() {

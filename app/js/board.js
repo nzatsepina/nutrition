@@ -557,7 +557,7 @@ function dayTotals(day) {
     return fillTotal(r.row, day, r.k, t[r.k], r.unit);
   });
   const { difference } = day;
-  const differs = !ahead && !!difference;
+  const differs = !ahead && !!difference && day.planned.kcal > 0;
   const says = differs ? `The plan was ${fmt(day.planned.kcal)} kcal, so ${fmt(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'}` : '';
   if (totals.diff.textContent !== says) totals.diff.textContent = says;
   place(totals.el, [...rows, differs && totals.diff].filter(Boolean));

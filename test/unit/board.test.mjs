@@ -383,6 +383,12 @@ test('no difference from the plan is shown where it is not known', async () => {
   assert.doesNotMatch(totalsText(), /The plan was/);
 });
 
+test('no difference from the plan is shown on a day with nothing planned', async () => {
+  await openDay(day(-2), (s) => { s.eaten = [cake(day(-2))]; }, []);
+  assert.match(totalsText(), /Calories eaten300/);
+  assert.doesNotMatch(totalsText(), /The plan was/);
+});
+
 test('a tap marks a meal in the same circle, and another takes it back', async () => {
   await openDay(TODAY);
   const mark = circle(TODAY, 'main');

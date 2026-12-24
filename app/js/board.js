@@ -541,6 +541,8 @@ function fillTotal(row, day, k, target, unit) {
     eaten: `${(eaten / full) * 100}%`,
     rest: `${(rest / full) * 100}%`,
     track: !ahead || diff != null,
+    // Over the target, where it falls within each segment of the bar.
+    over: diff > 0 && [(target / (eaten || 1)) * 100, ((target - eaten) / (rest || 1)) * 100],
     note,
   };
   const key = JSON.stringify(c);
@@ -555,6 +557,8 @@ function fillTotal(row, day, k, target, unit) {
   row.of.textContent = c.of;
   row.eaten.style.width = c.eaten;
   row.rest.style.width = c.rest;
+  row.track.classList.toggle('over', !!c.over);
+  if (c.over) [row.eaten, row.rest].forEach((segment, i) => segment.style.setProperty('--at', `${c.over[i]}%`));
   say(row.fold, row.note, c.note);
   place(row.el, [row.head, c.track && row.track, row.fold].filter(Boolean));
   return row.el;

@@ -653,3 +653,19 @@ test('a circle toggled on for a while keeps the changed record for as long as Un
   assert.equal(store.eatenDay(TODAY).rows[1].record?.portion, 2);
   await settle();
 });
+
+test('a day over the target marks on its bar where the target falls, and one on it does not', async () => {
+  // Two meals of 600: 200 over a target of 1,000, which falls two thirds into the second meal.
+  const at = (i) => find(sheet, 'bd-tot')[0].all((el) => el.tag === 'i')[i].style['--at'];
+  const track = () => find(find(sheet, 'bd-tot')[0], 'track')[0];
+  const open = async (kcal, date) => {
+    await openDay(date, (s) => { s.people[0].targets.kcal = kcal; s.eaten = date === TODAY ? [record(TODAY, 'breakfast')] : []; });
+  };
+  await open(1000, TODAY);
+  assert.ok(track().names.has('over'));
+  assert.ok(Math.abs(parseFloat(at(1)) - 200 / 3) < 0.01);
+  await open(1000, day(1));
+  assert.ok(track().names.has('over'), 'a day ahead too');
+  await open(1200, TODAY);
+  assert.ok(!track().names.has('over'));
+});

@@ -285,7 +285,7 @@ func (h *household) change(ctx context.Context, kind, id string, args map[string
 		return changed{}, otherwise(err, planner.Invalid, eatenLimits)
 	}
 	out := answer(r, "Nothing changed: it was already so.")
-	if e, _ := r.After.(*planner.Eaten); e != nil && e.State == planner.StateEaten && e.Dish == nil {
+	if e, _ := r.After.(*planner.Eaten); e != nil && r.Changed && e.State == planner.StateEaten && e.Dish == nil {
 		out.Note = "Food typed in is a rough estimate of its energy only, with no protein, fibre or vitamins. Tell the person."
 	}
 	return out, nil

@@ -40,7 +40,7 @@ func putEaten(ctx context.Context, t *transaction, args json.RawMessage) (change
 	if err != nil {
 		return change{}, err
 	}
-	return keepEaten(ctx, t, stored, &a.Eaten, a.Was)
+	return keepEaten(ctx, t, stored, &a.Eaten, a.Was, false)
 }
 
 // claudePutEaten is eaten.put for a caller with no page: it names a dish, or types a name and a
@@ -101,7 +101,7 @@ func claudePutEaten(ctx context.Context, t *transaction, args json.RawMessage) (
 			e.Planned = &Planned{Dish: p.Dish, Name: p.Name, Kcal: d.Kcal}
 		}
 	}
-	return keepEaten(ctx, t, stored, e, a.Was)
+	return keepEaten(ctx, t, stored, e, a.Was, true)
 }
 
 // plannedNow gives what the plan has on a slot, nil while it is empty.
@@ -121,8 +121,9 @@ func plannedNow(ctx context.Context, t *transaction, date, slot string) (*Planne
 	return &Planned{Dish: d.ID, Name: d.Name, Kcal: d.Kcal}, nil
 }
 
-// keepEaten writes e over stored, which is the acting person's record of e's id, or nil.
-func keepEaten(ctx context.Context, t *transaction, stored, e *Eaten, was *string) (change, error) {
+// keepEaten writes e over stored, which is the acting person's record of e's id, or nil. keepMark
+// leaves a record that holds e's content already under its own mark, which a waiting screen names.
+func keepEaten(ctx context.Context, t *transaction, stored, e *Eaten, was *string, keepMark bool) (change, error) {
 	if err := checkEaten(ctx, t, e); err != nil {
 		return change{}, err
 	}
@@ -135,6 +136,10 @@ func keepEaten(ctx context.Context, t *transaction, stored, e *Eaten, was *strin
 		marked := *stored
 		marked.Mark = e.Mark
 		same = reflect.DeepEqual(&marked, e)
+	}
+	// Not for a page: its next command names the mark it sent.
+	if same && keepMark {
+		e.Mark = stored.Mark
 	}
 	// The same content is taken whatever was seen, and its mark kept: the sender's next command
 	// names it.

@@ -328,3 +328,20 @@ func TestEatenForACallerWithNoPageTakesTheDishAndPlanAsTheyAre(t *testing.T) {
 		t.Errorf("a dish and a size: %v", err)
 	}
 }
+
+func TestEatenSaidAgainByACallerWithNoPageKeepsItsMark(t *testing.T) {
+	t.Parallel()
+	f := eaters(t)
+	say := func(mark string, was any) Result {
+		return f.must(t, alex, "claude.eaten.put", record(map[string]any{
+			"id": "x-cake", "date": eatenToday, "mark": mark, "state": "eaten", "name": " Lemon  cake", "kcal": 600, "was": was,
+		}, nil))
+	}
+	say("c1", nil)
+	again := say("c2", "c1")
+	if got := marks(f.eaten(t, alex)); again.Changed || !slices.Equal(got, []string{"x-cake=c1"}) {
+		t.Errorf("changed %v, records %v", again.Changed, got)
+	}
+	// A screen still holding the record from before can send its change.
+	f.must(t, alex, "eaten.put", typed(map[string]any{"mark": "p1", "name": "Plum cake", "was": "c1"}))
+}

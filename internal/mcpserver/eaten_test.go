@@ -312,3 +312,22 @@ func TestNothingAPersonAteIsSeenByAnother(t *testing.T) {
 		t.Errorf("their own records: %+v", r)
 	}
 }
+
+func TestRecordingTheSameAgainSaysNothingChanged(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.threeDishes()
+	h.planDay("2030-03-13")
+	c := h.claude(alex)
+	for _, a := range []args{
+		{"date": "2030-03-13", "slot": "breakfast", "ate": "planned"},
+		{"date": "2030-03-13", "slot": "main", "ate": "something_else", "name": "Cake", "size": "small"},
+	} {
+		var first, again recordChange
+		c.ok("record_meal", a, &first)
+		c.ok("record_meal", a, &again)
+		if again.After == nil || again.After.Mark != first.After.Mark || !strings.HasPrefix(again.Note, "Nothing changed") {
+			t.Errorf("%v again: %+v", a["ate"], again)
+		}
+	}
+}

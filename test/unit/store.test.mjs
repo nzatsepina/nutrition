@@ -1443,13 +1443,13 @@ test('the preview\'s records reach a day part marked, one unmarked and one finis
   assert.deepEqual([done.complete, done.rows.some((r) => r.record.portion === 0.5), done.extras.length, done.rough], [true, true, 1, true]);
 });
 
-test('extras stand in the order the server sends them, so that none moves once it is saved', async () => {
+test('extras keep the order they were made in, with those not saved yet last', async () => {
   const extra = (id) => had(DAY.wed, null, { id, slot: null, planned: null });
-  const { store } = await open(household((s) => { s.eaten = [extra('zz')]; }));
-  store.addExtra(DAY.wed, { dish: 'soup' });
-  store.addExtra(DAY.wed, { dish: 'soup' });
+  const { store, source } = await open(household((s) => { s.eaten = [extra('zz'), extra('aa')]; }));
+  source.online(false);
+  const made = [store.addExtra(DAY.wed, { dish: 'soup' }), store.addExtra(DAY.wed, { dish: 'soup' })].map((r) => r.recordIds[0]);
   const ids = store.eatenDay(DAY.wed).extras.map((x) => x.id);
-  assert.deepEqual(ids, [...ids].sort());
+  assert.deepEqual(ids, ['zz', 'aa', ...made]);
 });
 
 // The household's zone is five hours ahead of UTC, so that its midnight is not the device's. The

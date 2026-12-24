@@ -1237,6 +1237,32 @@ test('a record keeps its food when the dish changes or its meal leaves the plan'
   assert.deepEqual(store.eatenDay(DAY.tue).rows.map((r) => [r.name, r.figures.kcal]), [['Dish porridge', 600], ['Old soup', 150]]);
 });
 
+// A record of typed food whose planned dish has since left the plan and the household's dishes.
+const BORSCHT = { dish: 'borscht', name: 'Borscht', kcal: 390 };
+const toast = (over) => had(DAY.tue, 'main', { dish: null, name: 'Toast', food: { kcal: 600, vitamins: {} }, planned: BORSCHT, ...over });
+const without = (meals, record) => household((s) => { s.days[1].meals = meals; s.eaten = [record]; });
+
+for (const [how, meals] of [['replanned', [{ slot: 'main', dish: 'porridge' }]], ['cleared', []]]) {
+  test(`a record keeps its planned dish once that is removed and its meal ${how}`, async () => {
+    const { store } = await open(without(meals, toast()));
+    store.recordMeal(DAY.tue, 'main', { name: 'Toast', size: 'large' });
+    const { record } = mealOf(store, DAY.tue, 'main');
+    assert.deepEqual([record.food.kcal, record.planned, store.eatenDay(DAY.tue).difference], [900, BORSCHT, 510]);
+    store.recordMeal(DAY.tue, 'main', { skipped: true });
+    assert.deepEqual(mealOf(store, DAY.tue, 'main').record.planned, BORSCHT);
+  });
+
+  for (const [from, over] of [['typed food', {}], ['skipped', { state: 'skipped', food: null }]]) {
+    test(`"ate it" on a ${from} record records the removed planned dish, its meal ${how}`, async () => {
+      const { store } = await open(without(meals, toast(over)));
+      store.recordMeal(DAY.tue, 'main');
+      const { record } = mealOf(store, DAY.tue, 'main');
+      assert.deepEqual([record.state, record.dish, record.name, record.planned], ['eaten', 'borscht', 'Borscht', BORSCHT]);
+      assert.deepEqual(record.food, { kcal: 390, protein: null, fibre: null, fat: null, carb: null, vitamins: {} });
+    });
+  }
+}
+
 test('a tick made with no connection carries what was on the page, shows at once as unsaved and leaves the plan alone', async () => {
   const { store, source, st } = await open(household());
   const plan = JSON.stringify([st.snapshot.days, st.snapshot.dishes]);

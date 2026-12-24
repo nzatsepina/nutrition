@@ -1006,6 +1006,7 @@ const plannedOf = (date, slot) => {
   return dish ? { dish: dish.id, name: dish.name, kcal: dish.kcal ?? null } : null;
 };
 const recordOf = (id) => state.snapshot.eaten.find((r) => r.id === id) ?? null;
+const rememberedOf = ({ dish, name, kcal }) => ({ dish, name, food: { kcal, protein: null, fibre: null, fat: null, carb: null, vitamins: {} } });
 // A record that holds this food keeps its own figures, whatever the dish says by now.
 const foodOf = (record, dish) => {
   if (record?.state === 'eaten' && record.dish === dish) return { dish, name: record.name, food: record.food };
@@ -1018,14 +1019,14 @@ const foodOf = (record, dish) => {
 function mealRecord(date, slot, { portion = 1, dish, name, size, skipped }) {
   const id = `${date}:${slot}`;
   const record = recordOf(id);
-  // A planned dish that is gone altogether gives way to what the plan holds now.
-  let planned = record?.planned && (record.planned.dish === record.dish || dishOf(record.planned.dish)) ? record.planned : plannedOf(date, slot);
+  let planned = record?.planned ?? plannedOf(date, slot);
   // A record outlives its slot in the plan, and can still be changed.
   if (!planned && !record) return null;
   const head = { id, date, slot };
   if (skipped) return { ...head, state: 'skipped', dish: planned?.dish ?? null, name: planned?.name ?? '', portion: 1, food: null, planned };
   if (name !== undefined) return { ...head, state: 'eaten', ...typed(name, size), planned };
-  const food = foodOf(record, dish ?? (planned ? planned.dish : record.dish));
+  // The planned dish may be gone from the household since, and its kept figures are then all there is.
+  const food = foodOf(record, dish ?? (planned ? planned.dish : record.dish)) ?? (dish === undefined && planned ? rememberedOf(planned) : null);
   if (!food) return null;
   // Eaten as planned is measured against the figures just copied, so that it is no difference.
   if (planned && dish === undefined && !(record?.state === 'eaten' && record.dish === planned.dish)) planned = { ...planned, kcal: food.food.kcal };

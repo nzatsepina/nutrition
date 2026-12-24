@@ -156,6 +156,24 @@ CREATE TABLE command (
 	at TEXT NOT NULL
 );
 CREATE INDEX command_at ON command (at);
+`, `
+-- What each person ate, seen by them only. A meal's id is its date and slot; an extra has no slot.
+CREATE TABLE eaten (
+	person_id TEXT NOT NULL REFERENCES person (id),
+	id        TEXT NOT NULL,
+	date      TEXT NOT NULL,
+	slot      TEXT CHECK (slot IN ('breakfast', 'main', 'other')),
+	mark      TEXT NOT NULL,
+	state     TEXT NOT NULL CHECK (state IN ('eaten', 'skipped')),
+	dish_id   TEXT REFERENCES dish (id), -- null for food typed in
+	name      TEXT NOT NULL,
+	portion   REAL NOT NULL,
+	food      TEXT NOT NULL, -- one portion as recorded, so no later edit of a dish reaches it
+	planned   TEXT NOT NULL, -- what the plan had then
+	PRIMARY KEY (person_id, id)
+);
+CREATE UNIQUE INDEX eaten_slot ON eaten (person_id, date, slot) WHERE slot IS NOT NULL;
+CREATE INDEX eaten_day ON eaten (person_id, date);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

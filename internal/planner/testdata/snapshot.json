@@ -455,6 +455,69 @@
       "mark": "fine"
     }
   ],
+  "eaten": [
+    {
+      "id": "2030-03-12:breakfast",
+      "date": "2030-03-12",
+      "slot": "breakfast",
+      "mark": "m-breakfast",
+      "state": "eaten",
+      "dish": "d-porridge",
+      "name": "Apple porridge",
+      "portion": 1.5,
+      "food": {
+        "kcal": 330,
+        "protein": 16,
+        "fibre": 9,
+        "fat": 11,
+        "carb": 42,
+        "vitamins": {
+          "vitaminB1": 0.4,
+          "iron": 3.1
+        }
+      },
+      "planned": {
+        "dish": "d-porridge",
+        "name": "Apple porridge",
+        "kcal": 330
+      }
+    },
+    {
+      "id": "2030-03-12:main",
+      "date": "2030-03-12",
+      "slot": "main",
+      "mark": "m-main",
+      "state": "skipped",
+      "dish": null,
+      "name": "",
+      "portion": 1,
+      "food": null,
+      "planned": {
+        "dish": "d-plov",
+        "name": "Plov",
+        "kcal": 780
+      }
+    },
+    {
+      "id": "x-cake",
+      "date": "2030-03-12",
+      "slot": null,
+      "mark": "m-cake",
+      "state": "eaten",
+      "dish": null,
+      "name": "Birthday cake",
+      "portion": 1,
+      "food": {
+        "kcal": 600,
+        "protein": null,
+        "fibre": null,
+        "fat": null,
+        "carb": null,
+        "vitamins": {}
+      },
+      "planned": null
+    }
+  ],
   "supplements": [
     {
       "id": "s-multi",

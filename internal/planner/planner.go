@@ -26,11 +26,12 @@ const (
 // Each area of the rules brings its commands and its part of the snapshot.
 var (
 	areaCommands = merge(peopleCommands, supplementCommands, dishCommands, mealCommands, fillCommands,
-		shoppingCommands, kitchenCommands)
+		shoppingCommands, kitchenCommands, eatenCommands)
 
 	// Dishes come after meals: a removed dish is sent when a day sent holds it.
 	areaSnapshots = []func(context.Context, *transaction, *Snapshot) error{
 		peopleSnapshot, mealSnapshot, dishSnapshot, supplementSnapshot, shoppingSnapshot, kitchenSnapshot,
+		eatenSnapshot,
 	}
 )
 

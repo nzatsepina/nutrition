@@ -34,6 +34,9 @@ const (
 	ListMarket   = "market"
 	ListDelivery = "delivery"
 	ListTopUp    = "topup"
+
+	StateEaten   = "eaten"
+	StateSkipped = "skipped"
 )
 
 // Snapshot is the whole household as one person may see it. Dates are written 2006-01-02.
@@ -63,6 +66,46 @@ type Snapshot struct {
 	Shop []ShopRow `json:"shop"`
 	// Kitchen is in name order, then id.
 	Kitchen []KitchenItem `json:"kitchen"`
+	// Eaten is the person's own records of the days sent up to today, in date order, a day's meals
+	// and then its extras.
+	Eaten []Eaten `json:"eaten"`
+}
+
+// Eaten is one person's record of a meal of a day, or of something extra.
+type Eaten struct {
+	// ID is the date, a colon and the slot for a meal.
+	ID   string `json:"id"`
+	Date string `json:"date"`
+	// Slot is null for an extra.
+	Slot *string `json:"slot"`
+	// Mark is new on every write, so that a sender can name the record it saw.
+	Mark  string `json:"mark"`
+	State string `json:"state"` // eaten or skipped
+	// Dish is null for food typed in.
+	Dish    *string `json:"dish"`
+	Name    string  `json:"name"`
+	Portion float64 `json:"portion"`
+	// Food is one portion as it was when recorded, null for a skipped meal.
+	Food *Food `json:"food"`
+	// Planned is what the plan had then, null for an extra and where it had nothing.
+	Planned *Planned `json:"planned"`
+}
+
+// Food holds the figures of one portion.
+type Food struct {
+	Kcal     *float64           `json:"kcal"`
+	Protein  *float64           `json:"protein"`
+	Fibre    *float64           `json:"fibre"`
+	Fat      *float64           `json:"fat"`
+	Carb     *float64           `json:"carb"`
+	Vitamins map[string]float64 `json:"vitamins"`
+}
+
+// Planned is the dish a meal was to be.
+type Planned struct {
+	Dish string   `json:"dish"`
+	Name string   `json:"name"`
+	Kcal *float64 `json:"kcal"`
 }
 
 // Day is one date's meals, breakfast, main, other.

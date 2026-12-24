@@ -30,6 +30,7 @@ const (
 var pageCommands = map[string]bool{
 	"dish.create": true, "dish.update": true, "dish.remove": true, "dish.restore": true,
 	"meal.put": true, "plan.fill": true, "taste.set": true,
+	"eaten.put": true, "eaten.remove": true,
 	"shop.tick": true, "shop.untick": true, "shop.add": true, "shop.remove": true, "shop.move": true,
 	"kitchen.create": true, "kitchen.update": true, "kitchen.step": true, "kitchen.remove": true, "kitchen.restore": true,
 	"me.profile": true, "me.body": true, "me.targets": true, "me.settings": true, "member.role": true,

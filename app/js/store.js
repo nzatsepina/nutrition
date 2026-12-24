@@ -877,23 +877,6 @@ export function dishOf(id) {
   return dishMaps.get(dishes).get(id);
 }
 
-// One portion's figures, each null when the dish does not say.
-export function mealNutrition(meal) {
-  const n = dishOf(meal.dish)?.nutrition ?? {};
-  const round = (v) => (v == null ? null : Math.round(v));
-  return { kcal: round(n.kcal), proteinG: round(n.proteinG), fibreG: round(n.fibreG), fatG: round(n.fatG), carbG: round(n.carbG) };
-}
-
-export function dayTotals(date) {
-  const { meals } = dayOf(date);
-  const sum = { kcal: 0, proteinG: 0, fibreG: 0, fatG: 0, carbG: 0 };
-  for (const meal of meals) {
-    const n = mealNutrition(meal);
-    for (const k of Object.keys(sum)) sum[k] += n[k] ?? 0;
-  }
-  return { ...sum, meals: meals.length };
-}
-
 // ---- what was eaten
 
 // The page's name for each figure, and the record's and the dish's.
@@ -1108,7 +1091,7 @@ export const supplementsOf = (id = state.snapshot.me.id) => state.snapshot.suppl
 
 const targetsOf = (t) => ({ kcal: t.kcal, proteinG: t.protein, fibreG: t.fibre });
 
-// A member's daily targets, in the names mealNutrition and dayTotals use; each null until known.
+// A member's daily targets, in the names eatenDay uses; each null until known.
 export function targets(id = state.snapshot.me.id) {
   const t = state.snapshot.people.find((p) => p.id === id)?.targets;
   return t ? targetsOf(t) : { kcal: null, proteinG: null, fibreG: null };

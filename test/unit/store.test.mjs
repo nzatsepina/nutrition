@@ -322,7 +322,7 @@ test('a person with no targets and a dish with no figures break no calculation',
   }));
   assert.equal(st.snapshot.me.id, 'p-robin');
   assert.deepEqual(store.targets(), { kcal: null, proteinG: null, fibreG: null });
-  assert.deepEqual(store.dayTotals('2030-03-20'), { kcal: 400, proteinG: 24, fibreG: 13, fatG: 8, carbG: 58, meals: 2 });
+  assert.deepEqual(store.eatenDay('2030-03-20').total, { kcal: 400, proteinG: 24, fibreG: 13, fatG: 8, carbG: 58 });
 });
 
 test('a send says afterwards whether it was saved', async () => {

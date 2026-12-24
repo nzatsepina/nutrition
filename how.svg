@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 838" width="830" height="838" role="img" aria-label="How a meal you ate is recorded" font-family='-apple-system,"Segoe UI","Liberation Sans",Arial,sans-serif'><title>How a meal you ate is recorded</title><desc>Three stories: the meal went to plan, you tell Claude, and no connection.</desc><style>.bg{fill:#fff}.box{fill:#fff;stroke:#d1d9e0;stroke-width:1.2}.boxc{fill:#fff;stroke:#0969da;stroke-width:1.4}.boxn{fill:#ddf4ff;stroke:#0969da;stroke-width:1.4}.soft{fill:#f6f8fa;stroke:#d1d9e0;stroke-width:1.2}.t{fill:#1f2328}.q{fill:#59636e}.b{fill:#0969da}.pill{fill:#fff;stroke:#0969da;stroke-width:1.2}.ln{fill:none;stroke:#6e7781;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round}.dot{fill:#0969da}.lit{fill:none;stroke:#0969da;stroke-width:3.5}.mark{fill:none;stroke:#0969da;stroke-width:1.8}.sel{fill:none;stroke:#1f2328;stroke-width:1.8}.frame{fill:none;stroke:#d1d9e0;stroke-width:1}.dk{display:none}.an{animation-duration:18s;animation-iteration-count:infinite;animation-timing-function:linear}@keyframes s0{0%,1.1099999999999999%{opacity:0}2.5%,30.830000000000002%{opacity:1}32.22%,100%{opacity:0}}@keyframes s1{0%,34.44%{opacity:0}35.83%,64.17%{opacity:1}65.56%,100%{opacity:0}}@keyframes s2{0%,67.78%{opacity:0}69.17%,97.5%{opacity:1}98.89%,100%{opacity:0}}@keyframes l-page{0%{opacity:0}2.2199999999999998%{opacity:0}3.06%,6.94%{opacity:1}7.779999999999999%{opacity:0}56.67%{opacity:0}57.5%,64.17%{opacity:1}65%{opacity:0}68.89%{opacity:0}69.72%,73.61%{opacity:1}74.44%{opacity:0}100%{opacity:0}}@keyframes l-server{0%{opacity:0}13.330000000000002%{opacity:0}14.169999999999998%,15.830000000000002%{opacity:1}16.669999999999998%{opacity:0}43.89%{opacity:0}44.72%,46.39%{opacity:1}47.22%{opacity:0}88.33%{opacity:0}89.17%,90.83%{opacity:1}91.67%{opacity:0}100%{opacity:0}}@keyframes l-ate{0%{opacity:0}19.44%{opacity:0}20.28%,21.94%{opacity:1}22.78%{opacity:0}50%{opacity:0}50.83%,52.5%{opacity:1}53.33%{opacity:0}94.44%{opacity:0}95.28%,97.78%{opacity:1}98.61%{opacity:0}100%{opacity:0}}@keyframes l-totals{0%{opacity:0}26.669999999999998%{opacity:0}27.5%,30.830000000000002%{opacity:1}31.669999999999998%{opacity:0}100%{opacity:0}}@keyframes l-claude{0%{opacity:0}35.56%{opacity:0}36.39%,40.28%{opacity:1}41.11%{opacity:0}100%{opacity:0}}@keyframes l-wait{0%{opacity:0}77.22%{opacity:0}78.06%,83.06%{opacity:1}83.89%{opacity:0}100%{opacity:0}}@keyframes d0{0%,7.5%{opacity:0;transform:translate(291.5px,414px)}7.779999999999999%{opacity:1;transform:translate(291.5px,414px)}9.67%{opacity:1;transform:translate(428px,414px)}11.8%{opacity:1;transform:translate(428px,568px)}13.330000000000002%{opacity:1;transform:translate(538.5px,568px)}13.61%,100%{opacity:0;transform:translate(538.5px,568px)}}@keyframes d1{0%,16.39%{opacity:0;transform:translate(584px,633.5px)}16.669999999999998%{opacity:1;transform:translate(584px,633.5px)}19.44%{opacity:1;transform:translate(584px,690.5px)}19.72%,100%{opacity:0;transform:translate(584px,690.5px)}}@keyframes d2{0%,22.5%{opacity:0;transform:translate(538.5px,753px)}22.78%{opacity:1;transform:translate(538.5px,753px)}26.669999999999998%{opacity:1;transform:translate(291.5px,753px)}26.939999999999998%,100%{opacity:0;transform:translate(291.5px,753px)}}@keyframes d3{0%,40.83%{opacity:0;transform:translate(584px,443.5px)}41.11%{opacity:1;transform:translate(584px,443.5px)}43.89%{opacity:1;transform:translate(584px,508.5px)}44.17%,100%{opacity:0;transform:translate(584px,508.5px)}}@keyframes d4{0%,46.94%{opacity:0;transform:translate(584px,633.5px)}47.22%{opacity:1;transform:translate(584px,633.5px)}50%{opacity:1;transform:translate(584px,690.5px)}50.28%,100%{opacity:0;transform:translate(584px,690.5px)}}@keyframes d5{0%,50.83%{opacity:0;transform:translate(538.5px,540px)}51.11%{opacity:1;transform:translate(538.5px,540px)}51.95%{opacity:1;transform:translate(476px,540px)}54.2%{opacity:1;transform:translate(476px,372px)}56.67%{opacity:1;transform:translate(291.5px,372px)}56.94%,100%{opacity:0;transform:translate(291.5px,372px)}}@keyframes d6{0%,74.17%{opacity:0;transform:translate(68px,443.5px)}74.44%{opacity:1;transform:translate(68px,443.5px)}77.22%{opacity:1;transform:translate(68px,538.5px)}77.5%,100%{opacity:0;transform:translate(68px,538.5px)}}@keyframes d7{0%,83.61%{opacity:0;transform:translate(291.5px,602px)}83.89%{opacity:1;transform:translate(291.5px,602px)}88.33%{opacity:1;transform:translate(538.5px,602px)}88.61%,100%{opacity:0;transform:translate(538.5px,602px)}}@keyframes d8{0%,91.39%{opacity:0;transform:translate(584px,633.5px)}91.67%{opacity:1;transform:translate(584px,633.5px)}94.44%{opacity:1;transform:translate(584px,690.5px)}94.72%,100%{opacity:0;transform:translate(584px,690.5px)}}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.box{fill:#0d1117;stroke:#3d444d}.boxc{fill:#0d1117;stroke:#4493f8}.boxn{fill:#121d2f;stroke:#4493f8}.soft{fill:#151b23;stroke:#3d444d}.t{fill:#f0f6fc}.q{fill:#9198a1}.b{fill:#4493f8}.pill{fill:#0d1117;stroke:#4493f8}.ln{stroke:#7d8590}.dot{fill:#4493f8}.lit{stroke:#4493f8}.mark{stroke:#4493f8}.sel{stroke:#f0f6fc}.frame{stroke:#3d444d}.dk{display:inline}.lt{display:none}}@media (prefers-reduced-motion:reduce){.an{animation:none!important}}</style><rect class="bg" width="830" height="838"/><text x="24" y="40" class="t" font-size="20" font-weight="600" textLength="282.3">How what you ate is recorded</text>
+<text x="24" y="62" class="q" font-size="13" textLength="434.3">A tap or a word to Claude makes one record. The shared plan stays as it is.</text>
+<rect x="24" y="82" width="250" height="74" rx="8" class="soft"/>
+<text x="38" y="104" class="t" font-size="13" font-weight="600" textLength="150.2">1. The meal went to plan</text>
+<text x="38" y="124" class="q" font-size="12" textLength="194.3">You tap its circle. It is saved, and the</text>
+<text x="38" y="141" class="q" font-size="12" textLength="77.8">day’s totals fill.</text>
+<rect x="24" y="82" width="250" height="74" rx="8" class="sel an" opacity="0" style="animation-name:s0"/>
+<rect x="290" y="82" width="250" height="74" rx="8" class="soft"/>
+<text x="304" y="104" class="t" font-size="13" font-weight="600" textLength="107.4">2. You tell Claude</text>
+<text x="304" y="124" class="q" font-size="12" textLength="194.6">You say “I skipped lunch”. Your open</text>
+<text x="304" y="141" class="q" font-size="12" textLength="98.7">day page updates.</text>
+<rect x="290" y="82" width="250" height="74" rx="8" class="sel an" opacity="0" style="animation-name:s1"/>
+<rect x="556" y="82" width="250" height="74" rx="8" class="soft"/>
+<text x="570" y="104" class="t" font-size="13" font-weight="600" textLength="104.7">3. No connection</text>
+<text x="570" y="124" class="q" font-size="12" textLength="186.3">Your tap waits as “Not saved”, then</text>
+<text x="570" y="141" class="q" font-size="12" textLength="82">is sent by itself.</text>
+<rect x="556" y="82" width="250" height="74" rx="8" class="sel an" opacity="0" style="animation-name:s2"/>
+<rect x="24" y="192" width="266" height="104" rx="8" class="box"/>
+<text x="40" y="219" class="t" font-size="14" font-weight="600" textLength="107.4">The shared plan</text>
+<text x="40" y="240" class="q" font-size="13" textLength="198">What the household means to eat.</text>
+<text x="40" y="258" class="q" font-size="13" textLength="172.7">Recording what you ate never</text>
+<text x="40" y="276" class="q" font-size="13" textLength="62.9">changes it.</text>
+<rect x="540" y="192" width="266" height="104" rx="8" class="box"/>
+<text x="556" y="219" class="t" font-size="14" font-weight="600" textLength="171.1">Kitchen and shopping list</text>
+<text x="556" y="240" class="q" font-size="13" textLength="161.9">Keep working from the plan,</text>
+<text x="556" y="258" class="q" font-size="13" textLength="141.6">whatever anyone marks.</text>
+<rect x="24" y="338" width="266" height="104" rx="8" class="boxc"/>
+<text x="40" y="365" class="t" font-size="14" font-weight="600" textLength="95.4">Your day page</text>
+<text x="40" y="386" class="q" font-size="13" textLength="204.2">Tap a meal’s circle, or use its pencil</text>
+<text x="40" y="404" class="q" font-size="13" textLength="163.3">for a portion, another dish or</text>
+<text x="40" y="422" class="q" font-size="13" textLength="197.3">skipped. The mark shows at once.</text>
+<rect x="540" y="338" width="266" height="104" rx="8" class="boxc"/>
+<text x="556" y="365" class="t" font-size="14" font-weight="600" textLength="46.7">Claude</text>
+<text x="556" y="386" class="q" font-size="13" textLength="164">Tell it “I skipped lunch” and it</text>
+<text x="556" y="404" class="q" font-size="13" textLength="202.3">records that for you. It is told to ask</text>
+<text x="556" y="422" class="q" font-size="13" textLength="186.4">before replacing or clearing one.</text>
+<rect x="24" y="540" width="266" height="86" rx="8" class="boxn"/>
+<text x="40" y="567" class="t" font-size="14" font-weight="600" textLength="147.3">Waiting on this device</text>
+<text x="40" y="588" class="q" font-size="13" textLength="195.1">With no connection a record waits</text>
+<text x="40" y="606" class="q" font-size="13" textLength="162.6">here, shown as “Not saved”.</text>
+<rect x="540" y="510" width="266" height="122" rx="8" class="boxc"/>
+<text x="556" y="537" class="t" font-size="14" font-weight="600" textLength="110.8">The app’s server</text>
+<text x="556" y="558" class="q" font-size="13" textLength="153.2">Takes a record only for the</text>
+<text x="556" y="576" class="q" font-size="13" textLength="197.3">signed-in person, for today and up</text>
+<text x="556" y="594" class="q" font-size="13" textLength="196.6">to 14 days back. Refuses one that</text>
+<text x="556" y="612" class="q" font-size="13" textLength="190">would overwrite a newer change.</text>
+<rect x="540" y="692" width="266" height="122" rx="8" class="boxn"/>
+<text x="556" y="719" class="t" font-size="14" font-weight="600" textLength="87.1">What you ate</text>
+<text x="556" y="740" class="q" font-size="13" textLength="182.8">One record for each meal, seen</text>
+<text x="556" y="758" class="q" font-size="13" textLength="190.8">only by you: the dish, portion and</text>
+<text x="556" y="776" class="q" font-size="13" textLength="195.8">figures as they were then, and the</text>
+<text x="556" y="794" class="q" font-size="13" textLength="129.4">dish that was planned.</text>
+<rect x="24" y="692" width="266" height="122" rx="8" class="boxc"/>
+<text x="40" y="719" class="t" font-size="14" font-weight="600" textLength="190.4">Totals, average and vitamins</text>
+<text x="40" y="740" class="q" font-size="13" textLength="192.2">Count what you ate. The average</text>
+<text x="40" y="758" class="q" font-size="13" textLength="198">uses only days with every planned</text>
+<text x="40" y="776" class="q" font-size="13" textLength="197.7">meal marked. Today’s other meals</text>
+<text x="40" y="794" class="q" font-size="13" textLength="132.2">show as “still planned”.</text>
+<path class="ln" d="M68,297.5L68,336.5"/><path class="ln" d="M71.4,330.4L68,336.5L64.6,330.4"/>
+<path class="ln" d="M291.5,244L538.5,244"/><path class="ln" d="M532.4,240.6L538.5,244L532.4,247.4"/>
+<path class="ln" d="M584,443.5L584,508.5"/><path class="ln" d="M587.4,502.4L584,508.5L580.6,502.4"/>
+<path class="ln" d="M538.5,540L484,540Q476,540 476,532L476,380Q476,372 468,372L291.5,372"/><path class="ln" d="M297.6,375.4L291.5,372L297.6,368.6"/>
+<path class="ln" d="M291.5,414L420,414Q428,414 428,422L428,560Q428,568 436,568L538.5,568"/><path class="ln" d="M532.4,564.6L538.5,568L532.4,571.4"/>
+<path class="ln" d="M68,443.5L68,538.5"/><path class="ln" d="M71.4,532.4L68,538.5L64.6,532.4"/>
+<path class="ln" d="M291.5,602L538.5,602"/><path class="ln" d="M532.4,598.6L538.5,602L532.4,605.4"/>
+<path class="ln" d="M584,633.5L584,690.5"/><path class="ln" d="M587.4,684.4L584,690.5L580.6,684.4"/>
+<path class="ln" d="M538.5,753L291.5,753"/><path class="ln" d="M297.6,756.4L291.5,753L297.6,749.6"/>
+<text x="80" y="321" class="t" font-size="12" textLength="158.1">the meals planned for the day</text>
+<text x="415" y="235" class="t" font-size="12" text-anchor="middle" textLength="169.4">the dishes planned for the week</text>
+<text x="596" y="480" class="t" font-size="12" textLength="132.7">your record, from Claude</text>
+<text x="302" y="363" class="t" font-size="12" textLength="169.4">saved, on all your open screens</text>
+<text x="302" y="432" class="t" font-size="12" textLength="60.7">your record</text>
+<text x="80" y="495" class="t" font-size="12" textLength="160.1">the record, with no connection</text>
+<text x="415" y="620" class="t" font-size="12" text-anchor="middle" textLength="159.4">the record, sent by itself when</text>
+<text x="415" y="636" class="t" font-size="12" text-anchor="middle" textLength="118.7">the connection is back</text>
+<text x="596" y="666" class="t" font-size="12" textLength="92.7">the record, saved</text>
+<text x="415" y="744" class="t" font-size="12" text-anchor="middle" textLength="100.1">what you really ate</text>
+<rect x="24" y="338" width="266" height="104" rx="8" class="lit an" opacity="0" style="animation-name:l-page"/>
+<rect x="540" y="510" width="266" height="122" rx="8" class="lit an" opacity="0" style="animation-name:l-server"/>
+<rect x="540" y="692" width="266" height="122" rx="8" class="lit an" opacity="0" style="animation-name:l-ate"/>
+<rect x="24" y="692" width="266" height="122" rx="8" class="lit an" opacity="0" style="animation-name:l-totals"/>
+<rect x="540" y="338" width="266" height="104" rx="8" class="lit an" opacity="0" style="animation-name:l-claude"/>
+<rect x="24" y="540" width="266" height="86" rx="8" class="lit an" opacity="0" style="animation-name:l-wait"/>
+<rect x="206" y="329" width="70" height="18" rx="9" class="pill"/>
+<text x="216.3" y="342.2" class="b" font-size="12" font-weight="600" textLength="49.3">changed</text>
+<rect x="722" y="329" width="70" height="18" rx="9" class="pill"/>
+<text x="732.3" y="342.2" class="b" font-size="12" font-weight="600" textLength="49.3">changed</text>
+<rect x="236" y="531" width="40" height="18" rx="9" class="pill"/>
+<text x="244.3" y="544.2" class="b" font-size="12" font-weight="600" textLength="23.3">new</text>
+<rect x="722" y="501" width="70" height="18" rx="9" class="pill"/>
+<text x="732.3" y="514.2" class="b" font-size="12" font-weight="600" textLength="49.3">changed</text>
+<rect x="752" y="683" width="40" height="18" rx="9" class="pill"/>
+<text x="760.3" y="696.2" class="b" font-size="12" font-weight="600" textLength="23.3">new</text>
+<rect x="206" y="683" width="70" height="18" rx="9" class="pill"/>
+<text x="216.3" y="696.2" class="b" font-size="12" font-weight="600" textLength="49.3">changed</text>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d0"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d1"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d2"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d3"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d4"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d5"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d6"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d7"/>
+<circle r="5.5" class="dot an" opacity="0" style="animation-name:d8"/></svg>

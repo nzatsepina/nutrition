@@ -28,8 +28,8 @@
 .eat-else > .eat-list.long { min-height: 9.5rem; padding-bottom: 32px; scroll-padding-bottom: 40px; mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
 /* Held to what the search area gives up, only while that area is tall; at rest it takes its own height. */
 .eat-form:has(.eat-else.picked:not(.rest)) .eat-portion { height: var(--eat-amount); }
-/* The thumb of a control with nothing chosen would sit under its first choice. */
-.eat-size .seg:not(:has([aria-checked="true"])) .seg-thumb { opacity: 0; }
+/* The thumb of a control with nothing chosen would sit under its first choice, and slide from there. */
+.eat-size .seg:not(:has([aria-checked="true"])) .seg-thumb { display: none; }
 .eat-pick { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 48px; padding: var(--s2) 0; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .eat-pick:last-child { border: 0; }
 .eat-pick small { color: var(--ink-2); white-space: nowrap; font-size: var(--fs-sm); }

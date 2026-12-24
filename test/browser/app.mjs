@@ -598,6 +598,7 @@ async function swap(page, meal, dish, everyone) {
 async function addExtra(page, name) {
   await press(page, '#sheet button', 'Something extra');
   await fill(page, '#layer .bsheet input[aria-label="What it was"]', name);
+  await press(page, '#layer .bsheet [role=radio]', 'Medium');
   await press(page, '#layer .bsheet button.primary', 'Add');
   await page.until(`!${SHEET}`, 'the sheet to close');
 }

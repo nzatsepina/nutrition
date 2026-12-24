@@ -359,3 +359,27 @@ func TestEatenAsPlannedAfterTheDishWasRemovedKeepsWhatWasPlanned(t *testing.T) {
 		t.Errorf("%+v %+v %+v", got, *got.Food, *got.Planned)
 	}
 }
+
+func TestARemovedDishIsSentToThePersonWhoseRecordNamesIt(t *testing.T) {
+	t.Parallel()
+	f := eaters(t)
+	// Soup is alex's extra, and porridge only what alex had planned before eating something else.
+	f.must(t, alex, "eaten.put", typed(map[string]any{"dish": "soup", "name": "soup", "food": map[string]any{"kcal": 200}}))
+	f.must(t, alex, "eaten.put", breakfast("a1", nil, map[string]any{"dish": nil, "food": map[string]any{"kcal": 600}}))
+	f.must(t, alex, "meal.put", `{"date":"`+eatenToday+`","slot":"breakfast","dish":null,"was":"porridge"}`)
+	f.must(t, alex, "dish.remove", `{"id":"porridge"}`)
+	f.must(t, alex, "dish.remove", `{"id":"soup"}`)
+
+	sent := func(email string) (ids []string) {
+		for _, d := range f.see(t, context.Background(), email).Dishes {
+			ids = append(ids, d.ID)
+		}
+		return ids
+	}
+	if got := sent(alex); !slices.Equal(got, []string{"porridge", "soup"}) {
+		t.Errorf("alex is sent %v", got)
+	}
+	if got := sent(sam); len(got) != 0 {
+		t.Errorf("sam is sent %v", got)
+	}
+}

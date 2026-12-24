@@ -432,6 +432,14 @@ func dishSnapshot(ctx context.Context, t *transaction, s *Snapshot) error {
 			used[m.Dish] = true
 		}
 	}
+	for _, e := range s.Eaten { // the asker's own records only
+		if e.Dish != nil {
+			used[*e.Dish] = true
+		}
+		if e.Planned != nil {
+			used[e.Planned.Dish] = true
+		}
+	}
 	s.Dishes = slices.DeleteFunc(all, func(d Dish) bool { return d.Removed && !used[d.ID] })
 	s.Taste, err = readTastes(ctx, t)
 	return err

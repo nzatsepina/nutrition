@@ -28,10 +28,10 @@ var (
 	areaCommands = merge(peopleCommands, supplementCommands, dishCommands, mealCommands, fillCommands,
 		shoppingCommands, kitchenCommands, eatenCommands)
 
-	// Dishes come after meals: a removed dish is sent when a day sent holds it.
+	// Dishes come after meals and records: a removed dish is sent when one of those sent names it.
 	areaSnapshots = []func(context.Context, *transaction, *Snapshot) error{
-		peopleSnapshot, mealSnapshot, dishSnapshot, supplementSnapshot, shoppingSnapshot, kitchenSnapshot,
-		eatenSnapshot,
+		peopleSnapshot, mealSnapshot, eatenSnapshot, dishSnapshot, supplementSnapshot, shoppingSnapshot,
+		kitchenSnapshot,
 	}
 )
 

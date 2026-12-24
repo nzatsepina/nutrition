@@ -383,3 +383,16 @@ func TestARemovedDishIsSentToThePersonWhoseRecordNamesIt(t *testing.T) {
 		t.Errorf("sam is sent %v", got)
 	}
 }
+
+func TestExtrasComeInTheOrderTheyWereMade(t *testing.T) {
+	t.Parallel()
+	f := eaters(t)
+	for _, id := range []string{"x-c", "x-b", "x-a"} {
+		f.must(t, alex, "eaten.put", typed(map[string]any{"id": id}))
+	}
+	// Changing one does not make it anew.
+	f.must(t, alex, "eaten.put", typed(map[string]any{"id": "x-c", "name": "Plum", "mark": "c2", "was": "c1"}))
+	if got := marks(f.eaten(t, alex)); !slices.Equal(got, []string{"x-c=c2", "x-b=c1", "x-a=c1"}) {
+		t.Errorf("%v", got)
+	}
+}

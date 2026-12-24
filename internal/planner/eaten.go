@@ -302,10 +302,10 @@ func readRecord(ctx context.Context, t *transaction, id string) (*Eaten, error) 
 }
 
 // eatenSnapshot gives the acting person's own records of the days sent up to today, each day's
-// meals in order and then its extras.
+// meals in order and then its extras in the order they were made, which their rowids keep.
 func eatenSnapshot(ctx context.Context, t *transaction, s *Snapshot) error {
 	rows, err := t.QueryContext(ctx, selectEaten+` AND date BETWEEN ? AND ?
-		ORDER BY date, CASE slot WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END, id`,
+		ORDER BY date, CASE slot WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END, rowid`,
 		t.actor.id, s.DaysFrom, s.Today, SlotBreakfast, SlotMain, SlotOther)
 	if err != nil {
 		return err

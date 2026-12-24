@@ -1252,7 +1252,7 @@ for (const [how, meals] of [['replanned', [{ slot: 'main', dish: 'porridge' }]],
     assert.deepEqual(mealOf(store, DAY.tue, 'main').record.planned, BORSCHT);
   });
 
-  for (const [from, over] of [['typed food', {}], ['skipped', { state: 'skipped', food: null }]]) {
+  for (const [from, over] of [['typed food', {}], ['skipped', { state: 'skipped', dish: 'borscht', name: 'Borscht', food: null }]]) {
     test(`"ate it" on a ${from} record records the removed planned dish, its meal ${how}`, async () => {
       const { store } = await open(without(meals, toast(over)));
       store.recordMeal(DAY.tue, 'main');

@@ -286,20 +286,21 @@ const UNDO_MS = 5000;
 // Meal id -> {undo, until} of a changed record just unticked, held while its message could still be up.
 const unticked = new Map();
 // A change that is only queued is not yet saved, whatever it did here.
-const offerUndo = (result, words, undo) => toast(result.queued ? 'Not saved' : words, { duration: UNDO_MS, action: { label: 'Undo', onclick: undo } });
+const offerUndo = (result, words, undo) => toast(result.queued ? 'Not saved' : words, { duration: UNDO_MS, action: { label: 'Undo', onclick: () => {
+  if (!undo()) toast('Not saved: it was changed elsewhere first', { refusal: true });
+} } });
+// False when the record was changed meanwhile, so that there was nothing to put back.
 function takeBack(result) {
   const undone = result.undo();
   made(undone);
   if (undone.queued) toast('Not saved');
+  return !undone.changed;
 }
 
 // The undo of a tick, which also brings back what unticking those meals a moment before took away.
 function undoTick(result) {
   const earlier = result.recordIds.map((id) => unticked.get(id)).filter((u) => u && Date.now() < u.until).map((u) => u.undo);
-  const undo = () => {
-    takeBack(result);
-    earlier.forEach((back) => back());
-  };
+  const undo = () => [takeBack(result), ...earlier.map((back) => back())].includes(true);
   return { undo, restores: earlier.length > 0 };
 }
 

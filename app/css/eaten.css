@@ -19,9 +19,9 @@
 .eat-size { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: 4px; }
 
 .eat-form { --eat-else: 19.5rem; --eat-amount: 5.25rem; }
-.eat-else { display: flex; flex-direction: column; min-height: var(--eat-else); max-height: var(--eat-else); transition: min-height .25s var(--ease-push), max-height .25s var(--ease-push); }
-.eat-else.picked { min-height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); max-height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); }
-.eat-else.rest { min-height: 0; }
+.eat-else { display: flex; flex-direction: column; height: var(--eat-else); overflow: clip; overflow-clip-margin: 4px; }
+.eat-else.picked { height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); }
+.eat-else.rest { height: auto; }
 .eat-else > * { flex: none; }
 .eat-else > .eat-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 /* Two rows and a part of the third, so that the list is seen to go on. */
@@ -38,5 +38,5 @@
 .eat-tick { display: flex; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .eat-fold, .eat-else { transition: none; }
+  .eat-fold { transition: none; }
 }

@@ -104,6 +104,18 @@ function show(date, slot, id) {
   const portionFold = fold(h('div.eat-size.eat-portion', h('span.label', 'My portion'), portion));
   modes.hidden = !slot || when === 'ahead';
 
+  // The search area goes between a fixed height and its content's own, which CSS cannot animate.
+  let shape = '';
+  function glide(from, to) {
+    if (to === shape) return;
+    shape = to;
+    for (const a of elseBox.getAnimations?.() ?? []) a.cancel();
+    if (!from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // The sizes may still be folding away, and at rest they take no room.
+    const height = elseBox.getBoundingClientRect().height - (to === 'rest' ? sizeFold.getBoundingClientRect().height : 0);
+    elseBox.animate([{ height: `${from}px` }, { height: `${height}px` }], { duration: 250, easing: getComputedStyle(elseBox).getPropertyValue('--ease-push') });
+  }
+
   const buttons = new Map(); // dish id -> its row in the list, built once
   function dishButton(d) {
     if (!buttons.has(d.id)) {
@@ -146,6 +158,7 @@ function show(date, slot, id) {
     if (sending) return void (save.disabled = true);
     const record = recordNow();
     const meal = slot && row();
+    const height = elseBox.getBoundingClientRect().height; // before anything in it changes
     // Taken away on another screen while this one was open.
     if (slot ? !meal : id && !record) return sheet?.close();
     const was = slot ? plannedFor(meal) : null;
@@ -168,8 +181,11 @@ function show(date, slot, id) {
     unfold(elseFold, mode === 'else');
     unfold(sizeFold, !picked && !!typed && !all);
     unfold(portionFold, !all && (mode === 'as' || (mode === 'else' && !!picked)));
-    elseBox.classList.toggle('picked', !all && !!picked); // gives up the room the portion takes below
-    elseBox.classList.toggle('rest', !!picked && !searching);
+    const resting = !!picked && !searching;
+    const short = !all && !!picked; // gives up the room the portion takes below
+    elseBox.classList.toggle('picked', short);
+    elseBox.classList.toggle('rest', resting);
+    glide(height, resting ? 'rest' : short ? 'short' : 'tall');
     drop.hidden = !record;
     drop.textContent = !slot ? 'Remove' : meal.plan ? 'Back to the plan' : 'Clear';
     save.textContent = !slot && !id ? 'Add' : all ? 'Change the plan' : 'Save';

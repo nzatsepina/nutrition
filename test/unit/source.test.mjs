@@ -110,3 +110,22 @@ test('a sign-in that ran out is told apart from no connection', async (t) => {
   globalThis.fetch = async () => { throw new TypeError('network'); };
   await assert.rejects(apiSource().load(), { kind: 'unreachable' });
 });
+
+test('the preview turns down a record against what it no longer holds, of another day or person', async () => {
+  const source = previewSource('ready');
+  const first = await source.load();
+  const [held] = first.eaten;
+  let n = 0;
+  const send = (type, args, more) => source.send({ id: `e${++n}`, type, for: first.me.id, args, ...more });
+  const change = { ...held, mark: 'new-mark', portion: 2 };
+  await assert.rejects(send('eaten.put', { ...change, was: null }), { code: 'changed' });
+  await assert.rejects(send('eaten.remove', { id: held.id, date: held.date, was: 'stale' }), { code: 'changed' });
+  await assert.rejects(send('eaten.put', { ...change, id: 'x', slot: null, date: '2027-01-01', was: null }), { code: 'invalid' });
+  await assert.rejects(send('eaten.put', { ...change, was: held.mark }, { for: 'sam' }), { code: 'other_person' });
+  assert.deepEqual((await source.load()).eaten, first.eaten);
+  // The same again, or a removal of what is gone, is no conflict.
+  await send('eaten.put', { ...held, mark: 'other-mark', was: null });
+  await send('eaten.remove', { id: 'gone', date: held.date, was: 'any' });
+  const after = await send('eaten.remove', { id: held.id, date: held.date, was: 'other-mark' });
+  assert.equal(after.eaten.length, first.eaten.length - 1);
+});

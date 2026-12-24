@@ -4,7 +4,7 @@
 import { applyCommand, nameKey } from '../app/js/store.js';
 import { LEVELS, nutrients, standingOf } from '../app/js/data.js';
 import {
-  FOOD, MONDAY, TODAY, PLAN, SHOP, DONE_AT_START, people, goals, supplements, settings, dishes, initialTaste, shopLists, buildStock,
+  FOOD, MONDAY, TODAY, PLAN, SHOP, DONE_AT_START, EATEN, people, goals, supplements, settings, dishes, initialTaste, shopLists, buildStock,
 } from './data.js';
 
 // How far the "far" flag pushes the figures: well over on energy and protein, far under on fibre.
@@ -62,6 +62,19 @@ function shopRows() {
   }));
 }
 
+function eatenRecords(all) {
+  const dishOf = (id) => all.find((d) => d.id === id);
+  return EATEN.map(({ ago, slot = null, dish, portion = 1, name, kcal }, i) => {
+    const date = addDays(TODAY, -ago);
+    const record = { id: slot ? `${date}:${slot}` : `x-${i}`, date, slot, mark: `m-${i}`, state: 'eaten', portion };
+    const food = (d) => ({ kcal: d.kcal, protein: d.protein, fibre: d.fibre, fat: d.fat, carb: d.carb, vitamins: { ...d.vitamins } });
+    if (!slot) return { ...record, dish: null, name, food: food({ kcal, protein: null, fibre: null, fat: null, carb: null }), planned: null };
+    const planned = dishOf(mealsOn(date).find((m) => m.slot === slot).dish);
+    const had = dishOf(dish) ?? planned;
+    return { ...record, dish: had.id, name: had.name, food: food(had), planned: { dish: planned.id, name: planned.name, kcal: planned.kcal } };
+  });
+}
+
 const levelIndex = (id) => LEVELS.findIndex((l) => l.id === id);
 
 // The page leaves how an item kept by level stands to the server, which here is this.
@@ -111,6 +124,7 @@ export function previewSnapshot(flag) {
     shop: empty || flag === 'noshopping' ? [] : shopRows(),
     kitchen: empty ? [] : kitchenItems(),
   };
+  snapshot.eaten = empty ? [] : eatenRecords(snapshot.dishes);
   standLevels(snapshot);
   return snapshot;
 }
@@ -147,6 +161,7 @@ export function previewSource(flag) {
       const day = snapshot.days.find((d) => d.date === args.date);
       if ((day?.meals.find((m) => m.slot === args.slot)?.dish ?? '') !== (was ?? '')) throw refuse('changed');
     }
+    if (type.startsWith('eaten.')) checkEaten(type, args);
     if (!SAVED_IN[type] && type !== 'kitchen.step') return;
     const saved = snapshot[SAVED_IN[type] ?? 'kitchen'].find((x) => x.id === args.id);
     if (!saved) throw refuse('not-found');
@@ -166,6 +181,16 @@ export function previewSource(flag) {
         if (!same(value, saved[field], field)) throw refuse('changed');
       }
     }
+  }
+
+  // A record is of today or the fourteen days before. A put of what is already held, and a removal of
+  // what is already gone, are accepted whatever was seen.
+  function checkEaten(type, { was, ...args }) {
+    if (!(args.date >= addDays(TODAY, -14) && args.date <= TODAY)) throw refuse('invalid');
+    const held = snapshot.eaten.find((r) => r.id === args.id);
+    if (!held && type === 'eaten.remove') return;
+    if (held && type === 'eaten.put' && same({ ...held, mark: '' }, { ...args, mark: '' })) return;
+    if ((held?.mark ?? null) !== (was ?? null)) throw refuse('changed');
   }
 
   // The server adds the difference to what is held by now, and keeps an item's number through a new

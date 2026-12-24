@@ -98,7 +98,7 @@ func TestNoUpgradeNoCopy(t *testing.T) {
 	openAndClose(t, dir) // current
 	useMigrations(t)     // the data is now newer than the app
 	if db, err := Open(context.Background(), dir); err == nil {
-		db.Close()
+		_ = db.Close()
 		t.Fatal("newer data was opened")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "backups")); !os.IsNotExist(err) {
@@ -128,7 +128,7 @@ func TestUpgradeDoesNotRunWhenItsCopyFails(t *testing.T) {
 
 			db, err := Open(context.Background(), dir)
 			if err == nil {
-				db.Close()
+				_ = db.Close()
 				t.Fatal("the upgrade ran without a copy")
 			}
 			if !strings.Contains(err.Error(), "unchanged") {
@@ -152,7 +152,7 @@ func TestUpgradeCopySurvivesTheDailyCleanUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 	folder := filepath.Join(dir, "backups")
 	kept := files(t, folder)
 	if len(kept) != 1 {

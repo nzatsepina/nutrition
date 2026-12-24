@@ -10,7 +10,12 @@ The copies sit beside the data, so losing the disk loses both. To copy them off:
 docker compose -f deploy/docker-compose.example.yml cp nutrition:/data/backups/. ./nutrition-backups
 ```
 
-They hold everyone's email addresses and body details, unencrypted.
+Before an update changes how the data is stored, the app also keeps a copy of it as
+`/data/backups/before-upgrade-from-N-YYYY-MM-DD.db`. It is never cleaned up by itself. To go back, set the compose
+file's `image:` to a version from before the update, such as `ghcr.io/nzatsepina/nutrition:2026.01.31`,
+[restore](#restore-a-copy) that copy, and start with `up -d` in place of `start`.
+
+The copies hold everyone's email addresses, body details and what each person ate, unencrypted.
 
 ## After the disk is lost
 
@@ -32,7 +37,7 @@ user, 65532, so the restored file belongs to the app.
    docker compose -f deploy/docker-compose.example.yml stop
    docker run --rm --user 65532:65532 -v nutrition_nutrition-data:/data alpine ls /data/backups
    ```
-2. Put one back, with its date in the first line:
+2. Put one back, with its date in the first line (for a copy from before an update, its whole name in the `cp` line):
    ```sh
    docker run --rm --user 65532:65532 -v nutrition_nutrition-data:/data -e DAY=2026-01-31 alpine sh -c '
      cd /data &&

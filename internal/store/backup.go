@@ -59,7 +59,10 @@ func keepBeforeUpgrade(ctx context.Context, db *sql.DB, folder string, now time.
 		return nil
 	}
 	name := fmt.Sprintf("before-upgrade-from-%d-%s.db", version, now.UTC().Format(time.DateOnly))
-	return copyTo(ctx, db, filepath.Join(folder, name))
+	if err := copyTo(ctx, db, filepath.Join(folder, name)); err != nil {
+		return fmt.Errorf("the copy before the upgrade failed, so the data is unchanged: %w", err)
+	}
+	return nil
 }
 
 // copyTo puts a copy of the database at target, whole or not at all.

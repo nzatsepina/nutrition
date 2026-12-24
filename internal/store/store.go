@@ -37,8 +37,7 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if err := keepBeforeUpgrade(ctx, db, filepath.Join(filepath.Dir(path), "backups"), time.Now()); err != nil {
-		return nil, errors.Join(
-			fmt.Errorf("the copy before the upgrade failed, so the data is unchanged: %w", err), db.Close())
+		return nil, errors.Join(fmt.Errorf("prepare the database: %w", err), db.Close())
 	}
 	if err := migrate(ctx, db); err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare the database: %w", err), db.Close())

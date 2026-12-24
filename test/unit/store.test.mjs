@@ -1434,3 +1434,19 @@ test('an open page is drawn again when midnight passes, and when it is looked at
   window.dispatchEvent(new Event('visibilitychange'));
   assert.equal(emitted.count, 2);
 });
+
+test('a record on a slot with nothing planned can be changed and skipped', async () => {
+  const { store, source } = await open(household((s) => { s.eaten = [had(DAY.tue, 'other', { planned: null })]; }));
+  assert.equal(store.recordMeal(DAY.tue, 'other', { portion: 2 }).ok, true);
+  assert.deepEqual([mealOf(store, DAY.tue, 'other').figures.kcal, sent(source).at(-1).args.planned], [600, null]);
+  await confirm(source, household(undefined, 43));
+  await arrive(source, household((s) => { s.eaten = [had(DAY.tue, 'other', { planned: null })]; }, 44));
+  assert.equal(store.recordMeal(DAY.tue, 'other', { skipped: true }).ok, true);
+  const { state, dish: id, name, food, planned } = sent(source).at(-1).args;
+  assert.deepEqual({ state, id, name, food, planned }, { state: 'skipped', id: null, name: '', food: null, planned: null });
+});
+
+test('a slot with neither a record nor a meal takes nothing', async () => {
+  const { store } = await open(household());
+  assert.equal(store.recordMeal(DAY.tue, 'other', { skipped: true }).ok, false);
+});

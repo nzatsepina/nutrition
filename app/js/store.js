@@ -1007,14 +1007,15 @@ function mealRecord(date, slot, { portion = 1, dish, name, size, skipped }) {
   const record = recordOf(id);
   // A planned dish that is gone altogether gives way to what the plan holds now.
   let planned = record?.planned && (record.planned.dish === record.dish || dishOf(record.planned.dish)) ? record.planned : plannedOf(date, slot);
-  if (!planned) return null;
+  // A record outlives its slot in the plan, and can still be changed.
+  if (!planned && !record) return null;
   const head = { id, date, slot };
-  if (skipped) return { ...head, state: 'skipped', dish: planned.dish, name: planned.name, portion: 1, food: null, planned };
+  if (skipped) return { ...head, state: 'skipped', dish: planned?.dish ?? null, name: planned?.name ?? '', portion: 1, food: null, planned };
   if (name !== undefined) return { ...head, state: 'eaten', ...typed(name, size), planned };
-  const food = foodOf(record, dish ?? planned.dish);
+  const food = foodOf(record, dish ?? (planned ? planned.dish : record.dish));
   if (!food) return null;
   // Eaten as planned is measured against the figures just copied, so that it is no difference.
-  if (dish === undefined && !(record?.state === 'eaten' && record.dish === planned.dish)) planned = { ...planned, kcal: food.food.kcal };
+  if (planned && dish === undefined && !(record?.state === 'eaten' && record.dish === planned.dish)) planned = { ...planned, kcal: food.food.kcal };
   return { ...head, state: 'eaten', ...food, portion, planned };
 }
 

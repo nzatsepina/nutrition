@@ -316,7 +316,7 @@ function fillLine(row, c) {
   row.mark.replaceChildren(icon(c.icon));
   if (row.circle) {
     row.mark.setAttribute('aria-pressed', String(c.status !== 'planned'));
-    row.mark.setAttribute('aria-label', [c.name, c.status === 'skipped' ? 'skipped' : 'eaten', c.unsaved && 'not saved'].filter(Boolean).join(', '));
+    row.mark.setAttribute('aria-label', [c.name || c.label, c.status === 'skipped' ? 'skipped' : 'eaten', c.unsaved && 'not saved'].filter(Boolean).join(', '));
   }
   const tags = [
     c.taste && h('span.chip.bd-taste', icon(c.taste === 'love' ? 'heart' : c.taste === 'never' ? 'close' : 'check'), cap(c.taste)),
@@ -331,7 +331,7 @@ function fillLine(row, c) {
     tags.length > 0 && h('span.bd-tags', tags),
     c.unsaved && h('span.k-unsaved', icon('alert', 14), 'Not saved'),
   ].filter(Boolean));
-  if (row.edit) row.edit.setAttribute('aria-label', `Change ${c.name}`);
+  if (row.edit) row.edit.setAttribute('aria-label', `Change ${c.name || c.label}`);
   place(row.kcal, [
     c.kcal != null && part(`kcal:${row.body.dataset.f}`, [c.kcal, c.status === 'skipped'], () =>
       h('span.bd-meal-figure', h('b', c.status === 'skipped' ? '–' : fmt(c.kcal)), h('small', 'kcal'))),

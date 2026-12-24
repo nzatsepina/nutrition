@@ -507,3 +507,9 @@ test('a device whose date is ahead is told so when its record is refused', async
   await settle();
   assert.match(said(), /Lentil soup was not saved: check this device’s date/);
 });
+
+test('a skipped record of a slot with nothing planned is named by its slot', async () => {
+  await openDay(TODAY, (s) => { s.eaten = [record(day(-1), 'main', { state: 'skipped', dish: null, name: '', food: null, planned: null })]; });
+  location.hash = `day/${day(-1)}`;
+  assert.equal(control(`edit:m-${day(-1)}-main`).getAttribute('aria-label'), 'Change Main meal · evening');
+});

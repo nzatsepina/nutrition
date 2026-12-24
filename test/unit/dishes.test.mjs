@@ -351,7 +351,7 @@ test('what is not a number is marked, and the dish is not saved with something e
   assert.equal(button('Save', form).disabled, false);
 });
 
-test('the open vitamins sheet follows the meals and the supplements, and nothing else redraws it', async () => {
+test('the open vitamins sheet follows what was eaten and the supplements, and nothing else redraws it', async () => {
   await open();
   kit.open(`vitamins/${example.today}`);
   const sheet = last('.bsheet');
@@ -361,10 +361,10 @@ test('the open vitamins sheet follows the meals and the supplements, and nothing
   close.focus();
   store.setTaste(porridge.id, 'love');
   assert.equal(rows(), drawn);
-  const before = sheet.textContent;
-  store.send('meal.put', { date: example.today, slot: 'main', dish: null, was: 'd-borscht' });
+  const before = rows().textContent;
+  store.recordMeal(example.today, 'main');
   assert.equal(last('.bsheet'), sheet);
-  assert.notEqual(sheet.textContent, before);
+  assert.notEqual(rows().textContent, before);
   assert.equal(document.activeElement, close);
   const [{ id, name }] = store.supplementsOf();
   assert.match(sheet.textContent, new RegExp(name));

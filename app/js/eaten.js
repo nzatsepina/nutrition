@@ -159,12 +159,17 @@ function show(date, slot, id) {
     const record = recordNow();
     const meal = slot && row();
     const height = elseBox.getBoundingClientRect().height; // before anything in it changes
+    const offered = !!meal && day().when === 'today' && !record && !!meal.plan;
+    // Left open, Save would now record for one person what was chosen for everyone.
+    if (mode === 'else' && whom.value === 'all' && !offered) {
+      leave();
+      return toast('Not saved: it was changed elsewhere first', { refusal: true });
+    }
     // Taken away on another screen while this one was open.
     if (slot ? !meal : id && !record) return sheet?.close();
     const was = slot ? plannedFor(meal) : null;
     planned.textContent = was ? `Planned: ${was.name}` : '';
     planned.hidden = !was;
-    const offered = !!slot && day().when === 'today' && !record && !!meal.plan;
     unfold(whomFold, offered && mode === 'else');
     const all = shared();
     const dishes = choices(record);

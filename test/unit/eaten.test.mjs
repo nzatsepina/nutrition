@@ -25,7 +25,7 @@ async function open(change) {
       return s;
     },
     send: (command) => new Promise((resolve, reject) => source.sends.push({ command, resolve, reject })),
-    listen: (revision, online) => { source.online = online; return () => {}; },
+    listen: (revision, online) => { Object.assign(source, { heard: revision, online }); return () => {}; },
   };
   await store.start(source);
   return source;
@@ -309,6 +309,26 @@ test('a record where nothing is planned can be resized, skipped and cleared, wit
   source = await unplanned();
   press('Clear');
   assert.equal(sent(source)[0].type, 'eaten.remove');
+});
+
+test('a sheet set for Everyone closes with a word once Everyone is no longer offered', async () => {
+  const gone = [
+    (s) => { s.today = AHEAD; }, // midnight has passed
+    (s) => { s.days.find((d) => d.date === TODAY).meals = []; },
+  ];
+  for (const change of gone) {
+    const source = await open();
+    openMeal(TODAY, 'main');
+    press('Other');
+    press('Everyone');
+    const load = source.load;
+    source.load = async () => { const s = await load(); s.revision += 1; change(s); return s; };
+    source.heard();
+    await settle();
+    assert.equal(sheet(), undefined);
+    assert.match(said(), /changed elsewhere/);
+    for (const el of body.querySelectorAll('.toast')) el.remove();
+  }
 });
 
 test('a sheet does not save over a record that changed after it was opened', async () => {

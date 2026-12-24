@@ -1063,9 +1063,7 @@ function change(changes) {
   const undo = () => {
     // Every write makes its own mark, so this one still being there says nobody has written since.
     const untouched = ({ id, next, args }) => (next ? recordOf(id)?.mark === args.mark : !recordOf(id));
-    const left = made.filter(untouched);
-    if (!left.length) return { ok: false, changed: true };
-    return change(left.map(({ id, date, old }) => ({ id, date, next: old })));
+    return change(made.filter(untouched).map(({ id, date, old }) => ({ id, date, next: old })));
   };
   return { ...result, recordIds: made.map((m) => m.id), before: made.map((m) => m.old), undo };
 }

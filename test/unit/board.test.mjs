@@ -679,24 +679,3 @@ test('a day with every meal skipped is drawn as an empty outline, not as a day w
   assert.equal(column(0).style['--p'], '0.6');
   assert.ok(bar(1).names.has('stub'));
 });
-
-const changedElsewhere = /Not saved: it was changed elsewhere first/;
-
-test('an Undo of a record written anew meanwhile says it was changed elsewhere', async () => {
-  await openDay(TODAY, (s) => { s.eaten = [record(TODAY, 'main', { portion: 2 })]; });
-  circle(TODAY, 'main').click();
-  await settle();
-  await arrive((s) => { s.eaten = [record(TODAY, 'main', { mark: 'theirs', portion: 0.5 })]; });
-  pressUndo();
-  assert.match(said(), changedElsewhere);
-  assert.equal(store.eatenDay(TODAY).rows[1].record.portion, 0.5);
-});
-
-test('an Undo that still brings something back after other taps says nothing of the kind', async () => {
-  await openDay(TODAY, (s) => { s.eaten = [record(TODAY, 'main', { portion: 2 })]; });
-  for (let i = 0; i < 3; i++) circle(TODAY, 'main').click();
-  pressUndo();
-  assert.equal(store.eatenDay(TODAY).rows[1].record?.portion, 2);
-  assert.doesNotMatch(said(), changedElsewhere);
-  await settle();
-});

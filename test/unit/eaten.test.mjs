@@ -394,6 +394,25 @@ test('with no connection a change is called not saved, and keeps its Undo', asyn
   assert.match(said(), /Not saved/);
 });
 
+async function failsToSend(eaten, act) {
+  const source = await open((s) => { s.eaten = eaten; });
+  openMeal(TODAY, 'main');
+  act();
+  source.sends[0].reject(new Error('unreachable'));
+  await settle();
+  assert.equal(toasts().length, 1);
+  assert.match(said(), /^Not saved/);
+}
+
+test('a save that then fails to send is no longer called done', async () => {
+  await failsToSend([], () => press('Save'));
+});
+
+test('a removal that then fails to send says so and keeps its Undo', async () => {
+  await failsToSend([record({ portion: 2 })], () => press('Back to the plan'));
+  assert.ok(undo());
+});
+
 test('the address of a sheet opens it again, and one with nothing to show is left', async (t) => {
   await open();
   for (const [route, title] of [[`eaten/${PAST}/main`, /Main meal/], [`extra/${TODAY}/new`, /Something extra/]]) {

@@ -1,5 +1,5 @@
 // The sheet that records what was eaten, or changes what is planned on a day ahead.
-import { h, icon, openSheet, register, segmented, toast } from './kit.js';
+import { h, icon, openSheet, register, reword, segmented, toast } from './kit.js';
 import { LIMITS, matching, putOnPlan, reconcile } from './dishes.js';
 import * as store from './store.js';
 
@@ -217,6 +217,8 @@ function show(date, slot, id) {
       return result.blocked ? store.blocked() : toast('Not saved');
     }
     leave();
+    // The message below goes up before the answer is in.
+    result.saved.then((ok) => { if (!ok && store.isRecordUnsaved(result.recordIds[0])) reword(message, 'Not saved'); });
     const old = result.before[0];
     const undo = () => {
       const undone = result.undo();

@@ -514,6 +514,15 @@ function show({ message, action, duration, refusal }) {
   const timer = setTimeout(() => { close(); next(); }, duration);
 }
 
+// For words that turned out not to hold: the message keeps its button and its time.
+export function reword(from, to) {
+  for (const m of [current, ...waiting]) {
+    if (m?.message !== from) continue;
+    m.message = to;
+    if (m.el) m.el.firstChild.textContent = to;
+  }
+}
+
 /* ---------- what did not load ---------- */
 
 export function unloaded(title, again) {

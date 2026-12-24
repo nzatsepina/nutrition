@@ -654,22 +654,6 @@ test('a circle toggled on for a while keeps the changed record for as long as Un
   await settle();
 });
 
-test('a day over the target marks on its bar where the target falls, and one on it does not', async () => {
-  // Two meals of 600: 200 over a target of 1,000, which falls two thirds into the second meal.
-  const at = (i) => find(sheet, 'bd-tot')[0].all((el) => el.tag === 'i')[i].style['--at'];
-  const track = () => find(find(sheet, 'bd-tot')[0], 'track')[0];
-  const open = async (kcal, date) => {
-    await openDay(date, (s) => { s.people[0].targets.kcal = kcal; s.eaten = date === TODAY ? [record(TODAY, 'breakfast')] : []; });
-  };
-  await open(1000, TODAY);
-  assert.ok(track().names.has('over'));
-  assert.ok(Math.abs(parseFloat(at(1)) - 200 / 3) < 0.01);
-  await open(1000, day(1));
-  assert.ok(track().names.has('over'), 'a day ahead too');
-  await open(1200, TODAY);
-  assert.ok(!track().names.has('over'));
-});
-
 test('a day with every meal skipped is drawn as an empty outline, not as a day with nothing planned', async () => {
   await openDay(TODAY, (s) => { s.eaten = [skipped(day(-2)), record(day(-2), 'breakfast', { state: 'skipped', food: null })]; });
   const bar = (i) => column(i).all((el) => el.names.has('bd-bar'))[0];

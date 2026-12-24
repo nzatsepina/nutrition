@@ -114,9 +114,6 @@ button.bd-mark:active { transform: scale(.94); }
 .bd-tot .track { display: flex; background: var(--fill-2); }
 .bd-tot .track > i { border-radius: 0; transition: width .5s var(--ease-push); }
 .bd-tot .track > i.rest { background: repeating-linear-gradient(115deg, var(--accent) 0 2px, transparent 2px 6px); opacity: .65; }
-.bd-tot .track.over > i { background: linear-gradient(90deg, var(--accent) var(--at), var(--warn) var(--at)); }
-/* Two colours in one hatch: the colours are painted whole and the hatch cut out of them. */
-.bd-tot .track.over > i.rest { background: linear-gradient(90deg, var(--accent) var(--at), var(--warn) var(--at)); mask: repeating-linear-gradient(115deg, #000 0 2px, transparent 2px 6px); }
 .bd-diff { color: var(--ink-2); font-size: var(--fs-sm); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .bd-tot-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); flex-wrap: wrap; }
 .bd-tot-val { color: var(--ink-2); font: 500 var(--fs-base) var(--font-display); font-variant-numeric: tabular-nums; }

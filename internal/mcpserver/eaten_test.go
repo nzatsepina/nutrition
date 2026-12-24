@@ -220,6 +220,12 @@ func TestTheTotalsOfWhatWasEatenFollowThePage(t *testing.T) {
 	if got.Average.Days != 0 || got.Average.Kcal != nil || got.Days[0].NotMarked.Kcal != 1000 {
 		t.Errorf("a day never marked: %+v", got)
 	}
+	// A dish changed since leaves what was recorded as it was.
+	c.ok("edit_dish", args{"id": "porridge", "kcal": 900, "was": args{"kcal": 300}}, nil)
+	c.ok("read_eaten", args{"from": "2030-03-11"}, &got)
+	if d := got.Days[0]; d.Eaten.Kcal != 950 || d.PlannedKcal != 1000 {
+		t.Errorf("after the dish changed: %+v", d)
+	}
 }
 
 func TestNothingAPersonAteIsSeenByAnother(t *testing.T) {

@@ -119,6 +119,14 @@ button.bd-mark:active { transform: scale(.94); }
 .bd-tot-val { color: var(--ink-2); font: 500 var(--fs-base) var(--font-display); font-variant-numeric: tabular-nums; }
 .bd-tot-val b { color: var(--ink); font: 700 var(--fs-lg) var(--font-display); }
 .bd-tot-note { margin-top: var(--s2); color: var(--ink-2); font-size: var(--fs-sm); }
+/* The margin of a line stays inside what clips it, so that it closes to nothing. */
+.bd-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .5s var(--ease-push), margin-top .5s var(--ease-push), opacity .5s var(--ease-push), visibility .5s; }
+.bd-fold.off { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.bd-fold > div { min-height: 0; overflow: hidden; }
+/* Closed, the line under the totals gives up its gap as well. */
+.bd-totals > .bd-fold.off { margin-top: calc(-1 * var(--s5)); }
+/* With no bar between them the two margins were one, and stay one. */
+.bd-tot-head + .bd-fold .bd-tot-note { margin-top: 0; }
 .bd-link {
   display: flex; align-items: center; gap: var(--s3); width: 100%; margin-top: var(--s3); padding: var(--s4) var(--s5); border-radius: var(--r-lg);
   background: var(--accent-soft); font: 600 var(--fs-md) var(--font-display);
@@ -132,5 +140,5 @@ button.bd-mark:active { transform: scale(.94); }
 }
 .bd-doors + .bd-meals { margin-top: var(--s7); }
 @media (prefers-reduced-motion: reduce) {
-  .bd-bar, .bd-mark, .bd-tot .track > i { transition: none; }
+  .bd-bar, .bd-mark, .bd-tot .track > i, .bd-fold { transition: none; }
 }

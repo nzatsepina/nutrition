@@ -500,9 +500,16 @@ function noMeals(dates, label, firstRun) {
     firstRun && h('button.btn.soft', { type: 'button', dataset: { f: 'add' }, onclick: () => go('add') }, icon('plus'), 'Add what you have')));
 }
 
+const fold = (line) => h('div.bd-fold', h('div', line));
+// Folded away, a line keeps its old words until it has closed.
+function say(el, line, words) {
+  if (words && line.textContent !== words) line.textContent = words;
+  if (el.classList.contains('off') !== !words) el.classList.toggle('off', !words);
+}
+
 // One line of the day's totals. It stays the same elements, so that its bar moves from where it was.
 function totalRow(label) {
-  const row = { key: '', value: h('b'), of: h('span'), eaten: h('i'), rest: h('i.rest'), note: h('div.bd-tot-note') };
+  const row = { key: '', value: h('b'), of: h('span'), eaten: h('i'), rest: h('i.rest') };
   row.track = h('div.track', row.eaten, row.rest);
   row.el = h('div.bd-tot', h('div.bd-tot-head', h('span.label', label), h('span.bd-tot-val', row.value, row.of)));
   row.head = row.el.firstChild;
@@ -522,6 +529,7 @@ function fillTotal(row, day, k, target, unit) {
   else if (target == null) note = 'Target not set';
   else if (diff != null) note = diff === 0 ? 'On target' : `${fmt(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'}`;
   const c = {
+    date: day.date,
     value: known ? fmt(ahead ? rest : eaten) : '–',
     of: target == null ? ` ${unit}` : ` of ${fmt(target)} ${unit}`,
     eaten: `${(eaten / full) * 100}%`,
@@ -532,12 +540,17 @@ function fillTotal(row, day, k, target, unit) {
   const key = JSON.stringify(c);
   if (row.key === key) return row.el;
   row.key = key;
+  // Another day's line starts in a new fold, so that it is in place at once.
+  if (row.date !== c.date) {
+    const note = h('div.bd-tot-note');
+    Object.assign(row, { date: c.date, note, fold: fold(note) });
+  }
   row.value.textContent = c.value;
   row.of.textContent = c.of;
   row.eaten.style.width = c.eaten;
   row.rest.style.width = c.rest;
-  row.note.textContent = c.note;
-  place(row.el, [row.head, c.track && row.track, c.note && row.note].filter(Boolean));
+  say(row.fold, row.note, c.note);
+  place(row.el, [row.head, c.track && row.track, row.fold].filter(Boolean));
   return row.el;
 }
 
@@ -546,7 +559,7 @@ let totals = null;
 function dayTotals(day) {
   const t = store.targets();
   totals ??= {
-    el: h('div.bd-totals'), diff: h('div.bd-diff'),
+    el: h('div.bd-totals'),
     rows: [['kcal', 'kcal'], ['proteinG', 'g'], ['fibreG', 'g']].map(([k, unit]) => ({ k, unit })),
   };
   const ahead = day.when === 'ahead';
@@ -559,8 +572,12 @@ function dayTotals(day) {
   const { difference } = day;
   const differs = !ahead && !!difference && day.planned.kcal > 0;
   const says = differs ? `The plan was ${fmt(day.planned.kcal)} kcal, so ${fmt(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'}` : '';
-  if (totals.diff.textContent !== says) totals.diff.textContent = says;
-  place(totals.el, [...rows, differs && totals.diff].filter(Boolean));
+  if (totals.date !== day.date) {
+    const line = h('div.bd-diff');
+    Object.assign(totals, { date: day.date, line, fold: fold(line) });
+  }
+  say(totals.fold, totals.line, says);
+  place(totals.el, [...rows, totals.fold]);
   return totals.el;
 }
 

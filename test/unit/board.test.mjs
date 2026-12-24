@@ -345,7 +345,10 @@ function keeping() {
 
 const circle = (date, slot) => control(`tick:m-${date}-${slot}`);
 const pressed = (date) => ['breakfast', 'main'].map((slot) => circle(date, slot).getAttribute('aria-pressed'));
-const totalsText = () => find(sheet, 'bd-totals')[0].textContent;
+// What the totals say: a line folded away keeps its old words, out of sight.
+const shown = (el) => (el.names?.has('off') ? '' : el.children?.length ? el.childNodes.map(shown).join('') : el.textContent);
+const totalsText = () => shown(find(sheet, 'bd-totals')[0]);
+const folds = () => find(sheet, 'bd-fold');
 const column = (i) => find(extra, 'bd-col')[i];
 const eatenShare = (i) => column(i).all((el) => el.names.has('bd-bar'))[0].style['--eat'];
 
@@ -414,6 +417,30 @@ test('taking back more than a plain tick offers Undo', async () => {
   byId.layer.all((el) => el.names.has('toast-action')).at(-1).click();
   assert.match(control(`m-${TODAY}-main`).textContent, /Skipped/);
   await settle();
+});
+
+test('a line of the totals folds away with its words, and Untick opens it again', async () => {
+  await openDay(TODAY);
+  circle(TODAY, 'breakfast').click();
+  await settle();
+  const before = folds();
+  circle(TODAY, 'main').click();
+  await settle();
+  assert.deepEqual(folds(), before, 'the lines stay, to fold in place');
+  assert.doesNotMatch(totalsText(), /still planned/);
+  assert.match(before[0].textContent, /still planned/);
+  circle(TODAY, 'main').click();
+  await settle();
+  assert.deepEqual(folds(), before);
+  assert.match(totalsText(), /still planned/);
+});
+
+test('another day opened has its lines in place at once, with nothing left to fold', async () => {
+  await openDay(TODAY);
+  const before = folds();
+  control('next').click();
+  assert.ok(folds().length);
+  for (const f of folds()) assert.ok(!before.includes(f));
 });
 
 test('a meal recorded in a slot that left the plan still shows', async () => {

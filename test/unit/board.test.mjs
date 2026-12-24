@@ -478,3 +478,22 @@ test('a mark that could not be sent is drawn solid and says it is not saved', as
   await settle();
   assert.doesNotMatch(control(`m-${TODAY}-main`).textContent, /Not saved/);
 });
+
+test('a refused record says why, naming the meal where there is one', async () => {
+  const gone = [record(TODAY, 'main'), cake(TODAY)];
+  const cases = [
+    ['changed', () => store.recordMeal(TODAY, 'main', { portion: 2 }), /Lentil soup was not saved: today’s dinner was changed elsewhere first/],
+    ['changed', () => store.clearMeal(TODAY, 'main'), /today’s dinner was changed elsewhere first/],
+    ['changed', () => store.removeExtra('cake'), /Cake was not saved: it was changed elsewhere first/],
+    ['invalid', () => store.recordMeal(day(-2), 'main'), /that day can no longer be changed/],
+    ['not-found', () => store.addExtra(TODAY, { dish: 'rice' }), /that dish is gone/],
+  ];
+  for (const [code, act, words] of cases) {
+    await openDay(TODAY, (s) => { s.eaten = structuredClone(gone); });
+    source.answer = () => Promise.reject(refusal(code));
+    act();
+    await settle();
+    assert.match(said(), words);
+    mock.timers.tick(5000);
+  }
+});

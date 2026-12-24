@@ -579,11 +579,16 @@ function mealName(date, slot) {
   return ahead > 0 && ahead < 7 ? `${store.dayOf(date).weekday}’s ${word}` : `the ${word} on ${dateOf(date)}`;
 }
 
-function refusedBecause(code, type, { date, slot }) {
+function refusedBecause(code, type, args) {
+  const { date } = args;
+  // A record's removal carries no slot but the one in its id; an extra has none.
+  const record = type.startsWith('eaten.');
+  const slot = record ? args.id.split(':')[1] : args.slot;
   if (code === 'given-up') return 'it could not be sent';
   if (type === 'plan.fill' && code === 'invalid') return 'those days have passed';
   const why = {
-    changed: () => `somebody changed ${mealName(date, slot)} first`,
+    // Records are private, so what got there first is this person's own other screen or Claude.
+    changed: () => (record ? `${slot ? mealName(date, slot) : 'it'} was changed elsewhere first` : `somebody changed ${mealName(date, slot)} first`),
     'not-found': () => 'that dish is gone',
     invalid: () => 'that day can no longer be changed',
   }[code];
@@ -610,7 +615,7 @@ function refused({ code, type, args, message }) {
     if (owesUpdated && store.getState().changedMeals.length) sayUpdated();
   }, SAID_MS);
   if (code === 'no-dishes') toast('No dishes to plan with', { action: { label: 'Dishes', onclick: () => go('dishes') }, refusal: true });
-  else if (type === 'meal.put' || type === 'plan.fill') toast(`${message}: ${refusedBecause(code, type, args)}`, { duration: SAID_MS, refusal: true });
+  else if (type === 'meal.put' || type === 'plan.fill' || type.startsWith('eaten.')) toast(`${message}: ${refusedBecause(code, type, args)}`, { duration: SAID_MS, refusal: true });
 }
 
 function render() {

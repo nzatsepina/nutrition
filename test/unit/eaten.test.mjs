@@ -96,6 +96,22 @@ test('no Undo where there was nothing, or only a plain tick', async () => {
   }
 });
 
+test('newly typed food has no size chosen, and cannot be saved until one is', async () => {
+  const source = await open();
+  openMeal(PAST, 'main');
+  press('Other');
+  type('cur');
+  assert.deepEqual(['Small', 'Medium', 'Large'].filter((s) => button(s).getAttribute('aria-checked') === 'true'), []);
+  assert.equal(button('Save').disabled, true);
+  press('Large');
+  type('curry');
+  assert.equal(button('Large').getAttribute('aria-checked'), 'true');
+  assert.equal(button('Save').disabled, false);
+  type('');
+  assert.equal(button('Save').disabled, true);
+  assert.equal(sent(source).length, 0);
+});
+
 test('a typed name is no longer than a dish name may be', async () => {
   await open();
   openExtra(PAST, null);

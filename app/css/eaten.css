@@ -18,7 +18,14 @@
 .eat-fold .eat-list, .eat-fold .eat-note { margin-top: var(--s3); }
 .eat-size { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: 4px; }
 
-.eat-list { max-height: 232px; overflow-y: auto; }
+.eat-form { --eat-else: min(21rem, 38dvh); --eat-amount: 5.25rem; }
+.eat-else { display: flex; flex-direction: column; height: var(--eat-else); transition: height .25s var(--ease-push); }
+.eat-else.picked { height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); }
+.eat-else > * { flex: none; }
+.eat-else > .eat-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.eat-portion { height: var(--eat-amount); }
+/* The thumb of a control with nothing chosen would sit under its first choice. */
+.eat-size .seg:not(:has([aria-checked="true"])) .seg-thumb { opacity: 0; }
 .eat-pick { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 48px; padding: var(--s2) 0; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .eat-pick:last-child { border: 0; }
 .eat-pick small { color: var(--ink-2); white-space: nowrap; font-size: var(--fs-sm); }
@@ -27,5 +34,5 @@
 .eat-tick { display: flex; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .eat-fold { transition: none; }
+  .eat-fold, .eat-else { transition: none; }
 }

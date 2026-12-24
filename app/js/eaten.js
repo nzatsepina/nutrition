@@ -65,7 +65,7 @@ function show(date, slot, id) {
   const ways = [planAtOpen && { value: 'as', label: 'Ate it' }, { value: 'else', label: 'Other' }, { value: 'skip', label: 'Skipped' }].filter(Boolean);
   const modes = control(ways, mode, 'What you ate', (v) => { mode = v; });
   const whom = control([{ value: 'me', label: 'Just me' }, { value: 'all', label: 'Everyone' }], who, 'For whom', (v) => { who = v; });
-  const size = control(SIZES, (other && !first.dish && SIZE_OF[first.food.kcal]) || 'medium', 'Size');
+  const size = control(SIZES, (other && !first.dish && SIZE_OF[first.food.kcal]) || '', 'Size');
   const portion = control(PORTIONS, first?.portion ?? 1, 'My portion');
   const sizeName = h('span.label');
   const input = h('input.input', {
@@ -80,8 +80,10 @@ function show(date, slot, id) {
 
   const whomFold = fold(whom);
   const sizeFold = fold(h('div.eat-size', sizeName, size));
-  const elseFold = fold(input, sizeFold, list, none);
-  const portionFold = fold(h('div.eat-size', h('span.label', 'My portion'), portion));
+  // A fixed height, so that the sheet and the search box hold still while matches come and go.
+  const elseBox = h('div.eat-else', input, list, none, sizeFold);
+  const elseFold = fold(elseBox);
+  const portionFold = fold(h('div.eat-size.eat-portion', h('span.label', 'My portion'), portion));
   modes.hidden = !slot || when === 'ahead';
 
   const buttons = new Map(); // dish id -> its row in the list, built once
@@ -141,10 +143,11 @@ function show(date, slot, id) {
     unfold(elseFold, mode === 'else');
     unfold(sizeFold, !picked && !!typed && !all);
     unfold(portionFold, !all && (mode === 'as' || (mode === 'else' && !!picked)));
+    elseBox.classList.toggle('picked', !all && !!picked); // gives up the room the portion takes below
     drop.hidden = !record;
     drop.textContent = !slot ? 'Remove' : meal.plan ? 'Back to the plan' : 'Clear';
     save.textContent = !slot && !id ? 'Add' : all ? 'Change the plan' : 'Save';
-    save.disabled = mode === 'else' && !picked && (all || !typed);
+    save.disabled = mode === 'else' && !picked && (all || !typed || !size.value);
   }
 
   const leave = () => {

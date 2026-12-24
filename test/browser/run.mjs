@@ -18,6 +18,7 @@ const inDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString()
 const SCREENS = [
   ['', 'Week so far'], ['#empty', 'Plan the week'], ['#offline', 'Offline'], ['#error', 'Try again'],
   [`#day/${inDays(MONDAY, 4)}`, 'Friday'], [`#day/${inDays(MONDAY, 7)}`, 'Plan the week'],
+  [`#day/${TODAY}`, 'still planned'], [`#day/${inDays(TODAY, -1)}`, 'Rough estimate'], [`#day/${inDays(TODAY, -2)}`, 'Tick all'],
   ['#dish/oats', 'Oat porridge'], [`#vitamins/${TODAY}`, 'Vitamins and minerals'],
   ['#dishes', 'Estimated'], ['#dishes?state=empty', 'No dishes'], ['#dish-new', 'Add a dish'],
   ['#dish-edit/oats', 'Edit dish'], ['#dish-day/oats', 'Add to the week'], ['#goals?state=nogoals', 'Daily targets'],

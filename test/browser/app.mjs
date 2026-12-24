@@ -52,8 +52,8 @@ async function household({ chrome, binary, root, folder }) {
       return (await res.json()).snapshot;
     },
 
-    async page(hash = '', { email = ALEX, size = PHONE } = {}) {
-      const page = await chrome.newPage({ ...size, headers: { 'Dev-Email': email }, apart: true });
+    async page(hash = '', { email = ALEX, size = PHONE, dark } = {}) {
+      const page = await chrome.newPage({ ...size, dark, headers: { 'Dev-Email': email }, apart: true });
       pages.push(page);
       await load(page, `${home.address}/${hash}`);
       return page;
@@ -555,6 +555,250 @@ async function manyDishes(home) {
   await sees(page, 'Food 137');
 }
 
+/* ---------- what was eaten ---------- */
+
+const addDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString().slice(0, 10);
+
+// The household's zone is held at UTC, so that its today does not hang on where the tests run.
+async function planned(home, meals, daysAgo = 0) {
+  await home.send('me.profile', { timeZone: 'UTC' });
+  const date = addDays((await home.state()).today, -daysAgo);
+  for (const [slot, name, kcal] of meals) {
+    await home.send('dish.create', { id: slot, name, kcal });
+    await home.send('meal.put', { date, slot, dish: slot, was: null });
+  }
+  return date;
+}
+
+const rowOf = (name) => the('#sheet .bd-meal', name);
+const marked = (page, name) => page.run(`${rowOf(name)}.querySelector('.bd-mark').getAttribute('aria-pressed')`);
+const tick = (page, name) => press(page, '#sheet button.bd-mark', name);
+const rowSays = (page, name, words) => sees(page, words, rowOf(name));
+const rowSaved = (page, name) => page.until(`!${rowOf(name)}.innerText.includes('Not saved')`, `${name} to be saved`, 45000);
+const summary = (page, words) => sees(page, words, `document.querySelector('#hero')`);
+const totals = (page, words) => sees(page, words, `document.querySelector('#sheet .bd-totals')`);
+// Where the calories' bar and the day's column are heading, whatever they are passing through now.
+const filled = (page) => page.run(`[
+  ...[...document.querySelector('#sheet .bd-tot .track')?.children ?? []].map((el) => parseFloat(el.style.width)),
+  parseFloat(document.querySelector('#hero .bd-col[aria-current] .bd-bar').style.getPropertyValue('--eat')),
+]`);
+const records = async (home, email) => (await home.state(email)).eaten;
+const recorded = async (home, email) => (await records(home, email)).map((r) => [r.name, r.state, r.portion]).sort();
+
+// Picks another dish in the sheet of a meal, for oneself or for everyone.
+async function swap(page, meal, dish, everyone) {
+  await press(page, '#sheet button.bd-edit', meal);
+  await press(page, '#layer .bsheet [role=radio]', 'Other');
+  if (everyone) await press(page, '#layer .bsheet [role=radio]', 'Everyone');
+  await press(page, '#layer .bsheet .eat-pick', dish);
+  await press(page, '#layer .bsheet button.primary', everyone ? 'Change the plan' : 'Save');
+  await page.until(`!${SHEET}`, 'the sheet to close');
+}
+
+async function addExtra(page, name) {
+  await press(page, '#sheet button', 'Something extra');
+  await fill(page, '#layer .bsheet input[aria-label="What it was"]', name);
+  await press(page, '#layer .bsheet button.primary', 'Add');
+  await page.until(`!${SHEET}`, 'the sheet to close');
+}
+
+// Holds what the page sends before the server hears it, until the function given back is called.
+async function holdSaving(page) {
+  const held = [];
+  const listen = (m) => {
+    if (m.sessionId === page.sessionId && m.method === 'Fetch.requestPaused') held.push(m.params.requestId);
+  };
+  page.browser.listeners.add(listen);
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/commands', requestStage: 'Request' }] });
+  return async () => {
+    page.browser.listeners.delete(listen);
+    // One the page has since given up, as by loading again, is no longer there to let go.
+    for (const requestId of held) await page.send('Fetch.continueRequest', { requestId }).catch(() => {});
+    await page.send('Fetch.disable');
+  };
+}
+
+async function partOfToday(home) {
+  const today = await planned(home, [['breakfast', 'Morning oats', 300], ['main', 'Big stew', 900], ['other', 'Small soup', 200]]);
+  await home.send('dish.create', { id: 'noodles', name: 'Noodle cup', kcal: 500 });
+  const page = await home.page(`#day/${today}`);
+  await summary(page, '0 of 1 days ticked');
+
+  await tick(page, 'Morning oats');
+  await swap(page, 'Small soup', 'Noodle cup');
+  await rowSays(page, 'Noodle cup', 'Planned: Small soup');
+  await totals(page, '900 still planned');
+  await summary(page, '0 of 1 days ticked');
+  assert.equal(await marked(page, 'Big stew'), 'false');
+  const part = await filled(page);
+  assert.ok(part.every((width) => width > 0 && width < 100), `eaten, planned and the day's bar: ${q(part)}`);
+
+  await tick(page, 'Big stew');
+  await summary(page, '1 of 1 days ticked');
+  await summary(page, '1,700');
+  await totals(page, 'The plan was 1,400 kcal, so 300 more');
+  assert.deepEqual(await filled(page), [100, 0, 100]);
+  await comes(() => recorded(home), [['Big stew', 'eaten', 1], ['Morning oats', 'eaten', 1], ['Noodle cup', 'eaten', 1]]);
+  assert.equal(mealOn(await home.state(), today, 'other'), 'other', 'one person\'s swap changed the plan');
+}
+
+async function tickAllAndUndo(home) {
+  const day = await planned(home, [['breakfast', 'Morning oats', 400], ['main', 'Big stew', 600]], 7);
+  const page = await home.page(`#day/${day}`);
+  await summary(page, '0 of 1 days ticked');
+  await totals(page, '1,000 not ticked');
+
+  await press(page, '#sheet button', 'Tick all');
+  await summary(page, '1 of 1 days ticked');
+  await summary(page, '1,000');
+  await comes(async () => (await records(home)).length, 2);
+
+  await press(page, '.toast button', 'Undo');
+  await summary(page, '0 of 1 days ticked');
+  await totals(page, '1,000 not ticked');
+  await comes(() => records(home), []);
+}
+
+async function halfAndExtra(home) {
+  const today = await planned(home, [['breakfast', 'Morning oats', 400], ['main', 'Big stew', 600]]);
+  const page = await home.page(`#day/${today}`);
+  await press(page, '#sheet button.bd-edit', 'Big stew');
+  await press(page, '#layer .bsheet [role=radio]', '½');
+  await press(page, '#layer .bsheet button.primary', 'Save');
+  await page.until(`!${SHEET}`, 'the sheet to close');
+  await addExtra(page, 'Toffee');
+
+  await totals(page, '900 kcal');
+  await totals(page, '400 still planned');
+  await totals(page, 'The plan was 1,000 kcal, so 300 more');
+  await rowSays(page, 'Toffee', 'Rough estimate');
+  await comes(() => recorded(home), [['Big stew', 'eaten', 0.5], ['Toffee', 'eaten', 1]]);
+}
+
+async function savedLater(home) {
+  const today = await planned(home, [['breakfast', 'Morning oats', 300], ['main', 'Big stew', 600]]);
+  const page = await home.page(`#day/${today}`);
+  await rowSays(page, 'Morning oats', 'kcal');
+
+  await home.stop();
+  await sees(page, 'Offline', 'document.body');
+  await tick(page, 'Morning oats');
+  await rowSays(page, 'Morning oats', 'Not saved');
+
+  // Nothing gets through until the page has been loaded again, so what it then shows it has kept itself.
+  let release = await holdSaving(page);
+  await home.start();
+  // An address it was not loaded from, or the move would be one within the page.
+  await load(page, `${home.address}/?again#day/${today}`);
+  await rowSays(page, 'Morning oats', 'Not saved');
+  assert.equal(await marked(page, 'Morning oats'), 'true');
+  assert.deepEqual(await records(home), [], 'saved while held');
+  await release();
+  await rowSaved(page, 'Morning oats');
+  await comes(() => recorded(home), [['Morning oats', 'eaten', 1]]);
+
+  release = await holdSaving(page);
+  await tick(page, 'Big stew');
+  await rowSays(page, 'Big stew', 'Not saved');
+  await page.run(`new MutationObserver(() => { if (!${rowOf('Big stew')}?.innerText.includes('Not saved')) window.looked = true; })
+    .observe(document.querySelector('#sheet'), { subtree: true, childList: true, characterData: true })`);
+  // Word from the server draws the page again, with the mark still on its way.
+  await home.send('dish.create', { id: 'late', name: 'Late soup', kcal: 100 });
+  await home.send('meal.put', { date: today, slot: 'other', dish: 'late', was: null });
+  await rowSays(page, 'Late soup', 'kcal');
+  assert.ok(!(await page.run('window.looked')), 'an unsaved mark looked saved');
+  assert.equal((await records(home)).length, 1, 'saved while held');
+  await release();
+  await rowSaved(page, 'Big stew');
+  await comes(async () => (await records(home)).length, 2);
+}
+
+async function onlyMine(home) {
+  const today = await planned(home, [['breakfast', 'Morning oats', 300], ['main', 'Big stew', 600], ['other', 'Small soup', 200]]);
+  await home.send('dish.create', { id: 'noodles', name: 'Noodle cup', kcal: 500 });
+  await home.send('dish.create', { id: 'pie', name: 'Fish pie', kcal: 700 });
+  const sam = await home.page(`#day/${today}`, { email: SAM });
+  const alex = await home.page(`#day/${today}`);
+
+  await tick(alex, 'Morning oats');
+  await swap(alex, 'Big stew', 'Noodle cup');
+  await addExtra(alex, 'Secret toffee');
+  await comes(async () => (await records(home)).length, 3);
+  assert.equal(mealOn(await home.state(), today, 'main'), 'main', 'a record changed the plan');
+  await swap(alex, 'Small soup', 'Fish pie', true);
+
+  // The plan changed after the records were made, so a page that shows it has heard everything up to then.
+  await rowSays(sam, 'Fish pie', 'kcal');
+  await rowSays(alex, 'Fish pie', 'kcal');
+  assert.equal(await sam.run(`document.querySelectorAll('#sheet .bd-mark[aria-pressed=true]').length`), 0, 'a mark of another person');
+  const shown = await sam.run('document.body.textContent');
+  for (const theirs of ['Secret toffee', 'Noodle cup']) assert.ok(!shown.includes(theirs), `Sam's page shows ${theirs}`);
+  // The answer to Sam's own change carries the household as Sam gets it.
+  const sent = await home.send('shop.add', { name: 'Salt', amount: '1', list: 'delivery' }, SAM);
+  for (const got of [sent, await home.state(SAM)]) {
+    assert.deepEqual(got.eaten, []);
+    assert.ok(!q(got).includes('Secret toffee'), 'Sam is sent what Alex ate');
+  }
+  assert.equal(mealOn(sent, today, 'other'), 'pie');
+  assert.equal((await records(home)).length, 3);
+}
+
+// Presses Tab until what has the focus is the control that says the words.
+async function tabTo(page, words) {
+  for (let i = 0; i < 60; i++) {
+    await page.key('Tab');
+    const says = await page.run(`(document.activeElement.getAttribute('aria-label') ?? '') + ' ' + document.activeElement.textContent`);
+    if (says.includes(words)) return;
+  }
+  assert.fail(`Tab never reached "${words}"`);
+}
+
+async function keysWeeksAndSizes(home) {
+  const today = await planned(home, [['breakfast', 'Morning oats', 300], ['main', 'Big stew', 600]]);
+  const page = await home.page(`#day/${today}`);
+  const inSheet = () => page.until(`${SHEET}?.contains(document.activeElement)`, 'the focus in the sheet');
+
+  await aim(page, '#sheet button.bd-edit', 'Big stew');
+  await tabTo(page, 'Change Big stew');
+  await page.key('Enter');
+  await inSheet();
+  await tabTo(page, 'Skipped');
+  await page.key(' ');
+  await tabTo(page, 'Save');
+  await page.key('Enter');
+  await page.until(`!${SHEET}`, 'the sheet to close');
+  await rowSays(page, 'Big stew', 'Skipped');
+  await comes(() => recorded(home), [['Big stew', 'skipped', 1]]);
+
+  await page.until(`document.activeElement.getAttribute('aria-label') === 'Change Big stew'`, 'the focus back on the pencil');
+  await page.key('Enter');
+  await inSheet();
+  await page.key('Escape');
+  await page.until(`!${SHEET}`, 'the sheet to close');
+
+  // A week back is last week, whichever day this is.
+  for (let ago = 1; ago <= 7; ago++) {
+    await press(page, '#sheet button[aria-label="Previous day"]');
+    await page.until(`location.hash === '#day/${addDays(today, -ago)}'`, `${ago} days back`);
+  }
+  await summary(page, 'Week of');
+
+  for (const size of [PHONE, LAPTOP]) {
+    for (const dark of [false, true]) {
+      const where = `${size.width} wide, ${dark ? 'dark' : 'light'}`;
+      const other = await home.page(`#day/${today}`, { size, dark });
+      const fits = () => other.run(`[document.documentElement, document.querySelector('#sheet'), ${SHEET}?.querySelector('.bsheet-body')]
+        .every((el) => !el || el.scrollWidth <= el.clientWidth)`);
+      await totals(other, 'still planned');
+      assert.ok(await fits(), `the day scrolls sideways, ${where}`);
+      await press(other, '#sheet button.bd-edit', 'Morning oats');
+      await press(other, '#layer .bsheet [role=radio]', 'Other');
+      await still(other);
+      assert.ok(await fits(), `the sheet scrolls sideways, ${where}`);
+    }
+  }
+}
+
 // The scenarios of one group share a household, each with dishes and meals of its own.
 const GROUPS = [
   [
@@ -569,6 +813,12 @@ const GROUPS = [
   [["the header's buttons work beside an open page on a laptop", headerBesidePage]],
   [['with the server gone nothing moves, and a change is saved once later', serverGoneAway, /net::ERR_/]],
   [['300 dishes are listed, searched and opened', manyDishes]],
+  [["today part marked fills the bar and waits for the last meal to be averaged", partOfToday]],
+  [['a past day joins the average with Tick all and leaves it with Undo', tickAllAndUndo]],
+  [['half a portion and a typed extra are counted against the plan', halfAndExtra]],
+  [['a mark not yet saved says so, is kept over a reload and saves by itself', savedLater, /net::ERR_/]],
+  [['what one person ate stays theirs, and Everyone changes the plan for both', onlyMine]],
+  [['meals are recorded by keyboard, last week is reached and every size fits', keysWeeksAndSizes]],
 ];
 
 export async function runScenarios(tools) {

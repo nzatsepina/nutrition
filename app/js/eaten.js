@@ -15,6 +15,9 @@ function mealName(date, slot) {
   return [0, 6].includes(new Date(date).getUTCDay()) ? 'Evening' : 'Midday';
 }
 
+// What "Ate it" would record: the record may hold no planned dish, while the plan has one by now.
+const plannedFor = (meal) => meal.planned ?? (meal.plan ? { dish: meal.plan, name: store.dishOf(meal.plan)?.name } : null);
+
 const plainTick = (r) => r.state === 'eaten' && !!r.dish && r.dish === r.planned?.dish && r.portion === 1;
 
 export const openMeal = (date, slot) => show(date, slot, null);
@@ -31,7 +34,8 @@ function show(date, slot, id) {
   // A day ahead is not recorded, and one too far back no longer is.
   if (when === 'ahead' ? !row()?.plan : !open || (slot ? !row() : id && !first)) return;
 
-  const other = first && (first.state === 'eaten' && (!slot || first.dish !== first.planned?.dish));
+  const planAtOpen = slot ? plannedFor(row()) : null;
+  const other = first && (first.state === 'eaten' && (!slot || first.dish !== planAtOpen?.dish));
   let mode = !slot || when === 'ahead' ? 'else' : first?.state === 'skipped' ? 'skip' : other ? 'else' : 'as';
   let picked = other ? first.dish : null;
   let who = 'me';
@@ -48,7 +52,9 @@ function show(date, slot, id) {
   const unfold = (el, on) => el.classList.toggle('off', !on);
 
   const planned = h('p.eat-note');
-  const modes = control([{ value: 'as', label: 'Ate it' }, { value: 'else', label: 'Other' }, { value: 'skip', label: 'Skipped' }], mode, 'What you ate', (v) => { mode = v; });
+  // With nothing planned there is no "it" to have eaten.
+  const ways = [planAtOpen && { value: 'as', label: 'Ate it' }, { value: 'else', label: 'Other' }, { value: 'skip', label: 'Skipped' }].filter(Boolean);
+  const modes = control(ways, mode, 'What you ate', (v) => { mode = v; });
   const whom = control([{ value: 'me', label: 'Just me' }, { value: 'all', label: 'Everyone' }], who, 'For whom', (v) => { who = v; });
   const size = control(SIZES, (other && !first.dish && SIZE_OF[first.food.kcal]) || 'medium', 'Size');
   const portion = control(PORTIONS, first?.portion ?? 1, 'My portion');
@@ -61,14 +67,13 @@ function show(date, slot, id) {
   const list = h('div.eat-list');
   const none = h('p.eat-note', 'No dish by that name');
   const save = h('button.btn.primary.block', { type: 'button', onclick: () => submit() });
-  const drop = h('button.btn.quiet.block', { type: 'button', onclick: () => remove() }, slot ? 'Back to the plan' : 'Remove');
+  const drop = h('button.btn.quiet.block', { type: 'button', onclick: () => remove() });
 
   const whomFold = fold(whom);
   const sizeFold = fold(h('div.eat-size', sizeName, size));
   const elseFold = fold(input, sizeFold, list, none);
   const portionFold = fold(h('div.eat-size', h('span.label', 'My portion'), portion));
   modes.hidden = !slot || when === 'ahead';
-  planned.hidden = !slot;
 
   const buttons = new Map(); // dish id -> its row in the list, built once
   function dishButton(d) {
@@ -92,7 +97,7 @@ function show(date, slot, id) {
 
   // The dishes to choose from. The planned one is "Ate it", so it is not something else.
   function choices(record) {
-    const without = !slot ? null : shared() ? row()?.plan : row()?.planned?.dish;
+    const without = !slot ? null : shared() ? row()?.plan : row() && plannedFor(row())?.dish;
     const dishes = store.getState().snapshot.dishes.filter((d) => !d.removed && d.id !== without);
     // A recorded dish stays on offer after it has left the menu.
     if (record?.dish && record.dish !== without && !dishes.some((d) => d.id === record.dish)) {
@@ -108,7 +113,9 @@ function show(date, slot, id) {
     const meal = slot && row();
     // Taken away on another screen while this one was open.
     if (slot ? !meal : id && !record) return sheet?.close();
-    if (slot) planned.textContent = `Planned: ${meal.planned?.name ?? ''}`;
+    const was = slot ? plannedFor(meal) : null;
+    planned.textContent = was ? `Planned: ${was.name}` : '';
+    planned.hidden = !was;
     const offered = !!slot && day().when === 'today' && !record && !!meal.plan;
     unfold(whomFold, offered && mode === 'else');
     const all = shared();
@@ -126,6 +133,7 @@ function show(date, slot, id) {
     unfold(sizeFold, !picked && !!typed && !all);
     unfold(portionFold, !all && (mode === 'as' || (mode === 'else' && !!picked)));
     drop.hidden = !record;
+    drop.textContent = !slot ? 'Remove' : meal.plan ? 'Back to the plan' : 'Clear';
     save.textContent = !slot && !id ? 'Add' : all ? 'Change the plan' : 'Save';
     save.disabled = mode === 'else' && !picked && (all || !typed);
   }
@@ -168,7 +176,7 @@ function show(date, slot, id) {
   }
 
   function remove() {
-    if (slot) done(() => store.clearMeal(date, slot), 'Back to the plan');
+    if (slot) done(() => store.clearMeal(date, slot), row()?.plan ? 'Back to the plan' : 'Cleared');
     else done(() => store.removeExtra(id), 'Removed');
   }
 

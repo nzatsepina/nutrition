@@ -221,3 +221,36 @@ test('a record of a dish since removed keeps it picked, with its own figures', a
   press('Save');
   assert.deepEqual([sent(source)[0].args.dish, sent(source)[0].args.food.kcal], ['d-toast-old', 780]);
 });
+
+test('a record where nothing is planned can be resized, skipped and cleared, with no word of a plan', async () => {
+  const unplanned = async (over) => {
+    const source = await open((s) => {
+      s.days.find((d) => d.date === TODAY).meals = [];
+      s.eaten = [record({ planned: null, ...over })];
+    });
+    openMeal(TODAY, 'main');
+    assert.doesNotMatch(sheet().textContent, /Planned|the plan/);
+    assert.equal(button('Ate it'), undefined);
+    return source;
+  };
+
+  let source = await unplanned();
+  press('2');
+  press('Save');
+  assert.deepEqual([sent(source)[0].args.dish, sent(source)[0].args.portion, sent(source)[0].args.planned], ['d-plov', 2, null]);
+
+  source = await unplanned();
+  press('Skipped');
+  press('Save');
+  assert.equal(sent(source)[0].args.state, 'skipped');
+
+  source = await unplanned({ state: 'skipped', dish: null, name: '', food: null });
+  press('Other');
+  pick('Borscht');
+  press('Save');
+  assert.equal(sent(source)[0].args.dish, 'd-borscht');
+
+  source = await unplanned();
+  press('Clear');
+  assert.equal(sent(source)[0].type, 'eaten.remove');
+});

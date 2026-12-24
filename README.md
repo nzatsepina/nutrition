@@ -1,8 +1,8 @@
 # nutrition
 
 A household meal planner you run yourself: a week of meals against each person's own targets, dishes, a
-shopping list that works itself out, and what is in the kitchen. Use it on a phone or a computer, or by talking to
-Claude.
+shopping list that works itself out, and what is in the kitchen. Each person can also record what they really ate:
+only they see it, and their weekly figures come from it. Use it on a phone or a computer, or by talking to Claude.
 
 ```
 browser -> Cloudflare Access -> cloudflared tunnel -> nginx -> 127.0.0.1:8090 -> nutrition

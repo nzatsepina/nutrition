@@ -129,6 +129,17 @@ test('newly typed food has no size chosen, and cannot be saved until one is', as
   assert.equal(sent(source).length, 0);
 });
 
+test('Enter on typed words with no size chosen leaves the box', async () => {
+  const source = await open();
+  openExtra(PAST, null);
+  const input = sheet().querySelector('input');
+  input.focus();
+  type('cake');
+  for (const fn of input.listeners.keydown) fn({ key: 'Enter', preventDefault() {} });
+  assert.notEqual(document.activeElement, input);
+  assert.equal(sent(source).length, 0);
+});
+
 test('a size does not carry over to words that replace the ones it was chosen for', async () => {
   await open();
   openExtra(PAST, null);

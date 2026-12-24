@@ -88,7 +88,13 @@ function show(date, slot, id) {
     onclick: () => seek(), // a box that kept the focus through a pick gives no focus event
     onbeforeinput: () => { if (input.selectionStart === 0 && input.selectionEnd === input.value.length) forgetSize(); },
     oninput: () => { picked = null; searching = true; if (!input.value.trim()) forgetSize(); draw(); },
-    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!save.disabled) submit(); } },
+    onkeydown: (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (!save.disabled) submit();
+      // No size yet: left in the box, a phone's keyboard would stay up over the sizes.
+      else if (input.value.trim() && !size.value) sheet.el.focus({ preventScroll: true });
+    },
   });
   const seek = () => { searching = true; draw(); };
   const list = h('div.eat-list');

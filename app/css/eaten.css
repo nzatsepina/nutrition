@@ -18,12 +18,16 @@
 .eat-fold .eat-list, .eat-fold .eat-note { margin-top: var(--s3); }
 .eat-size { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: 4px; }
 
-.eat-form { --eat-else: min(21rem, 38dvh); --eat-amount: 5.25rem; }
-.eat-else { display: flex; flex-direction: column; height: var(--eat-else); transition: height .25s var(--ease-push); }
-.eat-else.picked { height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); }
+.eat-form { --eat-else: 19.5rem; --eat-amount: 5.25rem; }
+.eat-else { display: flex; flex-direction: column; min-height: var(--eat-else); max-height: var(--eat-else); transition: min-height .25s var(--ease-push), max-height .25s var(--ease-push); }
+.eat-else.picked { min-height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); max-height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); }
+.eat-else.rest { min-height: 0; }
 .eat-else > * { flex: none; }
 .eat-else > .eat-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-.eat-portion { height: var(--eat-amount); }
+/* Two rows and a part of the third, so that the list is seen to go on. */
+.eat-else > .eat-list.long { min-height: 9.5rem; padding-bottom: 32px; scroll-padding-bottom: 40px; mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
+/* Held to what the search area gives up, only while that area is tall; at rest it takes its own height. */
+.eat-form:has(.eat-else.picked:not(.rest)) .eat-portion { height: var(--eat-amount); }
 /* The thumb of a control with nothing chosen would sit under its first choice. */
 .eat-size .seg:not(:has([aria-checked="true"])) .seg-thumb { opacity: 0; }
 .eat-pick { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 48px; padding: var(--s2) 0; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

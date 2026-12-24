@@ -73,22 +73,32 @@ function show(date, slot, id) {
   const ways = [planAtOpen && { value: 'as', label: 'Ate it' }, { value: 'else', label: 'Other' }, { value: 'skip', label: 'Skipped' }].filter(Boolean);
   const modes = control(ways, mode, 'What you ate', (v) => { mode = v; });
   const whom = control([{ value: 'me', label: 'Just me' }, { value: 'all', label: 'Everyone' }], who, 'For whom', (v) => { who = v; });
-  const size = control(SIZES, (other && !first.dish && SIZE_OF[first.food.kcal]) || '', 'Size');
+  const sizeBox = h('div');
+  let size;
+  const newSize = (value) => sizeBox.replaceChildren(size = control(SIZES, value, 'Size'));
+  newSize((other && !first.dish && SIZE_OF[first.food.kcal]) || '');
+  // A size was chosen for the words then in the box, and a control cannot be put back to none chosen.
+  const forgetSize = () => { if (size.value) newSize(''); };
+  let searching = false; // back in the search box since the last dish was picked
   const portion = control(PORTIONS, first?.portion ?? 1, 'My portion');
   const sizeName = h('span.label');
   const input = h('input.input', {
     value: other && !first.dish ? first.name : '', maxlength: LIMITS.name, autocomplete: 'off', 'aria-label': 'What it was',
-    oninput: () => { picked = null; draw(); },
+    onfocus: () => seek(),
+    onclick: () => seek(), // a box that kept the focus through a pick gives no focus event
+    onbeforeinput: () => { if (input.selectionStart === 0 && input.selectionEnd === input.value.length) forgetSize(); },
+    oninput: () => { picked = null; searching = true; if (!input.value.trim()) forgetSize(); draw(); },
     onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!save.disabled) submit(); } },
   });
+  const seek = () => { searching = true; draw(); };
   const list = h('div.eat-list');
   const none = h('p.eat-note', 'No dish by that name');
   const save = h('button.btn.primary.block', { type: 'button', onclick: () => submit() });
   const drop = h('button.btn.quiet.block', { type: 'button', onclick: () => remove() });
 
   const whomFold = fold(whom);
-  const sizeFold = fold(h('div.eat-size', sizeName, size));
-  // A fixed height, so that the sheet and the search box hold still while matches come and go.
+  const sizeFold = fold(h('div.eat-size', sizeName, sizeBox));
+  // A fixed height while searching, so that the search box holds still as matches come and go.
   const elseBox = h('div.eat-else', input, list, none, sizeFold);
   const elseFold = fold(elseBox);
   const portionFold = fold(h('div.eat-size.eat-portion', h('span.label', 'My portion'), portion));
@@ -100,7 +110,13 @@ function show(date, slot, id) {
       const name = h('span');
       const kcal = h('small');
       const tick = h('span.eat-tick', icon('check'));
-      const el = h('button.eat-pick', { type: 'button', onclick: () => { picked = picked === d.id ? null : d.id; draw(); } }, name, kcal, tick);
+      const el = h('button.eat-pick', { type: 'button', onclick: () => {
+        picked = picked === d.id ? null : d.id;
+        searching = false;
+        // Typing into a box left focused would otherwise start in the folded layout.
+        if (document.activeElement === input) sheet.el.focus({ preventScroll: true });
+        draw();
+      } }, name, kcal, tick);
       buttons.set(d.id, { el, name, kcal, tick });
     }
     const b = buttons.get(d.id);
@@ -147,11 +163,13 @@ function show(date, slot, id) {
     sizeName.textContent = `“${typed}”, about how big`;
     reconcile(list, found.map(dishButton));
     list.hidden = !found.length;
+    list.classList.toggle('long', found.length > 2);
     none.hidden = !all || !!found.length;
     unfold(elseFold, mode === 'else');
     unfold(sizeFold, !picked && !!typed && !all);
     unfold(portionFold, !all && (mode === 'as' || (mode === 'else' && !!picked)));
     elseBox.classList.toggle('picked', !all && !!picked); // gives up the room the portion takes below
+    elseBox.classList.toggle('rest', !!picked && !searching);
     drop.hidden = !record;
     drop.textContent = !slot ? 'Remove' : meal.plan ? 'Back to the plan' : 'Clear';
     save.textContent = !slot && !id ? 'Add' : all ? 'Change the plan' : 'Save';

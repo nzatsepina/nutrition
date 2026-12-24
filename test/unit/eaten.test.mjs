@@ -118,6 +118,29 @@ test('newly typed food has no size chosen, and cannot be saved until one is', as
   assert.equal(sent(source).length, 0);
 });
 
+test('a size does not carry over to words that replace the ones it was chosen for', async () => {
+  await open();
+  openExtra(PAST, null);
+  const input = sheet().querySelector('input');
+  const chosen = () => ['Small', 'Medium', 'Large'].filter((s) => button(s).getAttribute('aria-checked') === 'true');
+  const replaced = [
+    () => { type(''); type('apple'); },
+    () => { // all of it selected and typed over, so the box is never seen empty
+      Object.assign(input, { selectionStart: 0, selectionEnd: input.value.length });
+      for (const fn of input.listeners.beforeinput ?? []) fn({ target: input });
+      type('apple');
+    },
+  ];
+  for (const replace of replaced) {
+    Object.assign(input, { selectionStart: 4, selectionEnd: 4 });
+    type('cake');
+    press('Large');
+    replace();
+    assert.deepEqual(chosen(), []);
+    assert.equal(button('Add').disabled, true);
+  }
+});
+
 test('a typed name is no longer than a dish name may be', async () => {
   await open();
   openExtra(PAST, null);

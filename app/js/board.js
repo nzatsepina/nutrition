@@ -2,11 +2,13 @@
 import { h, icon, leavePages, setHero, shell, toast, topRoute } from './kit.js';
 import { WEEKDAYS } from './data.js';
 import * as store from './store.js';
+import { openExtra, openMeal } from './eaten.js';
 
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const dateOf = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const dayNumber = (iso) => Number(iso.slice(8));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const addDays = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
 const isWeekend = (iso) => [0, 6].includes(new Date(iso).getUTCDay());
 
 // Routes carry the state flag along, so moving between screens never restarts the state.
@@ -97,30 +99,6 @@ function place(parent, nodes) {
   });
 }
 
-/* ---------- figures ---------- */
-
-const NUTRIENTS = ['kcal', 'proteinG', 'fibreG'];
-
-// A day's totals for one portion of each meal; null where no dish on it gives the figure.
-function totals(day) {
-  const sum = store.dayTotals(day.date);
-  const known = day.meals.map((m) => store.mealNutrition(m));
-  return Object.fromEntries(NUTRIENTS.map((k) => [k, known.some((n) => n[k] != null) ? sum[k] : null]));
-}
-
-// Mean per day over the days reached (today included) that have a plan; days still to come are not
-// shortfalls. A week that is wholly ahead has only its plan to go by.
-function weekAverage(days) {
-  const ahead = days[0].date > store.today();
-  const counted = days.filter((d) => d.meals.length && (ahead || d.date <= store.today())).map(totals);
-  if (!counted.length) return null;
-  const mean = (k) => {
-    const values = counted.map((t) => t[k]).filter((v) => v != null);
-    return values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
-  };
-  return { ...Object.fromEntries(NUTRIENTS.map((k) => [k, mean(k)])), days: counted.length };
-}
-
 /* ---------- header ---------- */
 
 function stat(label, value, target, unit, loading) {
@@ -171,7 +149,10 @@ function drawColumn(col, c) {
   if (c.shown) col.el.setAttribute('aria-current', 'true');
   else col.el.removeAttribute('aria-current');
   if (c.bar && !col.bar) col.bar = h('i');
-  if (col.bar) col.bar.className = `bd-bar ${c.bar}`;
+  if (col.bar) {
+    col.bar.className = `bd-bar ${c.bar}`;
+    col.bar.style.setProperty('--eat', c.eat);
+  }
   col.value.textContent = c.value;
   place(col.plot, [c.value && col.value, c.bar && col.bar].filter(Boolean));
   col.wd.textContent = c.weekday[0];
@@ -182,7 +163,8 @@ function drawColumn(col, c) {
 function drawChart(st, v, target) {
   chart ??= buildChart();
   const ready = st.ready.plan === true;
-  const kcal = v.days.map((d) => (d.meals.length ? totals(d).kcal : null));
+  const days = v.days.map((d) => (ready && d.date ? store.eatenDay(d.date) : null));
+  const kcal = days.map((d) => d?.total.kcal ?? null);
   const planned = kcal.some(Boolean);
   // With no target the bars are measured against the fullest day.
   const scale = target ?? Math.max(1, ...kcal);
@@ -191,7 +173,7 @@ function drawChart(st, v, target) {
   chart.line.hidden = !target;
   v.days.forEach((d, i) => {
     const shown = d === v.day;
-    const full = ready && !!kcal[i];
+    const full = !!kcal[i];
     drawColumn(chart.cols[i], {
       date: d.date,
       weekday: d.weekday,
@@ -199,7 +181,8 @@ function drawChart(st, v, target) {
       today: !!d.date && d.date === store.today(),
       changed: d.meals.some((m) => st.changedMeals.includes(m.id)),
       p: full ? Math.min(top, kcal[i] / scale) : 0,
-      bar: full ? (shown ? 'pick' : d.date <= store.today() ? 'past' : 'future') : ready && planned ? 'stub' : '',
+      bar: full ? (shown ? 'pick' : 'full') : ready && planned ? 'stub' : '',
+      eat: full ? `${(days[i].eaten.kcal / kcal[i]) * 100}%` : '0%',
       value: full && shown ? fmt(kcal[i]) : '',
     });
   });
@@ -216,9 +199,11 @@ function weekButton(offset) {
 function renderHero(st, v) {
   const plan = st.ready.plan;
   const t = store.targets();
-  const avg = plan === true ? weekAverage(v.days) : null;
+  const avg = plan === true ? store.weekAverage(v.days) : null;
   const title = v.offset === 0 ? 'Week so far' : v.offset === 1 ? 'Next week' : `Week of ${dateOf(v.days[0].date)}`;
-  const sub = plan !== true ? '' : avg ? `${avg.days} of 7 days` : 'No meals';
+  // A week still to come has nothing to tick: it counts the days it has planned.
+  const ahead = v.days[0].date > store.today();
+  const sub = plan !== true ? '' : !avg ? 'No meals' : ahead ? `${avg.days} of 7 days` : `${avg.days} of ${avg.of} days ticked`;
   const figure = avg?.kcal == null ? '' : fmt(avg.kcal);
   const unit = t.kcal == null ? (figure ? 'kcal' : '') : `of ${fmt(t.kcal)} kcal`;
   const arrow = plan === true && !!store.week(v.offset === 0 ? 1 : 0);
@@ -279,37 +264,140 @@ const problem = () => part('problem', [], () => h('div.bd-problem', h('h2', 'Thi
 /* ---------- meals ---------- */
 
 const SLOT_ICON = { breakfast: 'cup', main: 'utensils', other: 'bowl' };
+const PORTIONS = { 0.5: '½ portion', 0.75: '¾ portion', 1.5: '1½ portions', 2: '2 portions' };
 
-function slotLabel(meal, date) {
-  if (meal.slot === 'breakfast') return 'Breakfast';
+function slotLabel(slot, date) {
+  if (slot === 'breakfast') return 'Breakfast';
   // On weekends the main meal is the midday one and the small one is in the evening.
-  const midday = isWeekend(date) === (meal.slot === 'main');
-  return meal.slot === 'main' ? `Main meal · ${midday ? 'midday' : 'evening'}` : midday ? 'Midday' : 'Evening';
+  const midday = isWeekend(date) === (slot === 'main');
+  return slot === 'main' ? `Main meal · ${midday ? 'midday' : 'evening'}` : midday ? 'Midday' : 'Evening';
 }
 
-function mealRow(meal, date, st) {
-  const dish = store.dishOf(meal.dish);
-  const n = store.mealNutrition(meal);
-  const taste = st.snapshot.taste.find((t) => t.dish === meal.dish)?.mark;
-  const changed = st.changedMeals.includes(meal.id);
-  const label = slotLabel(meal, date);
-  const values = [meal.dish, label, dish?.name, dish?.oneLine, dish?.newToYou, n.kcal, n.proteinG, n.fibreG, taste, changed];
-  return part(meal.id, values, () => {
-    const tags = [
-      taste && h('span.chip.bd-taste', icon(taste === 'love' ? 'heart' : taste === 'never' ? 'close' : 'check'), cap(taste)),
-      dish?.newToYou && h('span.chip.accent', icon('leaf'), 'New to you'),
-    ].filter(Boolean);
-    const meta = [n.proteinG != null && h('span', `${n.proteinG} g protein`), n.fibreG != null && h('span', `${n.fibreG} g fibre`)].filter(Boolean);
-    return h('button.bd-meal', { type: 'button', dataset: { f: meal.id }, class: [meal.isMain && 'main', changed && 'changed'].filter(Boolean).join(' '), onclick: () => go(`dish/${meal.dish}`) },
-      h('span.bd-meal-ic', icon(SLOT_ICON[meal.slot])),
-      h('span.bd-meal-body',
-        h('span.bd-meal-slot', label, changed && h('span.chip.accent', 'Changed')),
-        h('span.bd-meal-name', dish?.name),
-        h('span.bd-meal-line', dish?.oneLine),
-        meta.length > 0 && h('span.bd-meal-meta', meta),
-        tags.length > 0 && h('span.bd-tags', tags)),
-      n.kcal != null && h('span.bd-meal-kcal', h('b', fmt(n.kcal)), h('small', 'kcal')));
+// A blocked change says why; any other refusal has nothing to add to what is on screen.
+const made = (result) => {
+  if (result.blocked) store.blocked();
+  return result.ok;
+};
+
+// Read at the tap, so that it acts on the record as it is by then.
+function tick(date, slot) {
+  const row = store.eatenDay(date).rows.find((r) => r.slot === slot);
+  if (!row) return;
+  const { record } = row;
+  const result = record ? store.clearMeal(date, slot) : store.recordMeal(date, slot);
+  if (!made(result) || !record) return;
+  const plain = record.state === 'eaten' && record.portion === 1 && record.dish === record.planned?.dish && row.plan;
+  if (!plain) toast('Back to the plan', { action: { label: 'Undo', onclick: () => made(result.undo()) } });
+}
+
+// The rows stay the same elements, so that a circle fills in place and keeps the focus.
+const lines = new Map();
+
+function line(id, circle, onTick, onOpen, onEdit) {
+  const had = lines.get(id);
+  if (had?.circle === circle) return had;
+  const row = { circle, key: '' };
+  row.mark = circle
+    ? h('button.bd-mark', { type: 'button', dataset: { f: `tick:${id}` }, onclick: onTick })
+    : h('span.bd-mark');
+  row.body = h('button.bd-meal-body', { type: 'button', dataset: { f: id }, onclick: () => onOpen() });
+  row.kcal = h('span.bd-meal-kcal');
+  row.edit = onEdit && h('button.icon-btn.bd-edit', { type: 'button', dataset: { f: `edit:${id}` }, onclick: onEdit }, icon('edit'));
+  row.el = h('div.bd-meal', row.mark, row.body, row.kcal);
+  lines.set(id, row);
+  return row;
+}
+
+function fillLine(row, c) {
+  const key = JSON.stringify(c);
+  if (row.key === key) return row.el;
+  row.key = key;
+  row.el.className = ['bd-meal', c.status, c.main && 'main', c.changed && 'changed'].filter(Boolean).join(' ');
+  row.mark.replaceChildren(icon(c.icon));
+  if (row.circle) {
+    row.mark.setAttribute('aria-pressed', String(c.status !== 'planned'));
+    row.mark.setAttribute('aria-label', [c.name, c.status === 'skipped' ? 'skipped' : 'eaten', c.unsaved && 'not saved'].filter(Boolean).join(', '));
+  }
+  const tags = [
+    c.taste && h('span.chip.bd-taste', icon(c.taste === 'love' ? 'heart' : c.taste === 'never' ? 'close' : 'check'), cap(c.taste)),
+    c.newToYou && h('span.chip.accent', icon('leaf'), 'New to you'),
+  ].filter(Boolean);
+  const meta = [c.protein != null && h('span', `${c.protein} g protein`), c.fibre != null && h('span', `${c.fibre} g fibre`)].filter(Boolean);
+  row.body.replaceChildren(...[
+    h('span.bd-meal-slot', c.label, c.changed && h('span.chip.accent', 'Changed')),
+    h('span.bd-meal-name', c.name),
+    ...c.was.map((words) => h('span.bd-meal-was', words)),
+    meta.length > 0 && h('span.bd-meal-meta', meta),
+    tags.length > 0 && h('span.bd-tags', tags),
+    c.unsaved && h('span.k-unsaved', icon('alert', 14), 'Not saved'),
+  ].filter(Boolean));
+  if (row.edit) row.edit.setAttribute('aria-label', `Change ${c.name}`);
+  place(row.kcal, [
+    c.kcal != null && part(`kcal:${row.body.dataset.f}`, [c.kcal, c.status === 'skipped'], () =>
+      h('span.bd-meal-figure', h('b', c.status === 'skipped' ? '–' : fmt(c.kcal)), h('small', 'kcal'))),
+    row.edit,
+  ].filter(Boolean));
+  return row.el;
+}
+
+function mealRow(meal, day, st) {
+  const { date } = day;
+  const { record, slot, figures } = meal;
+  const dish = meal.dish ? store.dishOf(meal.dish) : null;
+  const skipped = record?.state === 'skipped';
+  const planned = record?.planned;
+  const row = line(meal.id, day.open && day.when !== 'ahead', () => tick(date, slot),
+    () => (row.dish ? go(`dish/${row.dish}`) : openMeal(date, slot)),
+    (day.open || day.when === 'ahead') && (() => openMeal(date, slot)));
+  row.dish = meal.dish;
+  return fillLine(row, {
+    status: !record ? 'planned' : record.state,
+    icon: !record ? SLOT_ICON[slot] : skipped ? 'minus' : 'check',
+    main: meal.isMain,
+    changed: st.changedMeals.includes(meal.id),
+    label: slotLabel(slot, date),
+    name: meal.name,
+    was: [
+      planned && planned.dish !== record.dish && `Planned: ${planned.name}`,
+      skipped && 'Skipped',
+      !skipped && record && PORTIONS[record.portion],
+      !skipped && record && !record.dish && 'Rough estimate',
+    ].filter(Boolean),
+    kcal: figures.kcal,
+    protein: skipped ? null : figures.proteinG,
+    fibre: skipped ? null : figures.fibreG,
+    taste: record ? null : st.snapshot.taste.find((t) => t.dish === meal.dish)?.mark,
+    newToYou: !record && !!dish?.newToYou,
+    unsaved: meal.unsaved,
   });
+}
+
+function extraRow(extra, day) {
+  const { date } = day;
+  const { record, figures, id } = extra;
+  const edit = () => openExtra(date, id);
+  const row = line(`extra:${id}`, false, null, () => (row.dish ? go(`dish/${row.dish}`) : edit()), day.open && edit);
+  row.dish = extra.dish;
+  return fillLine(row, {
+    status: 'eaten', icon: 'check', label: 'Extra', name: extra.name,
+    was: [PORTIONS[record.portion], !record.dish && 'Rough estimate'].filter(Boolean),
+    kcal: figures.kcal, protein: figures.proteinG, fibre: figures.fibreG,
+    unsaved: extra.unsaved,
+  });
+}
+
+// Under the list of today or a past day: what was eaten beside the plan, and the rest of a past day.
+function foot(day) {
+  const { date } = day;
+  const rest = day.when === 'past' && day.unmarked > 0;
+  const label = day.unmarked === day.rows.length ? 'Tick all' : 'Tick the rest';
+  const tickRest = () => {
+    const result = store.tickAll(date);
+    if (made(result)) toast(`${store.dayOf(date).weekday} ticked`, { action: { label: 'Undo', onclick: () => made(result.undo()) } });
+  };
+  return part('foot', [date, rest && label], () => h('div.bd-foot',
+    h('button.btn.quiet.bd-add', { type: 'button', dataset: { f: 'extra' }, onclick: () => openExtra(date, null) }, icon('plus'), 'Something extra'),
+    rest && h('button.btn.soft.small', { type: 'button', dataset: { f: 'rest' }, onclick: tickRest }, icon('check'), label)));
 }
 
 const bones = (...widths) => widths.map((w) => h('i.bone', { style: { width: w, height: '14px' } }));
@@ -363,14 +451,18 @@ const dishesRow = () => part('dishes', [], () => h('button.bd-link', { type: 'bu
   icon('utensils'), h('span', 'Dishes'), icon('forward')));
 
 function strip(v) {
-  const { days, day } = v;
-  const i = days.indexOf(day);
+  const { day } = v;
   const isToday = day.date === store.today();
-  return part('strip', [day.date, days[0].date, isToday], () => {
-    const step = (by) => h('button.bd-step', {
-      type: 'button', dataset: { f: by < 0 ? 'prev' : 'next' }, 'aria-label': by < 0 ? 'Previous day' : 'Next day',
-      disabled: !days[i + by], onclick: () => pick(days[i + by].date),
-    }, icon(by < 0 ? 'back' : 'forward'));
+  const { daysFrom, daysTo } = store.getState().snapshot;
+  return part('strip', [day.date, daysFrom, daysTo, isToday], () => {
+    const step = (by) => {
+      // Across the edge of a week too, as far as the days the server sends.
+      const to = day.date && addDays(day.date, by);
+      return h('button.bd-step', {
+        type: 'button', dataset: { f: by < 0 ? 'prev' : 'next' }, 'aria-label': by < 0 ? 'Previous day' : 'Next day',
+        disabled: !to || to < daysFrom || to > daysTo, onclick: () => pick(to),
+      }, icon(by < 0 ? 'back' : 'forward'));
+    };
     return h('div.bd-strip', step(-1), h('div.bd-strip-day', h('b', isToday ? 'Today' : day.weekday), h('small', dateOf(day.date))), step(1));
   });
 }
@@ -380,23 +472,74 @@ function noMeals(dates, label, firstRun) {
     firstRun && h('button.btn.soft', { type: 'button', dataset: { f: 'add' }, onclick: () => go('add') }, icon('plus'), 'Add what you have')));
 }
 
-function totalRow(label, value, target, unit) {
-  const diff = target == null || value == null ? null : value - target;
-  const full = Math.max(value, target || 0);
-  return h('div.bd-tot',
-    h('div.bd-tot-head', h('span.label', label), h('span.bd-tot-val', h('b', value == null ? '–' : fmt(value)), target == null ? ` ${unit}` : ` of ${fmt(target)} ${unit}`)),
-    target == null
-      ? h('div.bd-tot-note', 'Target not set')
-      : diff != null && [h('div.track', h('i', { class: diff > 0 ? 'over' : '', style: { width: `${(value / full) * 100}%`, '--at': `${(target / full) * 100}%` } })),
-        h('div.bd-tot-note', diff === 0 ? 'On target' : `${fmt(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'}`)]);
+// One line of the day's totals. It stays the same elements, so that its bar moves from where it was.
+function totalRow(label) {
+  const row = { key: '', value: h('b'), of: h('span'), eaten: h('i'), rest: h('i.rest'), note: h('div.bd-tot-note') };
+  row.track = h('div.track', row.eaten, row.rest);
+  row.el = h('div.bd-tot', h('div.bd-tot-head', h('span.label', label), h('span.bd-tot-val', row.value, row.of)));
+  row.head = row.el.firstChild;
+  return row;
 }
 
-function dayFigures(day) {
+// Eaten is solid and what is left of the plan hatched; a day ahead is all plan, measured against the target.
+function fillTotal(row, day, k, target, unit) {
+  const ahead = day.when === 'ahead';
+  const known = day.total[k] != null;
+  const eaten = ahead ? 0 : day.eaten[k];
+  const rest = ahead ? day.total[k] ?? 0 : day.rest[k];
+  const full = Math.max(eaten + rest, target || 0) || 1;
+  const diff = target == null || !known ? null : day.total[k] - target;
+  let note = '';
+  if (!ahead) note = rest > 0 ? `${fmt(rest)} ${day.when === 'past' ? 'not ticked' : 'still planned'}` : '';
+  else if (target == null) note = 'Target not set';
+  else if (diff != null) note = diff === 0 ? 'On target' : `${fmt(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'}`;
+  const c = {
+    value: known ? fmt(ahead ? rest : eaten) : '–',
+    of: target == null ? ` ${unit}` : ` of ${fmt(target)} ${unit}`,
+    eaten: `${(eaten / full) * 100}%`,
+    rest: `${(rest / full) * 100}%`,
+    track: !ahead || diff != null,
+    note,
+  };
+  const key = JSON.stringify(c);
+  if (row.key === key) return row.el;
+  row.key = key;
+  row.value.textContent = c.value;
+  row.of.textContent = c.of;
+  row.eaten.style.width = c.eaten;
+  row.rest.style.width = c.rest;
+  row.note.textContent = c.note;
+  place(row.el, [row.head, c.track && row.track, c.note && row.note].filter(Boolean));
+  return row.el;
+}
+
+let totals = null;
+
+function dayTotals(day) {
   const t = store.targets();
-  const tot = totals(day);
+  totals ??= {
+    el: h('div.bd-totals'), diff: h('div.bd-diff'),
+    rows: [['kcal', 'kcal'], ['proteinG', 'g'], ['fibreG', 'g']].map(([k, unit]) => ({ k, unit })),
+  };
+  const ahead = day.when === 'ahead';
+  const rows = totals.rows.map((r, i) => {
+    const label = [ahead ? 'Calories' : 'Calories eaten', 'Protein', 'Fibre'][i];
+    // The label is the only part of a line that depends on the day.
+    if (r.label !== label) Object.assign(r, { label, row: totalRow(label) });
+    return fillTotal(r.row, day, r.k, t[r.k], r.unit);
+  });
+  const { difference } = day;
+  const differs = !ahead && difference !== 0;
+  const says = differs ? `The plan was ${fmt(day.planned.kcal)} kcal, so ${fmt(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'}` : '';
+  if (totals.diff.textContent !== says) totals.diff.textContent = says;
+  place(totals.el, [...rows, differs && totals.diff].filter(Boolean));
+  return totals.el;
+}
+
+function dayFigures(date) {
   return [
-    part('totals', [tot, t], () => h('div.bd-totals', totalRow('Calories', tot.kcal, t.kcal, 'kcal'), totalRow('Protein', tot.proteinG, t.proteinG, 'g'), totalRow('Fibre', tot.fibreG, t.fibreG, 'g'))),
-    part('vitamins', [day.date], () => h('button.bd-link', { type: 'button', dataset: { f: 'vitamins' }, onclick: () => go(`vitamins/${day.date}`) },
+    dayTotals(store.eatenDay(date)),
+    part('vitamins', [date], () => h('button.bd-link', { type: 'button', dataset: { f: 'vitamins' }, onclick: () => go(`vitamins/${date}`) },
       icon('sliders'), h('span', 'Vitamins and minerals'), icon('forward'))),
   ];
 }
@@ -412,15 +555,16 @@ function renderSheet(st, v) {
   else {
     const anyPlanned = days.some((d) => d.meals.length);
     const dates = toPlan(days);
-    if (anyPlanned && day.meals.length) {
+    const eaten = day.date ? store.eatenDay(day.date) : null;
+    const listed = eaten ? eaten.rows.length + eaten.extras.length : 0;
+    if (listed) {
       parts.push(part('offers', [dates, store.canChange('plan')], () => (dates.length ? h('div.bd-offers', planButton(dates)) : null)));
     }
     parts.push(strip(v));
-    if (!day.meals.length) parts.push(noMeals(dates, anyPlanned ? undefined : 'Plan the week', !anyPlanned && v.offset === 0));
-    else {
-      parts.push(meals(day.meals.map((m) => mealRow(m, day.date, st))));
-      if (v.picked) parts.push(...dayFigures(day));
-    }
+    if (!listed) parts.push(noMeals(dates, anyPlanned ? undefined : 'Plan the week', !anyPlanned && v.offset === 0));
+    else parts.push(meals([...eaten.rows.map((r) => mealRow(r, eaten, st)), ...eaten.extras.map((x) => extraRow(x, eaten))]));
+    if (eaten?.open && eaten.when !== 'ahead') parts.push(foot(eaten));
+    if (listed && v.picked) parts.push(...dayFigures(day.date));
   }
   place(shell.sheet, parts.filter(Boolean));
 }
@@ -479,7 +623,9 @@ function render() {
   renderSheet(st, v);
   // A control that was rebuilt takes the focus of the one it replaces.
   if (had && !focused.isConnected) {
-    roots.map((r) => r.querySelector(`[data-f="${had}"]`)).find(Boolean)?.focus({ preventScroll: true });
+    const find = (f) => roots.map((r) => r.querySelector(`[data-f="${f}"]`)).find(Boolean);
+    // A tick can take its own control away: a meal that left the plan, or the button for the rest.
+    (find(had) ?? (/^(tick:|rest$)/.test(had) ? find('extra') : null))?.focus({ preventScroll: true });
   }
   if (st.changedMeals.length > seenChanges) sayUpdated();
   seenChanges = st.changedMeals.length;

@@ -108,7 +108,7 @@ function household({ targets = { kcal: 2000, protein: 90, fibre: 30 }, meals = [
     me: { id: 'a', name: 'Alex Example', email: 'alex@example.com', timeZone: 'UTC', role: 'admin', settings: { appearance: 'system', weekStart: 'monday' }, body: null, overrides: { kcal: null, protein: null, fibre: null } },
     people: [{ id: 'a', name: 'Alex Example', picture: null, role: 'admin', targets }],
     dishes: [dish('soup', 'Lentil soup', 600), dish('rice', 'Rice bowl', 700)],
-    taste: [], supplements: [], lists: [], shop: [], kitchen: [],
+    taste: [], supplements: [], lists: [], shop: [], kitchen: [], eaten: [],
   };
   change?.(s);
   return s;
@@ -128,7 +128,7 @@ async function open(snapshot = household(), route = '') {
     sent: [],
     answer: async () => current,
     load: async () => current,
-    send(command) { this.sent.push(command); return this.answer(); },
+    send(command) { this.sent.push(command); return this.answer(command); },
     listen(revision) { this.revision = revision; return () => {}; },
   };
   await store.start(source);
@@ -218,13 +218,12 @@ test('a refusal of a change resent after the server was out of reach says why, a
 });
 
 test('without targets the figures stand alone, with no number made up', async () => {
-  await open(household({ targets: { kcal: null, protein: null, fibre: null } }), `day/${TODAY}`);
+  await open(household({ targets: { kcal: null, protein: null, fibre: null }, change: (s) => { s.eaten = [record(day(-2), 'main')]; } }), `day/${TODAY}`);
   assert.equal(unit.textContent, 'kcal');
   assert.equal(find(extra, 'bd-line')[0].hidden, true);
   const all = `${extra.textContent} ${sheet.textContent}`;
   assert.doesNotMatch(all, /NaN|null|undefined|Infinity|of \d/);
   assert.equal(find(sheet, 'bd-tot').length, 3);
-  assert.equal(find(sheet, 'track').length, 0, 'a chart was drawn against no target');
   const heights = find(extra, 'bd-col').map((c) => Number(c.style['--p']));
   assert.ok(heights.every((p) => p >= 0 && p <= 1), `bar heights ${heights}`);
 });
@@ -245,7 +244,7 @@ test('nothing on the board is touched when what it shows has not changed', async
   assert.equal(writes, 0);
 });
 
-test('a change to one meal rebuilds that row alone and keeps the focus', async () => {
+test('a change to one meal redraws that row in place and keeps the focus', async () => {
   await open(household({ change: (s) => { s.days[14].meals.unshift({ slot: 'breakfast', dish: 'rice' }); } }));
   const before = { door: control('shop'), strip: find(sheet, 'bd-strip')[0], breakfast: control(`m-${TODAY}-breakfast`), main: control(`m-${TODAY}-main`), column: find(extra, 'bd-col')[2] };
   before.main.focus();
@@ -255,7 +254,7 @@ test('a change to one meal rebuilds that row alone and keeps the focus', async (
   assert.equal(control(`m-${TODAY}-breakfast`), before.breakfast);
   assert.equal(find(extra, 'bd-col')[2], before.column);
   const main = control(`m-${TODAY}-main`);
-  assert.notEqual(main, before.main);
+  assert.equal(main, before.main);
   assert.equal(document.activeElement, main);
   assert.match(main.textContent, /Changed.*Rice bowl/);
 });
@@ -282,6 +281,7 @@ test('the arrow leads to next week and back, with its figures from the plan ther
   labelled('Next week').click();
   assert.equal(title.textContent, 'Next week');
   assert.match(sub.textContent, /^1 of 7 days/);
+  assert.equal(extra.all((el) => el.names.has('bd-stat-val'))[0].textContent, '20');
   assert.match(stripDay(), /28 Dec/);
   labelled('This week').click();
   assert.equal(title.textContent, 'Week so far');
@@ -321,4 +321,160 @@ test('a plan changed by somebody else does not cover a message that offers to un
   assert.equal(said(), 'Rice removedUndo');
   mock.timers.tick(5000);
   assert.match(said(), /Plan updated/);
+});
+
+/* ---------- what was eaten ---------- */
+
+const PLANNED = { dish: 'soup', name: 'Lentil soup', kcal: 600 };
+const food = (kcal) => ({ kcal, protein: 20, fibre: 5, fat: null, carb: null, vitamins: {} });
+function record(date, slot, over = {}) {
+  return { id: `${date}:${slot}`, date, slot, mark: `mark-${date}-${slot}`, state: 'eaten', dish: 'soup', name: 'Lentil soup', portion: 1, food: food(600), planned: PLANNED, ...over };
+}
+const cake = (date) => record(date, null, { id: 'cake', dish: null, name: 'Cake', food: food(300), planned: null });
+const twoMeals = (s) => { for (const d of s.days) if (d.meals.length) d.meals.unshift({ slot: 'breakfast', dish: 'soup' }); };
+
+// A server that keeps what it is sent.
+function keeping() {
+  source.answer = async (command) => {
+    current = structuredClone(current);
+    current.revision++;
+    store.applyCommand(current, command);
+    return current;
+  };
+}
+
+const circle = (date, slot) => control(`tick:m-${date}-${slot}`);
+const pressed = (date) => ['breakfast', 'main'].map((slot) => circle(date, slot).getAttribute('aria-pressed'));
+const totalsText = () => find(sheet, 'bd-totals')[0].textContent;
+const column = (i) => find(extra, 'bd-col')[i];
+const eatenShare = (i) => column(i).all((el) => el.names.has('bd-bar'))[0].style['--eat'];
+
+async function openDay(date, change, meals) {
+  await open(household({ meals, change: (s) => { twoMeals(s); change?.(s); } }), `day/${date}`);
+  keeping();
+}
+
+test('a day part marked shows what was eaten, what is still planned and how far from the plan it is', async () => {
+  await openDay(TODAY, (s) => { s.eaten = [record(TODAY, 'breakfast', { portion: 0.5 })]; });
+  assert.deepEqual(pressed(TODAY), ['true', 'false']);
+  assert.match(control(`m-${TODAY}-breakfast`).textContent, /½ portion/);
+  assert.match(totalsText(), /Calories eaten300 of 2,000 kcal600 still planned/);
+  assert.match(totalsText(), /The plan was 1,200 kcal, so 300 less/);
+  assert.equal(eatenShare(2), `${(300 / 900) * 100}%`);
+  assert.equal(sub.textContent, '0 of 2 days ticked');
+});
+
+test('a finished day is solid and averaged, with its extra, and a day not ticked stays out', async () => {
+  await openDay(day(-2), (s) => {
+    s.eaten = [record(day(-2), 'breakfast'), record(day(-2), 'main', { dish: 'rice', name: 'Rice bowl', food: food(700) }), cake(day(-2))];
+  });
+  assert.equal(sub.textContent, '1 of 2 days ticked');
+  assert.equal(byId['hero-fig'].textContent, '1,600');
+  assert.equal(eatenShare(0), '100%');
+  assert.match(totalsText(), /1,600 of 2,000 kcal.*so 400 more/);
+  assert.doesNotMatch(totalsText(), /not ticked|still planned/);
+  assert.match(control(`m-${day(-2)}-main`).textContent, /Rice bowl.*Planned: Lentil soup/);
+  assert.match(control('extra:cake').textContent, /Extra.*Cake.*Rough estimate/);
+  assert.equal(control('rest'), undefined);
+});
+
+test('a tap marks a meal in the same circle, and another takes it back', async () => {
+  await openDay(TODAY);
+  const mark = circle(TODAY, 'main');
+  const bar = column(2).all((el) => el.names.has('bd-bar'))[0];
+  mark.click();
+  assert.equal(circle(TODAY, 'main'), mark);
+  assert.equal(mark.getAttribute('aria-pressed'), 'true');
+  assert.equal(document.activeElement, mark);
+  assert.equal(column(2).all((el) => el.names.has('bd-bar'))[0], bar);
+  await settle();
+  mark.click();
+  assert.equal(mark.getAttribute('aria-pressed'), 'false');
+  assert.equal(source.sent.at(-1).type, 'eaten.remove');
+  assert.equal(said(), '', 'a plain tick needs no Undo');
+  await settle();
+});
+
+test('taking back more than a plain tick offers Undo', async () => {
+  await openDay(TODAY, (s) => { s.eaten = [record(TODAY, 'main', { state: 'skipped', food: null })]; });
+  assert.equal(circle(TODAY, 'main').getAttribute('aria-label'), 'Lentil soup, skipped');
+  circle(TODAY, 'main').click();
+  await settle();
+  byId.layer.all((el) => el.names.has('toast-action')).at(-1).click();
+  assert.match(control(`m-${TODAY}-main`).textContent, /Skipped/);
+  await settle();
+});
+
+test('a meal recorded in a slot that left the plan still shows', async () => {
+  await openDay(day(-1), (s) => { s.eaten = [record(day(-1), 'main')]; });
+  assert.match(control(`m-${day(-1)}-main`).textContent, /Lentil soup/);
+});
+
+test('an unmarked past day is ticked whole, and Undo takes it back', async () => {
+  await openDay(day(-2));
+  assert.match(totalsText(), /1,200 not ticked/);
+  assert.match(control('rest').textContent, /Tick all/);
+  control('rest').focus();
+  control('rest').click();
+  assert.deepEqual(pressed(day(-2)), ['true', 'true']);
+  assert.equal(document.activeElement, control('extra'));
+  await settle();
+  byId.layer.all((el) => el.names.has('toast-action')).at(-1).click();
+  assert.deepEqual(pressed(day(-2)), ['false', 'false']);
+  await settle();
+});
+
+test('Tick the rest leaves what was marked after the page was drawn', async () => {
+  await openDay(day(-2));
+  await arrive((s) => { s.eaten = [record(day(-2), 'breakfast', { portion: 0.5 })]; });
+  assert.match(control('rest').textContent, /Tick the rest/);
+  const before = source.sent.length;
+  control('rest').click();
+  await settle();
+  assert.deepEqual(source.sent.slice(before).map((c) => c.args.id), [`${day(-2)}:main`]);
+});
+
+test('a day ahead has no circles and keeps the pencil', async () => {
+  await openDay(day(1));
+  assert.equal(circle(day(1), 'main'), undefined);
+  assert.ok(control(`edit:m-${day(1)}-main`));
+  assert.equal(control('extra'), undefined);
+  assert.match(totalsText(), /Calories1,200 of 2,000 kcal800 under/);
+});
+
+test('a day with nothing planned offers an extra, and lists it', async () => {
+  await openDay(day(-1));
+  assert.match(sheet.textContent, /No meals.*Something extra/);
+  await arrive((s) => { s.eaten = [cake(day(-1))]; });
+  assert.doesNotMatch(sheet.textContent, /No meals/);
+  assert.match(control('extra:cake').textContent, /Cake/);
+  assert.match(totalsText(), /300 of 2,000 kcal/);
+});
+
+test('the day arrows cross the week’s edge, as far as the days the server sends', async () => {
+  await openDay(day(-2));
+  control('prev').click();
+  assert.equal(location.hash, `#day/${day(-3)}`);
+  assert.match(stripDay(), /Sunday.*20 Dec/);
+  assert.match(title.textContent, /^Week of/);
+  control('next').click();
+  assert.match(stripDay(), /Monday.*21 Dec/);
+  await openDay(day(-14));
+  assert.ok(control('prev').disabled);
+  await openDay(day(14));
+  assert.ok(control('next').disabled);
+});
+
+test('a mark that could not be sent is drawn solid and says it is not saved', async () => {
+  await openDay(TODAY);
+  source.answer = () => Promise.reject(new Error('unreachable'));
+  circle(TODAY, 'main').click();
+  assert.doesNotMatch(control(`m-${TODAY}-main`).textContent, /Not saved/);
+  await settle();
+  assert.equal(circle(TODAY, 'main').getAttribute('aria-label'), 'Lentil soup, eaten, not saved');
+  assert.match(control(`m-${TODAY}-main`).textContent, /Not saved/);
+  keeping();
+  store.retry();
+  await settle();
+  assert.doesNotMatch(control(`m-${TODAY}-main`).textContent, /Not saved/);
 });

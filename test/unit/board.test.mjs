@@ -561,14 +561,44 @@ test('behind an unsent change, unticking and Tick all still offer Undo', async (
   store.addExtra(day(-2), { dish: 'rice' });
   await settle();
   circle(day(-2), 'main').click();
-  assert.match(said(), /Back to the plan.*Undo/);
+  assert.match(said(), /Not saved.*Undo/);
   pressUndo();
   assert.equal(store.eatenDay(day(-2)).rows[1].record?.state, 'skipped');
 
   control('rest').click();
-  assert.match(said(), /Undo/);
+  assert.match(said(), /Not saved.*Undo/);
   pressUndo();
   assert.deepEqual(pressed(day(-2)), ['false', 'true']);
+  keeping();
+  store.retry();
+  await settle();
+});
+
+test('a mark that is only queued says it is not saved, and keeps its Undo', async () => {
+  await openDay(day(-2), (s) => { s.eaten = [skipped(day(-2))]; });
+  source.answer = () => Promise.reject(new Error('unreachable'));
+  store.addExtra(day(-2), { dish: 'rice' });
+  await settle();
+  mock.timers.tick(5000);
+  const before = said();
+  circle(day(-2), 'breakfast').click();
+  circle(day(-2), 'breakfast').click();
+  assert.equal(said(), before, 'a plain tick stays silent');
+
+  const notSaved = () => {
+    assert.match(said(), /Not saved.*Undo/);
+    assert.doesNotMatch(said(), /Back to the plan|Cleared|[Tt]icked/);
+    pressUndo();
+    assert.match(said(), /Not saved/);
+    assert.doesNotMatch(said(), /Undo/);
+  };
+  circle(day(-2), 'main').click();
+  notSaved();
+  control('rest').click();
+  notSaved();
+  circle(day(-2), 'main').click();
+  circle(day(-2), 'main').click();
+  notSaved();
   keeping();
   store.retry();
   await settle();

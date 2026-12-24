@@ -283,13 +283,19 @@ const made = (result) => {
 const UNDO_MS = 5000;
 // Meal id -> {undo, until} of a changed record just unticked, held while its message could still be up.
 const unticked = new Map();
-const offerUndo = (words, undo) => toast(words, { duration: UNDO_MS, action: { label: 'Undo', onclick: undo } });
+// A change that is only queued is not yet saved, whatever it did here.
+const offerUndo = (result, words, undo) => toast(result.queued ? 'Not saved' : words, { duration: UNDO_MS, action: { label: 'Undo', onclick: undo } });
+function takeBack(result) {
+  const undone = result.undo();
+  made(undone);
+  if (undone.queued) toast('Not saved');
+}
 
 // The undo of a tick, which also brings back what unticking those meals a moment before took away.
 function undoTick(result) {
   const earlier = result.recordIds.map((id) => unticked.get(id)).filter((u) => u && Date.now() < u.until).map((u) => u.undo);
   const undo = () => {
-    made(result.undo());
+    takeBack(result);
     earlier.forEach((back) => back());
   };
   return { undo, restores: earlier.length > 0 };
@@ -307,15 +313,15 @@ function tick(date, slot) {
     const { undo, restores } = undoTick(result);
     if (restores) {
       unticked.set(result.recordIds[0], { undo, until: Date.now() + UNDO_MS });
-      offerUndo('Ticked', undo);
+      offerUndo(result, 'Ticked', undo);
     }
     return;
   }
   if (plainTick(record, row.plan)) return;
   const [id] = result.recordIds;
-  const undo = () => made(result.undo());
+  const undo = () => takeBack(result);
   unticked.set(id, { undo, until: Date.now() + UNDO_MS });
-  offerUndo(row.plan ? 'Back to the plan' : 'Cleared', undo);
+  offerUndo(result, row.plan ? 'Back to the plan' : 'Cleared', undo);
 }
 
 // The rows stay the same elements, so that a circle fills in place and keeps the focus.
@@ -421,7 +427,7 @@ function foot(day) {
   const label = day.unmarked === day.rows.length ? 'Tick all' : 'Tick the rest';
   const tickRest = () => {
     const result = store.tickAll(date);
-    if (made(result)) offerUndo(`${store.dayOf(date).weekday} ticked`, undoTick(result).undo);
+    if (made(result)) offerUndo(result, `${store.dayOf(date).weekday} ticked`, undoTick(result).undo);
   };
   return part('foot', [date, rest && label], () => h('div.bd-foot',
     h('button.btn.quiet.bd-add', { type: 'button', dataset: { f: 'extra' }, onclick: () => openExtra(date, null) }, icon('plus'), 'Something extra'),

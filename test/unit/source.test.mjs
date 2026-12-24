@@ -51,6 +51,13 @@ test('a stream silent for a minute is replaced and the page loads again', (t) =>
   assert.deepEqual([streams.length, streams[2].readyState], [3, 2]);
 });
 
+test('the preview stays on its invented day, whatever day the device has', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2040, 0, 1) });
+  const store = await import('../../app/js/store.js');
+  await store.start(previewSource('ready'));
+  assert.equal(store.today(), store.getState().snapshot.today);
+});
+
 test('the preview answers like the server, keeps nothing in the browser and asks for nothing', async (t) => {
   const was = globalThis.fetch;
   globalThis.fetch = () => assert.fail('a request was made');

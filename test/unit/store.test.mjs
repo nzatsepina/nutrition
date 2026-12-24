@@ -1403,3 +1403,34 @@ test('extras stand in the order the server sends them, so that none moves once i
   const ids = store.eatenDay(DAY.wed).extras.map((x) => x.id);
   assert.deepEqual(ids, [...ids].sort());
 });
+
+// Five hours ahead of UTC, so that its midnight is not the device's.
+const inAlmaty = (s) => { s.me.timeZone = 'Asia/Almaty'; };
+const almaty = (day, hour, minute = 0) => Date.UTC(2030, 2, day, hour - 5, minute);
+
+test('past midnight in the household’s zone, what is marked today is marked on the new day', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: almaty(14, 0, 30) });
+  const { store, source } = await open(household(inAlmaty));
+  source.online(false);
+  assert.equal(store.today(), DAY.thu);
+  store.recordMeal(store.today(), 'main');
+  assert.deepEqual(store.eatenDay(DAY.thu).rows.map((r) => r.marked), [false, true]);
+  assert.equal(store.eatenDay(DAY.wed).when, 'past');
+});
+
+test('a device clock that runs behind changes nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: almaty(12, 12) });
+  const { store } = await open(household(inAlmaty));
+  assert.equal(store.today(), DAY.wed);
+});
+
+test('an open page is drawn again when midnight passes, and when it is looked at again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: almaty(13, 23, 59) });
+  const { store, emitted } = await open(household(inAlmaty));
+  t.mock.timers.tick(60000);
+  assert.deepEqual([emitted.count, store.today()], [1, DAY.thu]);
+  // A sleeping device runs no timers on time.
+  t.mock.timers.setTime(almaty(15, 9));
+  window.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(emitted.count, 2);
+});

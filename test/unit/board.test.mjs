@@ -90,7 +90,7 @@ Object.assign(globalThis, {
   },
   history: { replaceState: (s, t, url) => { hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; } },
 });
-mock.timers.enable({ apis: ['setTimeout'] });
+mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2026, 11, 23, 12) });
 
 const store = await import('../../app/js/store.js');
 const { mount } = await import('../../app/js/board.js');
@@ -496,4 +496,14 @@ test('a refused record says why, naming the meal where there is one', async () =
     assert.match(said(), words);
     mock.timers.tick(5000);
   }
+});
+
+test('a device whose date is ahead is told so when its record is refused', async (t) => {
+  await openDay(TODAY);
+  mock.timers.setTime(Date.parse(day(1)));
+  t.after(() => mock.timers.setTime(Date.parse(TODAY) + 12 * 36e5));
+  source.answer = () => Promise.reject(refusal('invalid'));
+  store.recordMeal(store.today(), 'main');
+  await settle();
+  assert.match(said(), /Lentil soup was not saved: check this device’s date/);
 });

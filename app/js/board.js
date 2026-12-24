@@ -590,7 +590,8 @@ function refusedBecause(code, type, args) {
     // Records are private, so what got there first is this person's own other screen or Claude.
     changed: () => (record ? `${slot ? mealName(date, slot) : 'it'} was changed elsewhere first` : `somebody changed ${mealName(date, slot)} first`),
     'not-found': () => 'that dish is gone',
-    invalid: () => 'that day can no longer be changed',
+    // The server has not reached the day this device is on.
+    invalid: () => (record && date > store.getState().snapshot.today ? 'check this device’s date' : 'that day can no longer be changed'),
   }[code];
   return why ? why() : 'the server would not take it';
 }

@@ -224,6 +224,8 @@ export function previewSource(flag) {
   return {
     // The invented household starts again with the page, so nothing done to it is kept either.
     keeps: false,
+    // The invented household's day stays put, whatever the device's date.
+    fixedDay: true,
     // Under "unsaved" the page would otherwise mend itself before the state could be seen.
     resends: flag !== 'unsaved',
     async load() {

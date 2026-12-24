@@ -101,6 +101,7 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 export function emit() {
+  dayShown = today();
   for (const fn of [...listeners]) fn(state);
 }
 // fn({kind, message}), kind being 'refused' (with its code and the change's key, type and args), 'expired'
@@ -168,6 +169,7 @@ export function start(from) {
   listenToWindow();
   recompute();
   emit();
+  watchDay();
   const mine = generation;
   stopListening = source.listen(
     (revision, epoch) => {
@@ -343,6 +345,8 @@ function listenToWindow() {
   target.addEventListener('pointercancel', (e) => { if (pressed.delete(e.pointerId)) release(); }, true);
   // In a task of its own, so that everything listening for the click has had it.
   target.addEventListener('click', () => { if (waiting.length) setTimeout(letGo, 0); }, true);
+  // A device that slept ran no timer on time.
+  target.addEventListener('visibilitychange', watchDay);
   target.addEventListener('beforeunload', (e) => {
     if (!queue.some((c) => c.unkept && !c.done)) return;
     e.preventDefault();
@@ -844,7 +848,33 @@ const addDays = (date, n) => new Date(Date.parse(date) + n * dayMs).toISOString(
 // 0 is Monday.
 const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
 
-export const today = () => state.snapshot.today;
+function deviceDay(timeZone) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return ''; // a zone this browser does not know
+  }
+}
+
+// The snapshot's day, or the device's in the household's zone once that is later: a page left open or
+// out of reach past midnight must not record today as yesterday. The preview's day is invented.
+export function today() {
+  const { today: heard, me } = state.snapshot;
+  if (!heard || source.fixedDay) return heard;
+  const here = deviceDay(me.timeZone);
+  return here > heard ? here : heard;
+}
+
+let dayShown = '';
+let dayTimer = 0;
+
+// Midnight falls on a whole minute in every zone.
+function watchDay() {
+  clearTimeout(dayTimer);
+  if (today() !== dayShown) emitWhenStill();
+  dayTimer = setTimeout(watchDay, 60000 - (Date.now() % 60000));
+  dayTimer?.unref?.();
+}
 
 export function dayOf(date) {
   const i = weekdayOf(date);
@@ -860,7 +890,8 @@ export function dayOf(date) {
 // The seven days of this week, or of the one `offset` weeks away, from the person's first day of the
 // week. Null before the first snapshot and for a week the snapshot does not reach.
 export function week(offset = 0) {
-  const { today: now, daysFrom, daysTo, me } = state.snapshot;
+  const { daysFrom, daysTo, me } = state.snapshot;
+  const now = today();
   if (!now) return null;
   const first = me.settings.weekStart === 'sunday' ? 6 : 0;
   const from = addDays(now, offset * 7 - ((weekdayOf(now) - first + 7) % 7));

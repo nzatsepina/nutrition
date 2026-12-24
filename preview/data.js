@@ -147,6 +147,19 @@ export const PLAN = [
 
 export const initialTaste = Object.fromEntries(dishes.filter((d) => d.taste).map((d) => [d.id, d.taste]));
 
+// ---- what was eaten
+
+// What Alex has recorded of the days `ago` days back: a meal is as planned at one portion unless it
+// says otherwise, and what has no slot was had on top, typed by hand. The day before those is unmarked.
+export const EATEN = [
+  { ago: 1, slot: 'breakfast' },
+  { ago: 1, slot: 'other' },
+  { ago: 1, slot: 'main', portion: 0.5 },
+  { ago: 1, name: 'Slice of cake', kcal: 600 },
+  { ago: 0, slot: 'breakfast' },
+  { ago: 0, slot: 'other', dish: 'chicken-noodle' },
+];
+
 // ---- shopping
 
 export const shopLists = [

@@ -36,7 +36,7 @@ export function parseHash(hash = '') {
 const SLOTS = ['breakfast', 'main', 'other'];
 // The main meal is in the evening on weekdays and at midday on weekends.
 const BY_TIME = { weekday: ['breakfast', 'other', 'main'], weekend: ['breakfast', 'main', 'other'] };
-const OFFLINE_OK = ['tick', 'count', 'shop.tick', 'shop.untick', 'kitchen.step'];
+const OFFLINE_OK = ['tick', 'count', 'shop.tick', 'shop.untick', 'kitchen.step', 'eaten.put', 'eaten.remove'];
 const HOLD_MS = 2000;
 // How long after a press lets go to wait for its click.
 const CLICK_MS = 350;
@@ -46,6 +46,13 @@ const LONGEST_WAIT_MS = 60000;
 const KEPT_MS = 29 * 864e5;
 // A tick or a counted step means little once the shop or the kitchen has moved on.
 const SHOP_KEPT_MS = 864e5;
+// The server refuses a record of a day this far back, so an older unsent one has nowhere to go.
+const RECORDED_DAYS = 14;
+const EATEN_KEPT_MS = RECORDED_DAYS * 864e5;
+// A record unanswered this long is said to be unsaved.
+const LATE_MS = 1000;
+// What typed food of each size is taken to hold.
+const SIZE_KCAL = { small: 300, medium: 600, large: 900 };
 // A command the server itself fails on this often would hold up all behind it for good.
 const SERVER_ERRORS = 5;
 // The page's own code for a command it stopped sending, apart from every refusal of the server's.
@@ -54,9 +61,9 @@ const GIVEN_UP = 'given-up';
 const NEVER_KEPT = ['me.body', 'me.targets'];
 
 const EMPTY = {
-  epoch: '', revision: 0, today: '', daysFrom: '', daysTo: '', days: [],
+  epoch: '', revision: 0, today: '', timeZone: '', daysFrom: '', daysTo: '', days: [],
   me: { id: '', name: '', email: '', timeZone: '', role: 'member', settings: { appearance: 'system', weekStart: 'monday' }, body: null, overrides: { kcal: null, protein: null, fibre: null } },
-  people: [], dishes: [], taste: [], supplements: [], lists: [], shop: [], kitchen: [],
+  people: [], dishes: [], taste: [], supplements: [], lists: [], shop: [], kitchen: [], eaten: [],
 };
 
 const state = {};
@@ -94,6 +101,7 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 export function emit() {
+  dayShown = today();
   for (const fn of [...listeners]) fn(state);
 }
 // fn({kind, message}), kind being 'refused' (with its code and the change's key, type and args), 'expired'
@@ -161,6 +169,7 @@ export function start(from) {
   listenToWindow();
   recompute();
   emit();
+  watchDay();
   const mine = generation;
   stopListening = source.listen(
     (revision, epoch) => {
@@ -176,6 +185,7 @@ function connection(online) {
   // A server that is down says so at every attempt to reopen the stream.
   if (state.online === online) return;
   state.online = online;
+  recompute();
   emitWhenStill();
   if (online) {
     refresh();
@@ -335,6 +345,8 @@ function listenToWindow() {
   target.addEventListener('pointercancel', (e) => { if (pressed.delete(e.pointerId)) release(); }, true);
   // In a task of its own, so that everything listening for the click has had it.
   target.addEventListener('click', () => { if (waiting.length) setTimeout(letGo, 0); }, true);
+  // A device that slept ran no timer on time.
+  target.addEventListener('visibilitychange', watchDay);
   target.addEventListener('beforeunload', (e) => {
     if (!queue.some((c) => c.unkept && !c.done)) return;
     e.preventDefault();
@@ -408,6 +420,16 @@ export function applyCommand(s, { type, args, as }) {
       day.meals.sort((x, y) => SLOTS.indexOf(x.slot) - SLOTS.indexOf(y.slot));
       break;
     }
+    case 'eaten.put': {
+      const { was, ...record } = a;
+      const at = (s.eaten ??= []).findIndex((x) => x.id === record.id);
+      if (at < 0) s.eaten.push(record);
+      else s.eaten[at] = record;
+      break;
+    }
+    case 'eaten.remove':
+      s.eaten = drop(s.eaten ?? [], a.id);
+      break;
     case 'taste.set':
       s.taste = s.taste.filter((t) => t.dish !== a.dish);
       if (a.mark) s.taste.push({ dish: a.dish, mark: a.mark });
@@ -592,7 +614,27 @@ function forget({ slot }) {
 function entry({ id, type, args, label, patch, at, slot }) {
   const command = { id, type, args, label, patch, at, slot, key: keyOf(type, args), kind: type, failed: false, done: false };
   command.saved = new Promise((resolve) => { command.tell = resolve; });
+  if (type.startsWith('eaten.')) watchLate(command);
   return command;
+}
+
+// Redraws once a record has waited long enough to be called unsaved.
+function watchLate(command) {
+  const wait = command.at + LATE_MS - Date.now();
+  command.late = wait <= 0;
+  if (command.late) return;
+  setTimeout(() => {
+    command.late = true;
+    if (queue.includes(command) && !command.done && recompute()) emitWhenStill();
+  }, wait);
+}
+
+function isEatenSlot(slot) {
+  try {
+    return JSON.parse(localStorage.getItem(slot)).type.startsWith('eaten.');
+  } catch {
+    return false;
+  }
 }
 
 // Those of someone who never comes back would otherwise stay on the device for good.
@@ -601,7 +643,10 @@ function forgetOld() {
     const slots = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
     for (const slot of slots) {
       const at = /^nutrition\.unsent\..*\.(\d{15})\.\d{6}\.[^.]*$/.exec(slot)?.[1];
-      if (at && Date.now() - Number(at) > KEPT_MS) localStorage.removeItem(slot);
+      if (!at) continue;
+      const age = Date.now() - Number(at);
+      // What was eaten is refused long before the rest is given up.
+      if (age > KEPT_MS || (age > EATEN_KEPT_MS && isEatenSlot(slot))) localStorage.removeItem(slot);
     }
   } catch { /* storage that cannot be reached keeps nothing */ }
 }
@@ -646,10 +691,16 @@ function settleRow(add, snapshot) {
 
 // Gives a command up for good, and says so.
 function giveUp(command, code) {
-  command.refused = true;
-  command.tell(false);
-  queue = queue.filter((c) => c !== command);
-  forget(command);
+  // Later changes to a record were made on top of this one, so they go with it, untold.
+  const chained = command.type.startsWith('eaten.')
+    ? queue.slice(queue.indexOf(command) + 1).filter((c) => c.key === command.key && !c.done) : [];
+  const gone = [command, ...chained];
+  for (const c of gone) {
+    c.refused = true;
+    c.tell(false);
+    forget(c);
+  }
+  queue = queue.filter((c) => !gone.includes(c));
   if (command.type === 'shop.add') settleRow(command, null);
   // The change itself goes with the word of it, for a screen to keep what was typed.
   const { key, type, args } = command;
@@ -658,7 +709,8 @@ function giveUp(command, code) {
 
 // The server forgets old ids, so a very old command might be applied twice.
 function dropStale() {
-  const stale = queue.filter((c) => !c.done && Date.now() - c.at > (/^(shop|kitchen)\./.test(c.type) ? SHOP_KEPT_MS : KEPT_MS));
+  const keptFor = ({ type }) => (/^(shop|kitchen)\./.test(type) ? SHOP_KEPT_MS : type.startsWith('eaten.') ? EATEN_KEPT_MS : KEPT_MS);
+  const stale = queue.filter((c) => !c.done && Date.now() - c.at > keptFor(c));
   for (const command of stale) if (queue.includes(command)) giveUp(command, GIVEN_UP);
   if (stale.length && recompute()) emit();
 }
@@ -807,7 +859,35 @@ const addDays = (date, n) => new Date(Date.parse(date) + n * dayMs).toISOString(
 // 0 is Monday.
 const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
 
-export const today = () => state.snapshot.today;
+function deviceDay(timeZone) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return ''; // a zone this browser does not know
+  }
+}
+
+// The snapshot's day, or the device's in the household's zone once that is later: a page left open or
+// out of reach past midnight must not record today as yesterday. The preview's day is invented.
+export function today() {
+  const { today: heard, daysTo, timeZone } = state.snapshot;
+  if (!heard || source.fixedDay) return heard;
+  const here = deviceDay(timeZone || 'UTC');
+  // A clock far ahead must not leave the days that are held.
+  const day = here > daysTo ? daysTo : here;
+  return day > heard ? day : heard;
+}
+
+let dayShown = '';
+let dayTimer = 0;
+
+// Midnight falls on a whole minute in every zone.
+function watchDay() {
+  clearTimeout(dayTimer);
+  if (today() !== dayShown) emitWhenStill();
+  dayTimer = setTimeout(watchDay, 60000 - (Date.now() % 60000));
+  dayTimer?.unref?.();
+}
 
 export function dayOf(date) {
   const i = weekdayOf(date);
@@ -823,7 +903,8 @@ export function dayOf(date) {
 // The seven days of this week, or of the one `offset` weeks away, from the person's first day of the
 // week. Null before the first snapshot and for a week the snapshot does not reach.
 export function week(offset = 0) {
-  const { today: now, daysFrom, daysTo, me } = state.snapshot;
+  const { daysFrom, daysTo, me } = state.snapshot;
+  const now = today();
   if (!now) return null;
   const first = me.settings.weekStart === 'sunday' ? 6 : 0;
   const from = addDays(now, offset * 7 - ((weekdayOf(now) - first + 7) % 7));
@@ -840,29 +921,198 @@ export function dishOf(id) {
   return dishMaps.get(dishes).get(id);
 }
 
-// One portion's figures, each null when the dish does not say.
-export function mealNutrition(meal) {
-  const n = dishOf(meal.dish)?.nutrition ?? {};
-  const round = (v) => (v == null ? null : Math.round(v));
-  return { kcal: round(n.kcal), proteinG: round(n.proteinG), fibreG: round(n.fibreG), fatG: round(n.fatG), carbG: round(n.carbG) };
+// ---- what was eaten
+
+// The page's name for each figure, and the record's and the dish's.
+const FIGURES = { kcal: 'kcal', proteinG: 'protein', fibreG: 'fibre', fatG: 'fat', carbG: 'carb' };
+const figuresOf = (food, portion = 1) => Object.fromEntries(Object.entries(FIGURES)
+  .map(([name, field]) => [name, food?.[field] == null ? null : Math.round(food[field] * portion)]));
+const NOTHING = Object.fromEntries(Object.keys(FIGURES).map((k) => [k, 0]));
+const recordedFigures = (r) => (r.state === 'skipped' ? { ...NOTHING } : figuresOf(r.food, r.portion));
+const sumOf = (list) => Object.fromEntries(Object.keys(FIGURES).map((k) => [k, list.reduce((sum, f) => sum + (f[k] ?? 0), 0)]));
+
+// Whether an energy figure unknown on either side hides how far a record is from the plan. A dish eaten
+// as planned is no difference even where neither side knows it.
+function leavesOpen({ record: { state, dish, portion, planned }, figures }) {
+  if (!planned || planned.kcal != null) return figures.kcal == null;
+  return !(figures.kcal == null && state === 'eaten' && portion === 1 && dish === planned.dish);
 }
 
-export function dayTotals(date) {
-  const { meals } = dayOf(date);
-  const sum = { kcal: 0, proteinG: 0, fibreG: 0, fatG: 0, carbG: 0 };
-  for (const meal of meals) {
-    const n = mealNutrition(meal);
-    for (const k of Object.keys(sum)) sum[k] += n[k] ?? 0;
-  }
-  return { ...sum, meals: meals.length };
+export const isRecordUnsaved = (id) => isUnsaved(`eaten:${id}`);
+
+// Everything about one day: the plan's meals and what was recorded, which wins over the plan. `eaten`
+// is what was recorded, `rest` the planned meals not marked, `total` both, null where nothing gives a
+// figure. `planned` is what the day was to be, and `difference` how far from that it comes, null where
+// an unknown energy figure leaves that open.
+export function eatenDay(date) {
+  const now = today();
+  const plan = dayOf(date).meals;
+  const records = state.snapshot.eaten.filter((r) => r.date === date);
+  const order = BY_TIME[weekdayOf(date) >= 5 ? 'weekend' : 'weekday'];
+  const rows = order.flatMap((slot) => {
+    const meal = plan.find((m) => m.slot === slot);
+    const record = records.find((r) => r.slot === slot) ?? null;
+    if (!meal && !record) return [];
+    const dish = meal && dishOf(meal.dish);
+    return {
+      id: `m-${date}-${slot}`, slot, isMain: slot === 'main', record, marked: !!record,
+      unsaved: isRecordUnsaved(`${date}:${slot}`),
+      plan: meal?.dish ?? null,
+      planned: record ? record.planned : { dish: meal.dish, name: dish?.name ?? '', kcal: dish?.kcal ?? null },
+      dish: record ? record.dish : meal.dish,
+      name: record ? record.name : dish?.name ?? '',
+      figures: record ? recordedFigures(record) : figuresOf(dish),
+    };
+  });
+  const extras = records.filter((r) => !r.slot).map((record) => ({
+    id: record.id, record, dish: record.dish, name: record.name, figures: recordedFigures(record), unsaved: isRecordUnsaved(record.id),
+  }));
+  const recorded = [...rows.filter((r) => r.marked), ...extras];
+  const had = recorded.map((x) => x.figures);
+  const left = rows.filter((r) => !r.marked).map((r) => r.figures);
+  const eaten = sumOf(had);
+  const rest = sumOf(left);
+  const total = Object.fromEntries(Object.keys(FIGURES).map((k) => [k, [...had, ...left].some((f) => f[k] != null) ? eaten[k] + rest[k] : null]));
+  const planned = { kcal: rows.reduce((sum, r) => sum + Math.round(r.planned?.kcal ?? 0), 0) };
+  return {
+    date, when: date < now ? 'past' : date > now ? 'ahead' : 'today',
+    // Days further back can be read and no longer marked.
+    open: !!now && date <= now && date >= addDays(now, -RECORDED_DAYS),
+    rows, extras, eaten, rest, total, planned,
+    difference: recorded.some(leavesOpen) ? null : eaten.kcal + rest.kcal - planned.kcal,
+    unmarked: left.length,
+    complete: rows.length > 0 && !left.length,
+    rough: [...rows.map((r) => r.record), ...extras.map((x) => x.record)].some((r) => r?.state === 'eaten' && !r.dish),
+  };
+}
+
+// Mean per day over the complete days so far of this week's or a past one's `days`, `days` of the
+// `of` that had meals. A week wholly ahead has only its plan. Null when there is no day to speak of.
+export function weekAverage(days) {
+  const now = today();
+  const ahead = days[0].date > now;
+  const reached = days.filter((d) => ahead || d.date <= now).map((d) => eatenDay(d.date)).filter((d) => d.rows.length);
+  if (!reached.length) return null;
+  const counted = ahead ? reached : reached.filter((d) => d.complete);
+  const mean = (k) => {
+    const values = counted.map((d) => d.total[k]).filter((v) => v != null);
+    return values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+  };
+  return { ...Object.fromEntries(Object.keys(FIGURES).map((k) => [k, mean(k)])), days: counted.length, of: reached.length };
+}
+
+// ---- recording
+
+const copyOf = (d) => ({
+  dish: d.id, name: d.name,
+  food: { kcal: d.kcal ?? null, protein: d.protein ?? null, fibre: d.fibre ?? null, fat: d.fat ?? null, carb: d.carb ?? null, vitamins: { ...d.vitamins } },
+});
+// Spaced as the server keeps it.
+const typed = (name, size) => ({ dish: null, name: name.trim().replace(/\s+/g, ' '), portion: 1, food: { kcal: SIZE_KCAL[size], protein: null, fibre: null, fat: null, carb: null, vitamins: {} } });
+const plannedOf = (date, slot) => {
+  const meal = dayOf(date).meals.find((m) => m.slot === slot);
+  const dish = meal && dishOf(meal.dish);
+  return dish ? { dish: dish.id, name: dish.name, kcal: dish.kcal ?? null } : null;
+};
+const recordOf = (id) => state.snapshot.eaten.find((r) => r.id === id) ?? null;
+const rememberedOf = ({ dish, name, kcal }) => ({ dish, name, food: { kcal, protein: null, fibre: null, fat: null, carb: null, vitamins: {} } });
+// A record that holds this food keeps its own figures, whatever the dish says by now.
+const foodOf = (record, dish) => {
+  if (record?.state === 'eaten' && record.dish === dish) return { dish, name: record.name, food: record.food };
+  const found = dishOf(dish);
+  return found ? copyOf(found) : null;
+};
+
+// The meal as `what` says it was: {portion} of the planned dish, {dish, portion} of another,
+// {name, size} typed, or {skipped: true}. Null when there is nothing to make it from.
+function mealRecord(date, slot, { portion = 1, dish, name, size, skipped }) {
+  const id = `${date}:${slot}`;
+  const record = recordOf(id);
+  let planned = record?.planned ?? plannedOf(date, slot);
+  // A record outlives its slot in the plan, and can still be changed.
+  if (!planned && !record) return null;
+  const head = { id, date, slot };
+  if (skipped) return { ...head, state: 'skipped', dish: planned?.dish ?? null, name: planned?.name ?? '', portion: 1, food: null, planned };
+  if (name !== undefined) return { ...head, state: 'eaten', ...typed(name, size), planned };
+  // The planned dish may be gone from the household since, and its kept figures are then all there is.
+  const food = foodOf(record, dish ?? (planned ? planned.dish : record.dish)) ?? (dish === undefined && planned ? rememberedOf(planned) : null);
+  if (!food) return null;
+  // Eaten as planned is measured against the figures just copied, so that it is no difference.
+  if (planned && dish === undefined && !(record?.state === 'eaten' && record.dish === planned.dish)) planned = { ...planned, kcal: food.food.kcal };
+  return { ...head, state: 'eaten', ...food, portion, planned };
+}
+
+function extraRecord(date, id, { portion = 1, dish, name, size }) {
+  const food = name !== undefined ? typed(name, size) : foodOf(recordOf(id), dish);
+  return food && { id, date, slot: null, state: 'eaten', portion, ...food, planned: null };
+}
+
+// Puts each record, or with `next` null removes it, as one change. The result's `undo` puts back what
+// was there, unless the record has been changed again since.
+function change(changes) {
+  if (leaving || !changes.length) return { ok: false };
+  if (changes.some(({ date }) => !eatenDay(date).open)) return { ok: false };
+  if (!canChange('eaten.put')) return { ok: false, blocked: true };
+  const made = changes.map(({ id, date, next }) => {
+    const old = recordOf(id);
+    const was = old?.mark ?? null;
+    const args = next ? { ...structuredClone(next), mark: newId(), was } : { id, date, was };
+    return { id, date, old: old && structuredClone(old), next, type: next ? 'eaten.put' : 'eaten.remove', args, label: (next ?? old).name };
+  });
+  const result = enqueue(made.map(({ type, args, label }) => ({ type, args, label })));
+  const undo = () => {
+    // Every write makes its own mark, so this one still being there says nobody has written since.
+    const untouched = ({ id, next, args }) => (next ? recordOf(id)?.mark === args.mark : !recordOf(id));
+    return change(made.filter(untouched).map(({ id, date, old }) => ({ id, date, next: old })));
+  };
+  return { ...result, recordIds: made.map((m) => m.id), before: made.map((m) => m.old), undo };
+}
+
+// Records a meal of today or a past day; with no `what` it is a tick: eaten as planned.
+export function recordMeal(date, slot, what = {}) {
+  const next = mealRecord(date, slot, what);
+  return next ? change([{ id: next.id, date, next }]) : { ok: false, missing: true };
+}
+
+export function clearMeal(date, slot) {
+  const id = `${date}:${slot}`;
+  return recordOf(id) ? change([{ id, date, next: null }]) : { ok: false, missing: true };
+}
+
+// `what` is {dish, portion} or {name, size}.
+export function addExtra(date, what) {
+  const next = extraRecord(date, newId(), what);
+  return next ? change([{ id: next.id, date, next }]) : { ok: false, missing: true };
+}
+
+export function changeExtra(id, what) {
+  const old = recordOf(id);
+  const next = old && extraRecord(old.date, id, what);
+  return next ? change([{ id, date: old.date, next }]) : { ok: false, missing: true };
+}
+
+export function removeExtra(id) {
+  const old = recordOf(id);
+  return old ? change([{ id, date: old.date, next: null }]) : { ok: false, missing: true };
+}
+
+export function tickAll(date) {
+  return change(eatenDay(date).rows.filter((r) => !r.marked).flatMap(({ slot }) => {
+    const next = mealRecord(date, slot, {});
+    return next ? [{ id: next.id, date, next }] : [];
+  }));
 }
 
 // Each nutrient as a percent of a day's need: from the day's food, and from each supplement of mine.
+// The food is what was eaten, and for a day ahead what is planned.
 export function vitamins(date) {
-  const { meals } = dayOf(date);
-  if (!meals.length) return null;
+  const day = eatenDay(date);
+  if (!day.rows.length && !day.extras.length) return null;
   const taken = supplementsOf();
-  const dishes = meals.map((m) => dishOf(m.dish)?.vitamins ?? {});
+  const dishes = day.when === 'ahead'
+    ? day.rows.map((r) => dishOf(r.dish)?.vitamins ?? {})
+    : [...day.rows, ...day.extras].flatMap(({ record: r }) => (r?.state === 'eaten'
+      ? Object.fromEntries(Object.entries(r.food?.vitamins ?? {}).map(([k, v]) => [k, v * r.portion])) : []));
   return nutrients.map(({ key, label, need }) => {
     const food = Math.round((dishes.reduce((sum, v) => sum + (v[key] ?? 0), 0) * 100) / need);
     const added = Object.fromEntries(taken.map((s) => [s.id, Math.round(((s.amounts[key] || 0) * s.perDay * 100) / need)]));
@@ -896,7 +1146,7 @@ export const supplementsOf = (id = state.snapshot.me.id) => state.snapshot.suppl
 
 const targetsOf = (t) => ({ kcal: t.kcal, proteinG: t.protein, fibreG: t.fibre });
 
-// A member's daily targets, in the names mealNutrition and dayTotals use; each null until known.
+// A member's daily targets, in the names eatenDay uses; each null until known.
 export function targets(id = state.snapshot.me.id) {
   const t = state.snapshot.people.find((p) => p.id === id)?.targets;
   return t ? targetsOf(t) : { kcal: null, proteinG: null, fibreG: null };
@@ -919,7 +1169,8 @@ function view() {
       // or being sent: the server has the last word on it.
     }
   }
-  const unsaved = new Map(queue.filter((c) => c.failed && !c.done).map((c) => [c.key, { id: c.id, kind: c.kind, key: c.key, label: c.label }]));
+  const waits = (c) => !c.done && (c.failed || (c.type.startsWith('eaten.') && (c.late || state.online === false)));
+  const unsaved = new Map(queue.filter(waits).map((c) => [c.key, { id: c.id, kind: c.kind, key: c.key, label: c.label }]));
   return { snapshot: s, ready, unsaved: [...unsaved.values()] };
 }
 

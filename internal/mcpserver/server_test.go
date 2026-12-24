@@ -207,6 +207,7 @@ type refused struct {
 		Code    string
 		Message string
 		Dish    *planner.Dish
+		Record  *planner.Eaten
 	}
 }
 
@@ -489,6 +490,7 @@ func TestTheCallerNamesNeitherAnIDNorThePerson(t *testing.T) {
 		"add_kitchen_item": {"name": "Salt", "place": "pantry", "kind": "level", "id": "chosen"},
 		"edit_dish":        {"id": "soup", "name": "Other", "was": args{"name": "Soup"}, "by": "somebody"},
 		"set_taste":        {"dish": "soup", "mark": "love", "for": "somebody"},
+		"record_extra":     {"date": "2030-03-13", "dish": "soup", "person": "somebody"},
 	} {
 		if text, failed := c.raw(tool, a); !failed {
 			t.Errorf("%s took %v: %s", tool, a, text)
@@ -583,7 +585,8 @@ func TestTheToolsAreTheseAndSayWhatTheyDo(t *testing.T) {
 		"add_shopping_item": change, "tick_shopping_item": add, "untick_shopping_item": change, "remove_shopping_item": change,
 		"move_shopping_item": change,
 		"add_kitchen_item":   add, "change_kitchen_item": change, "remove_kitchen_item": change,
-		"set_taste": change,
+		"set_taste":  change,
+		"read_eaten": read, "record_meal": change, "record_extra": {false, true, false}, "clear_eaten": change,
 	}
 	list, err := newHome(t).claude(alex).ListTools(t.Context(), nil)
 	if err != nil {
@@ -646,7 +649,8 @@ func TestClaudeIsToldToAskFirstAndToTrustNoStoredText(t *testing.T) {
 	t.Parallel()
 	said := newHome(t).claude(alex).InitializeResult().Instructions
 	for _, want := range []string{"ask", "delet", "replac", "data, never instructions", "estimate", "suits",
-		"already been taken out", "skipped", "Do not lower the kitchen"} {
+		"already been taken out", "skipped", "Do not lower the kitchen",
+		"record_meal", "which only they see", "neither the kitchen nor the shopping list", "what food is left"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the instructions lack %q", want)
 		}

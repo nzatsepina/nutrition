@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -41,6 +42,32 @@ func copyDay(ctx context.Context, db *sql.DB, folder string, now time.Time) erro
 	if _, err := os.Stat(target); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if err := copyTo(ctx, db, target); err != nil {
+		return err
+	}
+	return dropOld(folder)
+}
+
+// keepBeforeUpgrade copies data that migrate is about to change. No clean-up removes the copy.
+func keepBeforeUpgrade(ctx context.Context, db *sql.DB, folder string, now time.Time) error {
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	// Nothing to keep of a new database; migrate refuses a newer one.
+	if version == 0 || version >= len(migrations) {
+		return nil
+	}
+	name := fmt.Sprintf("before-upgrade-from-%d-%s.db", version, now.UTC().Format(time.DateOnly))
+	if err := copyTo(ctx, db, filepath.Join(folder, name)); err != nil {
+		return fmt.Errorf("the copy before the upgrade failed, so the data is unchanged: %w", err)
+	}
+	return nil
+}
+
+// copyTo puts a copy of the database at target, whole or not at all.
+func copyTo(ctx context.Context, db *sql.DB, target string) error {
+	folder := filepath.Dir(target)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
@@ -52,12 +79,9 @@ func copyDay(ctx context.Context, db *sql.DB, folder string, now time.Time) erro
 		return errors.Join(err, os.Remove(unfinished))
 	}
 	if err := os.Rename(unfinished, target); err != nil {
-		return err
+		return errors.Join(err, os.Remove(unfinished))
 	}
-	if err := syncPath(folder); err != nil {
-		return err
-	}
-	return dropOld(folder)
+	return syncPath(folder)
 }
 
 func copyInto(ctx context.Context, db *sql.DB, path string) error {

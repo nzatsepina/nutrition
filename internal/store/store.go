@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
@@ -16,7 +17,8 @@ import (
 const file = "nutrition.db"
 
 // Open opens the database in dir, creating both as needed, for their owner alone to read, and
-// brings the schema up to date. Every transaction takes the write lock as it begins.
+// brings the schema up to date, keeping a copy of older data first. Every transaction takes the write
+// lock as it begins.
 //
 // There is one connection, so while a transaction is open, a query made on the DB itself waits for it.
 func Open(ctx context.Context, dir string) (*sql.DB, error) {
@@ -34,6 +36,9 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
+	if err := keepBeforeUpgrade(ctx, db, filepath.Join(filepath.Dir(path), "backups"), time.Now()); err != nil {
+		return nil, errors.Join(fmt.Errorf("prepare the database: %w", err), db.Close())
+	}
 	if err := migrate(ctx, db); err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare the database: %w", err), db.Close())
 	}

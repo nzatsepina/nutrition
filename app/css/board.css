@@ -9,10 +9,11 @@
 .bd-week { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .bd-col { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 0 2px; color: var(--on-hero); border-radius: 12px; min-width: 0; }
 .bd-plot { position: relative; display: flex; align-items: flex-end; justify-content: center; width: 100%; height: calc(var(--plot) * var(--top)); }
-.bd-bar { display: block; width: 100%; height: max(8px, calc(var(--p, 0) * var(--plot))); border-radius: 10px 10px 6px 6px; transition: height .5s var(--ease-push); }
-.bd-bar.past { background: color-mix(in srgb, var(--hero-a) 46%, white); }
-.bd-bar.pick { background: var(--on-hero); }
-.bd-bar.future { border: 1.5px solid var(--on-hero-fill-strong); }
+.bd-bar { display: block; width: 100%; height: max(8px, calc(var(--p, 0) * var(--plot))); border-radius: 10px 10px 6px 6px; transition: height .5s var(--ease-push), --eat .5s var(--ease-push); }
+/* Planned is an outline, eaten is solid: the same rule in the bars, the circles and the totals. */
+@property --eat { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.bd-bar.full, .bd-bar.pick { --solid: color-mix(in srgb, var(--hero-a) 46%, white); border: 1.5px solid rgb(255 255 255 / .5); background: linear-gradient(to top, var(--solid) var(--eat), transparent var(--eat)); }
+.bd-bar.pick { --solid: var(--on-hero); border-color: var(--on-hero); }
 .bd-bar.stub { height: 8px; border: 1.5px solid var(--on-hero-fill); }
 .bd-val { position: absolute; left: 50%; bottom: calc(var(--p, 0) * var(--plot) + 4px); transform: translateX(-50%); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bd-wd { margin-top: var(--s3); font-size: var(--fs-sm); color: var(--on-hero-dim); }
@@ -80,37 +81,52 @@
 .bd-meal.main { margin: var(--s2) calc(var(--s3) * -1); width: calc(100% + var(--s3) * 2); padding: var(--s4) var(--s3); border-radius: var(--r-lg); background: var(--accent-soft); }
 .bd-meal.main::after, .bd-meal.main + .bd-meal::after, .bd-meal:has(+ .bd-meal.main)::after { display: none; }
 .bd-meal.changed { box-shadow: inset 3px 0 0 var(--warn); }
-.bd-meal:active { background: var(--fill); }
-.bd-meal.main:active { background: var(--accent-soft-2); }
-.bd-meal-ic { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 50%; background: var(--fill); color: var(--ink-2); }
-.bd-meal.main .bd-meal-ic { background: var(--accent); color: var(--on-accent); }
-.bd-meal-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bd-mark { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; border: 1.5px dashed var(--ink-3); color: var(--ink-2); transition: background-color .25s, border-color .25s, color .25s; }
+.bd-meal.eaten .bd-mark { background: var(--accent); border-color: var(--accent); border-style: solid; color: var(--on-accent); }
+.bd-meal.skipped .bd-mark { background: var(--fill-2); border-color: transparent; border-style: solid; }
+button.bd-mark:active { transform: scale(.94); }
+.bd-meal-body { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; text-align: left; border-radius: var(--r-sm); }
 .bd-meal-slot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; }
 .bd-meal-slot .chip { padding: 2px 8px; font-size: var(--fs-xs); }
 .bd-meal.main .bd-meal-slot { color: var(--accent-strong); font-weight: 600; }
 .bd-meal-name { font-size: var(--fs-md); line-height: 1.3; overflow-wrap: anywhere; }
 .bd-meal.main .bd-meal-name { font-weight: 600; }
-.bd-meal-line { color: var(--ink-2); font-size: var(--fs-base); line-height: 1.35; overflow-wrap: anywhere; }
+.bd-meal.skipped .bd-meal-name { color: var(--ink-2); text-decoration: line-through; }
+.bd-meal-was { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bd-meal-meta { display: flex; flex-wrap: wrap; column-gap: var(--s4); margin-top: 2px; font-size: var(--fs-base); font-variant-numeric: tabular-nums; }
 .bd-tags { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 .bd-tags .chip { font-size: var(--fs-sm); }
 .bd-tags .icon { width: 1em; height: 1em; }
 .bd-taste { background: var(--fill-2); }
-.bd-meal-kcal { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
-.bd-meal-kcal b { font: 600 var(--fs-md) var(--font-display); font-variant-numeric: tabular-nums; }
-.bd-meal-kcal small { color: var(--ink-2); font-size: var(--fs-base); }
-.bd-ic-bone { width: 42px; height: 42px; border-radius: 50%; }
+.bd-meal .k-unsaved { margin-top: var(--s2); font-size: var(--fs-sm); }
+.bd-meal-kcal, .bd-meal-figure { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.bd-meal-figure b { font: 600 var(--fs-md) var(--font-display); font-variant-numeric: tabular-nums; }
+.bd-meal-figure small { color: var(--ink-2); font-size: var(--fs-base); }
+.bd-edit { margin: 2px -10px -8px 0; color: var(--ink-2); }
+.bd-ic-bone { width: 44px; height: 44px; border-radius: 50%; }
 .bd-meal.skel .bd-meal-body { gap: 10px; padding-top: 4px; }
 .bd-meal.skel .bone { max-width: 100%; }
+.bd-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }
+.btn.quiet.bd-add { padding: 0; font-size: var(--fs-base); }
 
 /* ---- Day under the week ---- */
 .bd-totals { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s6); padding: var(--s5); border-radius: var(--r-lg); background: var(--fill); }
-.bd-tot .track { background: var(--fill-2); }
-.bd-tot .track > i.over { background: linear-gradient(90deg, var(--accent) var(--at), var(--warn) var(--at)); }
+.bd-tot .track { display: flex; background: var(--fill-2); }
+.bd-tot .track > i { border-radius: 0; transition: width .5s var(--ease-push); }
+.bd-tot .track > i.rest { background: repeating-linear-gradient(115deg, var(--accent) 0 2px, transparent 2px 6px); opacity: .65; }
+.bd-diff { color: var(--ink-2); font-size: var(--fs-sm); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .bd-tot-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); flex-wrap: wrap; }
 .bd-tot-val { color: var(--ink-2); font: 500 var(--fs-base) var(--font-display); font-variant-numeric: tabular-nums; }
 .bd-tot-val b { color: var(--ink); font: 700 var(--fs-lg) var(--font-display); }
 .bd-tot-note { margin-top: var(--s2); color: var(--ink-2); font-size: var(--fs-sm); }
+/* The margin of a line stays inside what clips it, so that it closes to nothing. */
+.bd-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .5s var(--ease-push), margin-top .5s var(--ease-push), opacity .5s var(--ease-push), visibility .5s; }
+.bd-fold.off { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.bd-fold > div { min-height: 0; overflow: hidden; }
+/* Closed, the line under the totals gives up its gap as well. */
+.bd-totals > .bd-fold.off { margin-top: calc(-1 * var(--s5)); }
+/* With no bar between them the two margins were one, and stay one. */
+.bd-tot-head + .bd-fold .bd-tot-note { margin-top: 0; }
 .bd-link {
   display: flex; align-items: center; gap: var(--s3); width: 100%; margin-top: var(--s3); padding: var(--s4) var(--s5); border-radius: var(--r-lg);
   background: var(--accent-soft); font: 600 var(--fs-md) var(--font-display);
@@ -123,3 +139,6 @@
   .bd-chart { --plot: 110px; }
 }
 .bd-doors + .bd-meals { margin-top: var(--s7); }
+@media (prefers-reduced-motion: reduce) {
+  .bd-bar, .bd-mark, .bd-tot .track > i, .bd-fold { transition: none; }
+}

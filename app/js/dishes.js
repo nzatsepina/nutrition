@@ -6,7 +6,7 @@ import { numberOf } from './account.js';
 const SLOTS = [{ value: 'breakfast', label: 'Breakfast' }, { value: 'main', label: 'Main' }, { value: 'other', label: 'Small' }];
 const FIGURES = [['kcal', 'Calories', 'kcal'], ['protein', 'Protein', 'g'], ['fibre', 'Fibre', 'g'], ['fat', 'Fat', 'g'], ['carb', 'Carbs', 'g']];
 // The server's limits; it refuses a dish that passes any of them.
-const LIMITS = { name: 120, ingredient: 120, amount: 60, step: 2000, lines: 100, serves: 100, cookMin: 10000, figure: 1000000 };
+export const LIMITS = { name: 120, ingredient: 120, amount: 60, step: 2000, lines: 100, serves: 100, cookMin: 10000, figure: 1000000 };
 
 // A change of route keeps the address's state flag.
 export function go(route) {
@@ -455,6 +455,33 @@ function openForm(dish, name = '', lostId) {
   }
 }
 
+// Puts a dish on a meal that holds `was`, says `said` once the server has it and offers to take it
+// back. `close` is not called when it was not done or was refused, so what asked stays open.
+export async function putOnPlan(date, slot, id, was, said, close) {
+  const label = store.dishOf(id)?.name;
+  const suited = [...(store.dishOf(id)?.suits ?? [])];
+  const learned = SLOTS.map((s) => s.value).filter((v) => v === slot || suited.includes(v));
+  const { put, undo } = placing(date, slot, id, was, suited);
+  const result = store.send('meal.put', put, { label, patch: suiting(id, suited, learned) });
+  if (result.blocked) return store.blocked();
+  const how = await outcome(result, `meal:${date}:${put.slot}`);
+  // Refused because the meal changed meanwhile: what asked stays and shows what it holds now.
+  if (how === 'refused') return;
+  close();
+  if (how === 'kept' && store.getState().expired) return;
+  // Offered while the put still waits too: the undo queues behind it.
+  toast(how === 'kept' ? 'Not saved' : said, {
+    action: {
+      label: 'Undo',
+      onclick: async () => {
+        const undone = store.send('meal.put', undo(result.id), { label, patch: suiting(id, learned, suited) });
+        if (undone.blocked) return store.blocked();
+        if (await outcome(undone, `meal:${date}:${put.slot}`) === 'kept') notSaved();
+      },
+    },
+  });
+}
+
 /* ---------- add to the week ---------- */
 
 function openPlace(id) {
@@ -503,32 +530,11 @@ function openPlace(id) {
 
   async function submit() {
     const { date, weekday } = at();
-    const label = store.dishOf(id)?.name;
-    const suited = [...(store.dishOf(id)?.suits ?? [])];
-    const learned = SLOTS.map((s) => s.value).filter((v) => v === slot || suited.includes(v));
-    const { put, undo } = placing(date, slot, id, shown, suited);
-    const result = store.send('meal.put', put, { label, patch: suiting(id, suited, learned) });
-    if (result.blocked) return store.blocked();
     sending = true;
     draw();
-    const how = await outcome(result, `meal:${date}:${put.slot}`);
+    await putOnPlan(date, slot, id, shown, `Added to ${weekday}`, () => sheet.close());
     sending = false;
     draw();
-    // Refused because the meal changed meanwhile: the sheet stays and shows what it holds now.
-    if (how === 'refused') return;
-    sheet.close();
-    if (how === 'kept' && store.getState().expired) return;
-    // Offered while the put still waits too: the undo queues behind it.
-    toast(how === 'kept' ? 'Not saved' : `Added to ${weekday}`, {
-      action: {
-        label: 'Undo',
-        onclick: async () => {
-          const undone = store.send('meal.put', undo(result.id), { label, patch: suiting(id, learned, suited) });
-          if (undone.blocked) return store.blocked();
-          if (await outcome(undone, `meal:${date}:${put.slot}`) === 'kept') notSaved();
-        },
-      },
-    });
   }
 }
 

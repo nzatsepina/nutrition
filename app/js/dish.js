@@ -245,6 +245,7 @@ export function mount({ store }) {
     const { plan } = state().ready;
     const valid = snapshot.days.some((d) => d.date === date);
     const rows = valid ? store.vitamins(date) : null;
+    const eaten = valid && plan === true ? store.eatenDay(date) : null;
     const sources = [
       { label: 'Food', colour: 'food', of: (r) => r.food },
       ...store.supplementsOf().map((s) => ({ label: s.name, colour: `supp-${s.colour}`, of: (r) => r.added[s.id] })),
@@ -267,12 +268,14 @@ export function mount({ store }) {
               h('span.vit-track', parts.map((s) => h(`i.${s.colour}`, { style: { '--v': s.of(r) } }))),
               h('b.vit-tick', { style: { left: `${(100 / scale) * 100}%` } })),
             h('span.vit-total.num', `${r.total}%`));
-        })));
+        })),
+        eaten.rough && h('p.vit-sub', 'Typed food is a rough estimate'));
     }
     const when = valid ? (date === store.today() ? 'today' : store.dayOf(date).weekday) : null;
-    const who = when ? `${snapshot.me.name.trim().split(/\s+/)[0]}, ${when}` : '';
+    const counted = eaten && eaten.when !== 'ahead' ? (eaten.unmarked ? ', eaten so far' : ', eaten') : '';
+    const who = when ? `${snapshot.me.name.trim().split(/\s+/)[0]}, ${when}${counted}` : '';
     // Everything the body is drawn from, to tell whether it would now be another.
-    return { valid, known: plan === true, who, body, shown: JSON.stringify([plan, valid, rows, sources.map((s) => [s.label, s.colour])]) };
+    return { valid, known: plan === true, who, body, shown: JSON.stringify([plan, valid, rows, eaten?.rough, sources.map((s) => [s.label, s.colour])]) };
   }
 
   function openVitamins(date) {

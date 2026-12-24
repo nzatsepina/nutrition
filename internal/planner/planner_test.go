@@ -175,6 +175,9 @@ func TestJoinTakesTheBrowsersTimeZoneOnlyWhileNoneIsKnown(t *testing.T) {
 	if got := household(); got != "" {
 		t.Fatalf("household zone %q", got)
 	}
+	if got := f.see(t, ctx, alex).TimeZone; got != "" {
+		t.Errorf("a household with no zone is sent %q", got)
+	}
 	s := f.see(t, in("Asia/Tokyo"), sam)
 	if s.Me.TimeZone != "Asia/Tokyo" || s.Today != "2030-03-14" || household() != "Asia/Tokyo" {
 		t.Errorf("member's zone %q, today %s, household %q", s.Me.TimeZone, s.Today, household())
@@ -182,12 +185,24 @@ func TestJoinTakesTheBrowsersTimeZoneOnlyWhileNoneIsKnown(t *testing.T) {
 
 	// The longest-standing admin's own zone then takes over, once.
 	s = f.see(t, in("America/Lima"), alex)
-	if s.Today != "2030-03-13" || household() != "America/Lima" {
-		t.Errorf("today %s, household %q", s.Today, household())
+	if s.Today != "2030-03-13" || s.TimeZone != "America/Lima" || household() != "America/Lima" {
+		t.Errorf("today %s in %q, household %q", s.Today, s.TimeZone, household())
 	}
 	s = f.see(t, in("Europe/Lisbon"), alex)
 	if s.Me.TimeZone != "America/Lima" || household() != "America/Lima" {
 		t.Errorf("a known zone was replaced: %q, %q", s.Me.TimeZone, household())
+	}
+}
+
+func TestSnapshotSendsTheHouseholdsZoneNotThePersons(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.see(t, WithTimeZone(context.Background(), "America/Lima"), alex)
+	f.clock = f.clock.Add(time.Minute)
+
+	s := f.see(t, WithTimeZone(context.Background(), "Asia/Tokyo"), sam)
+	if s.TimeZone != "America/Lima" || s.Me.TimeZone != "Asia/Tokyo" {
+		t.Errorf("household's zone %q, person's %q", s.TimeZone, s.Me.TimeZone)
 	}
 }
 

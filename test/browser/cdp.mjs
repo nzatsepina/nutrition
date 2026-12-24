@@ -147,6 +147,10 @@ class Page {
         this.errors.push(`console: ${m.params.args.map((a) => a.value ?? a.description).join(' ')}`);
       } else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') {
         this.errors.push(`log: ${m.params.entry.text} ${m.params.entry.url || ''}`);
+      } else if (m.method === 'Page.javascriptDialogOpening') {
+        // Left open, as the warning about leaving unsaved work would be, it holds up the whole run.
+        this.errors.push(`dialog: ${m.params.type} ${m.params.message}`);
+        this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
       } else if (m.method === 'Page.loadEventFired') {
         this.loads++;
       // The stream of live updates stays open for as long as the page does.
@@ -209,6 +213,14 @@ class Page {
     const button = { x, y, button: 'left', clickCount: 1 };
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...button });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...button });
+  }
+
+  // key presses one key, as on a keyboard.
+  async key(key) {
+    const [windowsVirtualKeyCode, text] = { Tab: [9], Enter: [13, '\r'], Escape: [27], ' ': [32, ' '] }[key];
+    const about = { key, windowsVirtualKeyCode };
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...about, text });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...about });
   }
 
   // type replaces what the field that has focus holds.

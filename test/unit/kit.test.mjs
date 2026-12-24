@@ -573,6 +573,15 @@ test('a message with a button keeps its place for its full time, and what came m
   assert.deepEqual(messages(kit), ['Saved']);
 });
 
+test('a message with a button is not replaced by the same words without it', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Not saved', { action: { label: 'Undo' } });
+  kit.toast('Not saved');
+  assert.deepEqual(messages(kit), ['Not savedUndo']);
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Not saved']);
+});
+
 test('what a press on a message\'s button says is shown at once, ahead of what waited', async (t) => {
   const { kit } = await start(t);
   kit.toast('Not saved', { action: { label: 'Retry', onclick: () => kit.toast('Still offline') } });
@@ -581,6 +590,19 @@ test('what a press on a message\'s button says is shown at once, ahead of what w
   assert.deepEqual(messages(kit), ['Still offline']);
   await pass(t, 5000);
   assert.deepEqual(messages(kit), ['Plan updatedGot it']);
+});
+
+test('one that only confirms is dropped rather than said late behind an Undo, and an error is not', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Rice removed', { action: { label: 'Undo' } });
+  kit.toast('Changed', { passing: true });
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), []);
+  kit.toast('Leeks removed', { action: { label: 'Undo' } });
+  kit.toast('Not saved');
+  kit.toast('Added', { passing: true });
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Not saved']);
 });
 
 test('a message with a button gives way to a newer one the person asked for', async (t) => {

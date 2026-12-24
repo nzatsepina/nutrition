@@ -95,6 +95,7 @@ func newServer(h *household, cache *mcp.SchemaCache, log *slog.Logger) *mcp.Serv
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
 	h.reads()
 	h.writes()
+	h.eatenTools()
 	h.server.AddReceivingMiddleware(logged(log, h.tools))
 	return h.server
 }
@@ -114,6 +115,8 @@ type refusal struct {
 	Message string       `json:"message"`
 	// Dish is the one in the way.
 	Dish *planner.Dish `json:"dish,omitempty"`
+	// Record is the person's own record in the way.
+	Record *planner.Eaten `json:"record,omitempty"`
 }
 
 func (r *refusal) Error() string { return r.Message }

@@ -440,7 +440,8 @@ function drawBanner(state) {
 function render() {
   if (!page) return;
   const state = store.getState();
-  const { shop, lists, today } = state.snapshot;
+  const { shop, lists } = state.snapshot;
+  const today = store.today();
   const from = [state.ready.shop, state.ready.plan, shop, lists, today, state.online, state.unsaved];
   if (from.every((v, i) => v === drawn[i])) return;
   drawn = from;

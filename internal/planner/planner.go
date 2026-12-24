@@ -26,11 +26,12 @@ const (
 // Each area of the rules brings its commands and its part of the snapshot.
 var (
 	areaCommands = merge(peopleCommands, supplementCommands, dishCommands, mealCommands, fillCommands,
-		shoppingCommands, kitchenCommands)
+		shoppingCommands, kitchenCommands, eatenCommands)
 
-	// Dishes come after meals: a removed dish is sent when a day sent holds it.
+	// Dishes come after meals and records: a removed dish is sent when one of those sent names it.
 	areaSnapshots = []func(context.Context, *transaction, *Snapshot) error{
-		peopleSnapshot, mealSnapshot, dishSnapshot, supplementSnapshot, shoppingSnapshot, kitchenSnapshot,
+		peopleSnapshot, mealSnapshot, eatenSnapshot, dishSnapshot, supplementSnapshot, shoppingSnapshot,
+		kitchenSnapshot,
 	}
 )
 
@@ -120,6 +121,9 @@ func (p *Planner) Snapshot(ctx context.Context, email string) (Snapshot, error) 
 	revision, err := p.signedIn(ctx, email, func(t *transaction) (bool, error) {
 		s.Today = t.today
 		s.DaysFrom, s.DaysTo = addDays(t.today, -daysShown), addDays(t.today, daysShown)
+		if err := t.QueryRowContext(ctx, "SELECT time_zone FROM household").Scan(&s.TimeZone); err != nil {
+			return false, err
+		}
 		for _, fill := range areaSnapshots {
 			if err := fill(ctx, t, &s); err != nil {
 				return false, err

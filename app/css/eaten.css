@@ -1,0 +1,44 @@
+/* The sheet of a meal and of an extra. */
+.eat-sheet:focus { outline: none; }
+.bsheet-body > .eat-form { margin-top: 0; }
+.eat-form > * { margin-top: var(--s3); }
+.eat-form > .eat-fold { margin-top: 0; }
+.eat-form > .btn.primary { margin-top: var(--s5); }
+.eat-form [hidden] { display: none; }
+.eat-form .seg button { font-size: var(--fs-base); }
+.eat-note { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.eat-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .25s var(--ease-push), visibility .25s; }
+.eat-fold.off { grid-template-rows: 0fr; visibility: hidden; }
+/* Room for a focus ring inside what clips the fold. */
+.eat-fold > div { min-height: 0; overflow: hidden; margin: 0 -4px; }
+.eat-fold > div > div { padding: var(--s3) 4px 0; display: flex; flex-direction: column; }
+.eat-fold .eat-fold > div > div { padding-top: 0; }
+.eat-fold .eat-fold > div > div > .eat-size { padding-top: var(--s3); }
+.eat-fold .eat-list, .eat-fold .eat-note { margin-top: var(--s3); }
+.eat-size { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: 4px; }
+/* A second line of typed words would push the sizes out of the search area. */
+.eat-else .eat-size > .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.eat-form { --eat-else: 19.5rem; --eat-amount: 5.25rem; }
+.eat-else { display: flex; flex-direction: column; height: var(--eat-else); overflow: clip; overflow-clip-margin: 4px; }
+.eat-else.picked { height: calc(var(--eat-else) - var(--eat-amount) - var(--s3)); }
+.eat-else.rest { height: auto; }
+.eat-else > * { flex: none; }
+.eat-else > .eat-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+/* Two rows and a part of the third, so that the list is seen to go on. */
+.eat-else > .eat-list.long { min-height: 9.5rem; padding-bottom: 32px; scroll-padding-bottom: 40px; mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
+/* Held to what the search area gives up, only while that area is tall; at rest it takes its own height. */
+.eat-form:has(.eat-else.picked:not(.rest)) .eat-portion { height: var(--eat-amount); }
+/* The thumb of a control with nothing chosen would sit under its first choice, and slide from there. */
+.eat-size .seg:not(:has([aria-checked="true"])) .seg-thumb { display: none; }
+.eat-pick { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 48px; padding: var(--s2) 0; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.eat-pick:last-child { border: 0; }
+.eat-pick small { color: var(--ink-2); white-space: nowrap; font-size: var(--fs-sm); }
+.eat-pick[aria-pressed="true"] { font-weight: 600; }
+.eat-pick:focus-visible { outline-offset: -2px; }
+.eat-tick { display: flex; color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .eat-fold { transition: none; }
+}

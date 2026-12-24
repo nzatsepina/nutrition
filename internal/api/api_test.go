@@ -322,6 +322,35 @@ func TestAPictureMustSayWhoseItIs(t *testing.T) {
 	}
 }
 
+func TestCommandsOfEatenReachTheirOwnPersonOnly(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	today := s.state(t, alex).Today
+	cake := `{"id":"x-cake","date":"` + today + `","slot":null,"mark":"c1","state":"eaten","dish":null,` +
+		`"name":"Lemon cake","portion":1,"food":{"kcal":600},"planned":null,"was":null}`
+	if status, got := s.command(t, alex, "1", "eaten.put", cake); status != http.StatusOK || len(got.Snapshot.Eaten) != 1 {
+		t.Fatalf("put: %d %+v", status, got)
+	}
+
+	sam1 := s.state(t, sam).Me.ID
+	stale := strings.Replace(cake, `"was":null`, `"was":"c1"`, 1)
+	stale = strings.Replace(stale, "Lemon cake", "Plum", 1)
+	for name, c := range map[string]struct{ method, path, body string }{
+		"state":   {"GET", "/api/state", ""},
+		"refused": {"POST", "/api/commands", `{"id":"2","type":"eaten.put","for":"` + sam1 + `","args":` + stale + `}`},
+		"gone": {"POST", "/api/commands", `{"id":"3","type":"eaten.remove","for":"` + sam1 +
+			`","args":{"id":"x-cake","date":"` + today + `","was":"c1"}}`},
+	} {
+		_, _, body := s.ask(t, sam, c.method, c.path, "application/json", c.body)
+		if !bytes.Contains(body, []byte(`"eaten":[]`)) || bytes.Contains(body, []byte("Lemon cake")) {
+			t.Errorf("%s: %s", name, body)
+		}
+	}
+	if got := s.state(t, alex).Eaten; len(got) != 1 {
+		t.Errorf("alex has %+v", got)
+	}
+}
+
 func TestACommandThePageMayNotSendIsMalformed(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
@@ -334,6 +363,7 @@ func TestACommandThePageMayNotSendIsMalformed(t *testing.T) {
 		"unknown type":         {"application/json", `{"id":"1","type":"dish.estimated","for":"p","args":{}}`},
 		"Claude's new dish":    {"application/json", `{"id":"2","type":"claude.dish.create","for":"p","args":{"name":"Stew"}}`},
 		"Claude's dish change": {"application/json", `{"id":"3","type":"claude.dish.update","for":"p","args":{"id":"x"}}`},
+		"Claude's record":      {"application/json", `{"id":"4","type":"claude.eaten.put","for":"p","args":{}}`},
 	} {
 		status, _, body := s.ask(t, alex, "POST", "/api/commands", c.contentType, c.body)
 		if status != http.StatusBadRequest || string(body) != `{"code":"invalid"}` {

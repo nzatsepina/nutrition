@@ -180,6 +180,16 @@ const rowOf = (page, key) => item(page, key).parent;
 const keys = (page) => $$('.shop-item', page).map((b) => b.dataset.id);
 const options = (page, key) => $(`[data-more="${key}"]`, page).click();
 
+test('the day labels move on at midnight with no word from the server', async (t) => {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 2, 13, 23, 59) });
+  const { page } = await open();
+  const days = () => $$('li b', rowOf(page, 'r-carrots')).map((b) => b.textContent);
+  assert.deepEqual(days(), ['Thu', 'Wed\u00a020']);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(days(), ['Thu', 'Wed']);
+});
+
 test('a ticked row sinks without being taken out, and keeps its box and focus', async () => {
   const { source, page } = await open((s) => { s.shop[1].ticked = false; });
   const button = item(page, 'r-beef');

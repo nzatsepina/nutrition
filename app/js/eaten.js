@@ -1,5 +1,188 @@
 // The sheet that records what was eaten, or changes what is planned on a day ahead.
-export function openMeal(date, slot) {}
+import { h, icon, openSheet, segmented, toast } from './kit.js';
+import { LIMITS, matching, putOnPlan, reconcile } from './dishes.js';
+import * as store from './store.js';
+
+const PORTIONS = [[0.5, '½'], [0.75, '¾'], [1, '1'], [1.5, '1½'], [2, '2']].map(([value, label]) => ({ value, label }));
+const SIZES = [{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }];
+const SIZE_OF = { 300: 'small', 600: 'medium', 900: 'large' };
+
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+
+// What the day calls the meal: the small one is the midday one on weekdays, the evening one on weekends.
+function mealName(date, slot) {
+  if (slot !== 'other') return slot === 'main' ? 'Main meal' : 'Breakfast';
+  return [0, 6].includes(new Date(date).getUTCDay()) ? 'Evening' : 'Midday';
+}
+
+const plainTick = (r) => r.state === 'eaten' && !!r.dish && r.dish === r.planned?.dish && r.portion === 1;
+
+export const openMeal = (date, slot) => show(date, slot, null);
 
 // `id` is null for a new extra.
-export function openExtra(date, id) {}
+export const openExtra = (date, id) => show(date, null, id);
+
+function show(date, slot, id) {
+  const day = () => store.eatenDay(date);
+  const row = () => day().rows.find((r) => r.slot === slot);
+  const recordNow = () => (slot ? row()?.record : day().extras.find((x) => x.id === id)?.record) ?? null;
+  const { when, open } = day();
+  const first = recordNow();
+  // A day ahead is not recorded, and one too far back no longer is.
+  if (when === 'ahead' ? !row()?.plan : !open || (slot ? !row() : id && !first)) return;
+
+  const other = first && (first.state === 'eaten' && (!slot || first.dish !== first.planned?.dish));
+  let mode = !slot || when === 'ahead' ? 'else' : first?.state === 'skipped' ? 'skip' : other ? 'else' : 'as';
+  let picked = other ? first.dish : null;
+  let who = 'me';
+  let sending = false;
+  let still = false; // on its way out, so it keeps the look it was left with
+
+  const control = (options, value, label, set) => {
+    const el = segmented({ options, value, onchange: (v) => { set?.(v); draw(); } });
+    el.setAttribute('aria-label', label);
+    return el;
+  };
+  // Folds away rather than vanishing, so the sheet grows and shrinks smoothly.
+  const fold = (...kids) => h('div.eat-fold', h('div', h('div', kids)));
+  const unfold = (el, on) => el.classList.toggle('off', !on);
+
+  const planned = h('p.eat-note');
+  const modes = control([{ value: 'as', label: 'Ate it' }, { value: 'else', label: 'Other' }, { value: 'skip', label: 'Skipped' }], mode, 'What you ate', (v) => { mode = v; });
+  const whom = control([{ value: 'me', label: 'Just me' }, { value: 'all', label: 'Everyone' }], who, 'For whom', (v) => { who = v; });
+  const size = control(SIZES, (other && !first.dish && SIZE_OF[first.food.kcal]) || 'medium', 'Size');
+  const portion = control(PORTIONS, first?.portion ?? 1, 'My portion');
+  const sizeName = h('span.label');
+  const input = h('input.input', {
+    value: other && !first.dish ? first.name : '', maxlength: LIMITS.name, autocomplete: 'off', 'aria-label': 'What it was',
+    oninput: () => { picked = null; draw(); },
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!save.disabled) submit(); } },
+  });
+  const list = h('div.eat-list');
+  const none = h('p.eat-note', 'No dish by that name');
+  const save = h('button.btn.primary.block', { type: 'button', onclick: () => submit() });
+  const drop = h('button.btn.quiet.block', { type: 'button', onclick: () => remove() }, slot ? 'Back to the plan' : 'Remove');
+
+  const whomFold = fold(whom);
+  const sizeFold = fold(h('div.eat-size', sizeName, size));
+  const elseFold = fold(input, sizeFold, list, none);
+  const portionFold = fold(h('div.eat-size', h('span.label', 'My portion'), portion));
+  modes.hidden = !slot || when === 'ahead';
+  planned.hidden = !slot;
+
+  const buttons = new Map(); // dish id -> its row in the list, built once
+  function dishButton(d) {
+    if (!buttons.has(d.id)) {
+      const name = h('span');
+      const kcal = h('small');
+      const tick = h('span.eat-tick', icon('check'));
+      const el = h('button.eat-pick', { type: 'button', onclick: () => { picked = picked === d.id ? null : d.id; draw(); } }, name, kcal, tick);
+      buttons.set(d.id, { el, name, kcal, tick });
+    }
+    const b = buttons.get(d.id);
+    b.name.textContent = d.name;
+    b.kcal.textContent = d.kcal == null ? '' : `${fmt(d.kcal)} kcal`;
+    b.kcal.hidden = picked === d.id;
+    b.tick.hidden = picked !== d.id;
+    b.el.setAttribute('aria-pressed', String(picked === d.id));
+    return b.el;
+  }
+
+  const shared = () => when === 'ahead' || (whom.value === 'all' && mode === 'else' && !whomFold.classList.contains('off'));
+
+  // The dishes to choose from. The planned one is "Ate it", so it is not something else.
+  function choices(record) {
+    const without = !slot ? null : shared() ? row()?.plan : row()?.planned?.dish;
+    const dishes = store.getState().snapshot.dishes.filter((d) => !d.removed && d.id !== without);
+    // A recorded dish stays on offer after it has left the menu.
+    if (record?.dish && record.dish !== without && !dishes.some((d) => d.id === record.dish)) {
+      dishes.unshift({ id: record.dish, name: record.name, kcal: record.food?.kcal ?? null });
+    }
+    return dishes;
+  }
+
+  function draw() {
+    if (still) return;
+    if (sending) return void (save.disabled = true);
+    const record = recordNow();
+    const meal = slot && row();
+    // Taken away on another screen while this one was open.
+    if (slot ? !meal : id && !record) return sheet?.close();
+    if (slot) planned.textContent = `Planned: ${meal.planned?.name ?? ''}`;
+    const offered = !!slot && day().when === 'today' && !record && !!meal.plan;
+    unfold(whomFold, offered && mode === 'else');
+    const all = shared();
+    const dishes = choices(record);
+    if (picked && !dishes.some((d) => d.id === picked)) picked = null;
+    const typed = input.value.trim();
+    const found = picked ? dishes.filter((d) => d.id === picked) : matching(dishes, input.value);
+
+    input.setAttribute('placeholder', all ? 'Search dishes' : 'Search, or type what it was');
+    sizeName.textContent = `“${typed}”, about how big`;
+    reconcile(list, found.map(dishButton));
+    list.hidden = !found.length;
+    none.hidden = !all || !!found.length;
+    unfold(elseFold, mode === 'else');
+    unfold(sizeFold, !picked && !!typed && !all);
+    unfold(portionFold, !all && (mode === 'as' || (mode === 'else' && !!picked)));
+    drop.hidden = !record;
+    save.textContent = !slot && !id ? 'Add' : all ? 'Change the plan' : 'Save';
+    save.disabled = mode === 'else' && !picked && (all || !typed);
+  }
+
+  const leave = () => {
+    still = true;
+    sheet.close();
+  };
+
+  // Says how a change to the records went. What could not be made leaves the sheet open.
+  function done(make, message) {
+    still = true;
+    const result = make();
+    if (result.blocked || !result.recordIds) {
+      still = false;
+      return result.blocked ? store.blocked() : toast('Not saved');
+    }
+    leave();
+    const old = result.before[0];
+    const undo = () => { if (result.undo().blocked) store.blocked(); };
+    toast(message, old && !plainTick(old) ? { action: { label: 'Undo', onclick: undo } } : {});
+  }
+
+  async function submit() {
+    if (shared()) {
+      const meal = row();
+      sending = true;
+      draw();
+      await putOnPlan(date, slot, picked, meal.plan, 'Plan changed for everyone', leave);
+      sending = false;
+      return draw();
+    }
+    const name = input.value;
+    const what = mode === 'skip' ? { skipped: true }
+      : mode === 'as' ? { portion: portion.value }
+        : picked ? { dish: picked, portion: portion.value } : { name, size: size.value };
+    if (!slot) return done(() => (id ? store.changeExtra(id, what) : store.addExtra(date, what)), id ? 'Changed' : 'Added');
+    const message = mode === 'skip' ? 'Skipped' : recordNow() ? 'Changed' : 'Marked';
+    return done(() => store.recordMeal(date, slot, what), message);
+  }
+
+  function remove() {
+    if (slot) done(() => store.clearMeal(date, slot), 'Back to the plan');
+    else done(() => store.removeExtra(id), 'Removed');
+  }
+
+  const weekday = store.dayOf(date).weekday;
+  const title = slot ? `${mealName(date, slot)}, ${weekday}` : id ? `Extra, ${weekday}` : 'Something extra';
+  let sheet = null;
+  draw();
+  const unsubscribe = store.subscribe(() => draw());
+  sheet = openSheet({
+    title, route: slot ? `eaten/${date}/${slot}` : `extra/${date}/${id ?? 'new'}`, onClose: unsubscribe,
+    body: [planned, h('div.eat-form', modes, whomFold, elseFold, portionFold, save, drop)],
+  });
+  sheet.el.classList.add('eat-sheet');
+  // Into the sheet without raising a phone's keyboard; after it has slid in, or it could not take focus.
+  sheet.el.setAttribute('tabindex', '-1');
+  setTimeout(() => { if (!sheet.el.contains(document.activeElement)) sheet.el.focus({ preventScroll: true }); }, 480);
+}

@@ -346,20 +346,6 @@ func TestEatenSaidAgainByACallerWithNoPageKeepsItsMark(t *testing.T) {
 	f.must(t, alex, "eaten.put", typed(map[string]any{"mark": "p1", "name": "Plum cake", "was": "c1"}))
 }
 
-func TestEatenAsPlannedAfterTheDishWasRemovedKeepsWhatWasPlanned(t *testing.T) {
-	t.Parallel()
-	f := eaters(t)
-	f.must(t, alex, "eaten.put", breakfast("a1", nil, map[string]any{"state": "skipped", "food": nil}))
-	f.must(t, alex, "dish.update", `{"id":"porridge","name":"gruel","kcal":999}`)
-	f.must(t, alex, "dish.remove", `{"id":"porridge"}`)
-	f.must(t, alex, "claude.eaten.put", `{"id":"`+eatenToday+`:breakfast","date":"`+eatenToday+
-		`","slot":"breakfast","mark":"a2","was":"a1","state":"eaten","dish":"porridge"}`)
-	got := f.eaten(t, alex)[0]
-	if got.Name != "porridge" || *got.Food.Kcal != 330 || got.Food.Protein != nil || *got.Planned.Kcal != 330 {
-		t.Errorf("%+v %+v %+v", got, *got.Food, *got.Planned)
-	}
-}
-
 func TestARemovedDishIsSentToThePersonWhoseRecordNamesIt(t *testing.T) {
 	t.Parallel()
 	f := eaters(t)

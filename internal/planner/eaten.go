@@ -94,11 +94,6 @@ func claudePutEaten(ctx context.Context, t *transaction, args json.RawMessage) (
 		if err != nil {
 			return change{}, err
 		}
-		// Once the planned dish is removed, what the record kept of it is what was eaten, as on the page.
-		if p := e.Planned; d.Removed && stored != nil && p != nil && p.Dish == d.ID {
-			e.Name, e.Food = p.Name, &Food{Kcal: p.Kcal}
-			break
-		}
 		e.Name = d.Name
 		e.Food = &Food{Kcal: d.Kcal, Protein: d.Protein, Fibre: d.Fibre, Fat: d.Fat, Carb: d.Carb, Vitamins: d.Vitamins}
 		// Eaten as planned is measured against the figures just taken, so that it is no difference.

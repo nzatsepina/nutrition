@@ -573,6 +573,15 @@ test('a message with a button keeps its place for its full time, and what came m
   assert.deepEqual(messages(kit), ['Saved']);
 });
 
+test('a message with a button is not replaced by the same words without it', async (t) => {
+  const { kit } = await start(t);
+  kit.toast('Not saved', { action: { label: 'Undo' } });
+  kit.toast('Not saved');
+  assert.deepEqual(messages(kit), ['Not savedUndo']);
+  await pass(t, 5000);
+  assert.deepEqual(messages(kit), ['Not saved']);
+});
+
 test('what a press on a message\'s button says is shown at once, ahead of what waited', async (t) => {
   const { kit } = await start(t);
   kit.toast('Not saved', { action: { label: 'Retry', onclick: () => kit.toast('Still offline') } });

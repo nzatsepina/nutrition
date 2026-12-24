@@ -477,7 +477,7 @@ const waiting = []; // those that wait for a message with a button to have had i
 // a refusal another one, takes it sooner. `news` is a message they did not ask for, which waits too.
 export function toast(message, { action, duration = 5000, news = false, refusal = false, passing = false } = {}) {
   const next = { message, action, duration, news, refusal };
-  const keeps = (current?.action || current?.refusal) && current.el.isConnected && current.message !== message;
+  const keeps = (current?.action || current?.refusal) && current.el.isConnected && (current.message !== message || (!!current.action && !action));
   if (!keeps || (action && !news) || (refusal && current.refusal)) return show(next);
   // One that only confirms (`passing`) would be stale once the Undo has had its time.
   if (passing && current.action?.label === 'Undo') return;

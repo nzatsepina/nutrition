@@ -289,6 +289,18 @@ test('a record of a dish since removed keeps it picked, with its own figures', a
   assert.deepEqual([sent(source)[0].args.dish, sent(source)[0].args.food.kcal], ['d-toast-old', 780]);
 });
 
+test('a removed dish that a record names is not offered to choose', async () => {
+  await open((s) => {
+    s.dishes.push({ ...s.dishes[0], id: 'd-gone', name: 'Aspic', removed: true });
+    s.eaten = [record({ dish: 'd-gone', name: 'Aspic' })];
+  });
+  for (const openSheetOf of [() => openExtra(TODAY, null), () => openMeal(PAST, 'main')]) {
+    openSheetOf();
+    type('Aspic');
+    assert.deepEqual(picks().filter((b) => b.textContent.startsWith('Aspic')), []);
+  }
+});
+
 test('a record where nothing is planned can be resized, skipped and cleared, with no word of a plan', async () => {
   const unplanned = async (over) => {
     const source = await open((s) => {

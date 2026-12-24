@@ -1285,6 +1285,18 @@ for (const [how, meals] of [['replanned', [{ slot: 'main', dish: 'porridge' }]],
   }
 }
 
+test('a planned dish since removed is eaten with the figures the record kept, not its last ones', async () => {
+  for (const what of [undefined, { dish: 'borscht' }]) {
+    const { store } = await open(household((s) => {
+      s.dishes.push({ ...dish('borscht', 520, 9), name: 'Beetroot soup', removed: true });
+      s.eaten = [toast()];
+    }));
+    store.recordMeal(DAY.tue, 'main', what);
+    const { record } = mealOf(store, DAY.tue, 'main');
+    assert.deepEqual([record.name, record.food.kcal, record.planned], ['Borscht', 390, BORSCHT]);
+  }
+});
+
 test('a tick made with no connection carries what was on the page, shows at once as unsaved and leaves the plan alone', async () => {
   const { store, source, st } = await open(household());
   const plan = JSON.stringify([st.snapshot.days, st.snapshot.dishes]);

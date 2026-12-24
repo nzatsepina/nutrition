@@ -95,6 +95,18 @@ func recorded(e planner.Eaten) figures {
 	return portions(1, &zero, &zero, &zero, &zero, &zero)
 }
 
+func (f figures) lacks() bool { return slices.Contains(f[:], nil) }
+
+// leavesOpen reports whether an energy figure unknown on either side hides how far a record is from
+// the plan. A dish eaten as planned is no difference even where neither side knows it.
+func leavesOpen(e planner.Eaten, kcal *float64) bool {
+	p := e.Planned
+	if p == nil || p.Kcal != nil {
+		return kcal == nil
+	}
+	return kcal != nil || e.State != planner.StateEaten || e.Portion != 1 || e.Dish == nil || *e.Dish != p.Dish
+}
+
 type sums struct {
 	Kcal    float64 `json:"kcal"`
 	Protein float64 `json:"protein"`
@@ -123,11 +135,13 @@ type eatenDay struct {
 	Eaten       sums    `json:"eaten"`
 	NotMarked   sums    `json:"notMarked"`
 	PlannedKcal float64 `json:"plannedKcal"`
-	// Difference is eaten and notMarked together, less plannedKcal.
-	Difference float64 `json:"difference"`
-	Unmarked   []meal  `json:"unmarked"`
-	Complete   bool    `json:"complete"`
-	Rough      bool    `json:"roughEstimate,omitempty"`
+	// Difference is eaten and notMarked together, less plannedKcal; nil where that is not known.
+	Difference *float64 `json:"difference"`
+	// Missing is true when something counted here lacks a figure, which then adds nothing.
+	Missing  bool   `json:"missing"`
+	Unmarked []meal `json:"unmarked"`
+	Complete bool   `json:"complete"`
+	Rough    bool   `json:"roughEstimate,omitempty"`
 
 	meals int
 	had   []figures
@@ -139,12 +153,16 @@ func (v view) eaten(date time.Time) eatenDay {
 	out := eatenDay{Date: d.Date, Weekday: d.Weekday, Records: []planner.Eaten{}, Unmarked: []meal{}}
 	var had, left []figures
 	marked := map[string]bool{}
+	open := false
 	for _, e := range v.Eaten {
 		if e.Date != out.Date {
 			continue
 		}
 		out.Records = append(out.Records, e)
-		had = append(had, recorded(e))
+		f := recorded(e)
+		had = append(had, f)
+		out.Missing = out.Missing || f.lacks() || e.Planned != nil && e.Planned.Kcal == nil
+		open = open || leavesOpen(e, f[0])
 		out.Rough = out.Rough || e.State == planner.StateEaten && e.Dish == nil
 		if e.Slot == nil {
 			continue
@@ -162,6 +180,7 @@ func (v view) eaten(date time.Time) eatenDay {
 		dish, _ := v.dish(m.Dish.ID)
 		f := portions(1, dish.Kcal, dish.Protein, dish.Fibre, dish.Fat, dish.Carb)
 		left = append(left, f)
+		out.Missing = out.Missing || f.lacks()
 		out.Unmarked = append(out.Unmarked, m)
 		out.meals++
 		if f[0] != nil {
@@ -170,7 +189,10 @@ func (v view) eaten(date time.Time) eatenDay {
 	}
 	out.had = had
 	out.Eaten, out.NotMarked = sumsOf(had), sumsOf(left)
-	out.Difference = out.Eaten.Kcal + out.NotMarked.Kcal - out.PlannedKcal
+	if !open {
+		difference := out.Eaten.Kcal + out.NotMarked.Kcal - out.PlannedKcal
+		out.Difference = &difference
+	}
 	out.Complete = out.meals > 0 && len(left) == 0
 	return out
 }
@@ -386,7 +408,8 @@ func (h *household) eatenTools() {
 	add(h, "read_eaten", reading(), "What the signed-in person ate, from today or up to 14 days back, which only they see: for each "+
 		"day the records with their ids and marks, the totals eaten and of planned meals not marked yet, the planned energy, the "+
 		"difference from it, the meals not marked, and whether all are; and the average over the days with every planned meal "+
-		"marked. A meal not marked is not eaten. An unknown figure counts as 0. Food typed in is a rough estimate: say so.",
+		"marked. A meal not marked is not eaten. An unknown figure counts as 0, and missing says a day has one; the difference "+
+		"is null where unknown energy leaves it open. Food typed in is a rough estimate: say so.",
 		func(ctx context.Context, in struct {
 			From string `json:"from" jsonschema:"YYYY-MM-DD, today or one of the 14 days before it"`
 			To   string `json:"to,omitempty" jsonschema:"the last day of a range, YYYY-MM-DD; from alone when left out"`

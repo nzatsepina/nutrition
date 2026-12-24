@@ -931,11 +931,19 @@ const NOTHING = Object.fromEntries(Object.keys(FIGURES).map((k) => [k, 0]));
 const recordedFigures = (r) => (r.state === 'skipped' ? { ...NOTHING } : figuresOf(r.food, r.portion));
 const sumOf = (list) => Object.fromEntries(Object.keys(FIGURES).map((k) => [k, list.reduce((sum, f) => sum + (f[k] ?? 0), 0)]));
 
+// Whether an energy figure unknown on either side hides how far a record is from the plan. A dish eaten
+// as planned is no difference even where neither side knows it.
+function leavesOpen({ record: { state, dish, portion, planned }, figures }) {
+  if (!planned || planned.kcal != null) return figures.kcal == null;
+  return !(figures.kcal == null && state === 'eaten' && portion === 1 && dish === planned.dish);
+}
+
 export const isRecordUnsaved = (id) => isUnsaved(`eaten:${id}`);
 
 // Everything about one day: the plan's meals and what was recorded, which wins over the plan. `eaten`
 // is what was recorded, `rest` the planned meals not marked, `total` both, null where nothing gives a
-// figure. `planned` is what the day was to be, and `difference` how far from that it comes.
+// figure. `planned` is what the day was to be, and `difference` how far from that it comes, null where
+// an unknown energy figure leaves that open.
 export function eatenDay(date) {
   const now = today();
   const plan = dayOf(date).meals;
@@ -959,7 +967,8 @@ export function eatenDay(date) {
   const extras = records.filter((r) => !r.slot).sort((a, b) => (a.id < b.id ? -1 : 1)).map((record) => ({
     id: record.id, record, dish: record.dish, name: record.name, figures: recordedFigures(record), unsaved: isRecordUnsaved(record.id),
   }));
-  const had = [...rows.filter((r) => r.marked), ...extras].map((x) => x.figures);
+  const recorded = [...rows.filter((r) => r.marked), ...extras];
+  const had = recorded.map((x) => x.figures);
   const left = rows.filter((r) => !r.marked).map((r) => r.figures);
   const eaten = sumOf(had);
   const rest = sumOf(left);
@@ -970,7 +979,7 @@ export function eatenDay(date) {
     // Days further back can be read and no longer marked.
     open: !!now && date <= now && date >= addDays(now, -RECORDED_DAYS),
     rows, extras, eaten, rest, total, planned,
-    difference: eaten.kcal + rest.kcal - planned.kcal,
+    difference: recorded.some(leavesOpen) ? null : eaten.kcal + rest.kcal - planned.kcal,
     unmarked: left.length,
     complete: rows.length > 0 && !left.length,
     rough: [...rows.map((r) => r.record), ...extras.map((x) => x.record)].some((r) => r?.state === 'eaten' && !r.dish),

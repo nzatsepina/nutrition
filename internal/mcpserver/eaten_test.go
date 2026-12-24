@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -12,9 +13,11 @@ type dayEaten struct {
 	Date                    string
 	Records                 []planner.Eaten
 	Eaten, NotMarked        sums
-	PlannedKcal, Difference float64
+	PlannedKcal             float64
+	Difference              *float64
 	Unmarked                []struct{ Slot string }
 	Complete, RoughEstimate bool
+	Missing                 bool
 }
 
 type eatenAnswer struct {
@@ -197,11 +200,11 @@ func TestTheTotalsOfWhatWasEatenFollowThePage(t *testing.T) {
 	var got eatenAnswer
 	c.ok("read_eaten", args{"from": "2030-03-11", "to": "2030-03-13"}, &got)
 	full, extra, part := got.Days[0], got.Days[1], got.Days[2]
-	if full.Eaten.Kcal != 950 || full.NotMarked.Kcal != 0 || full.PlannedKcal != 1000 || full.Difference != -50 ||
+	if full.Eaten.Kcal != 950 || full.NotMarked.Kcal != 0 || full.PlannedKcal != 1000 || full.Difference == nil || *full.Difference != -50 ||
 		!full.Complete || !full.RoughEstimate || full.Eaten.Protein != 0 {
 		t.Errorf("the marked day: %+v", full)
 	}
-	if extra.Complete || extra.Eaten.Kcal != 300 || extra.PlannedKcal != 0 || extra.Difference != 300 {
+	if extra.Complete || extra.Eaten.Kcal != 300 || extra.PlannedKcal != 0 || extra.Difference == nil || *extra.Difference != 300 {
 		t.Errorf("the day with nothing planned: %+v", extra)
 	}
 	unmarked := []string{}
@@ -209,7 +212,7 @@ func TestTheTotalsOfWhatWasEatenFollowThePage(t *testing.T) {
 		unmarked = append(unmarked, m.Slot)
 	}
 	if part.Complete || part.Eaten.Kcal != 500 || part.Eaten.Protein != 20 || part.NotMarked.Kcal != 500 ||
-		part.PlannedKcal != 1000 || part.Difference != 0 || !slices.Equal(unmarked, []string{"breakfast", "other"}) {
+		part.PlannedKcal != 1000 || part.Difference == nil || *part.Difference != 0 || !slices.Equal(unmarked, []string{"breakfast", "other"}) {
 		t.Errorf("the part marked day: %+v", part)
 	}
 	avg := got.Average
@@ -225,6 +228,51 @@ func TestTheTotalsOfWhatWasEatenFollowThePage(t *testing.T) {
 	c.ok("read_eaten", args{"from": "2030-03-11"}, &got)
 	if d := got.Days[0]; d.Eaten.Kcal != 950 || d.PlannedKcal != 1000 {
 		t.Errorf("after the dish changed: %+v", d)
+	}
+}
+
+func TestNoDifferenceIsGivenWhereAnEnergyFigureIsUnknown(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.threeDishes()
+	h.dish("mystery", `"name":"Mystery","suits":["main"]`)
+	c := h.claude(alex)
+	plan := func(date, slot, dish string) {
+		h.page(alex, "meal.put", `{"date":"`+date+`","slot":"`+slot+`","dish":"`+dish+`","was":null}`)
+	}
+	meal := func(date, slot, ate string, more args) {
+		a := args{"date": date, "slot": slot, "ate": ate}
+		maps.Copy(a, more)
+		c.ok("record_meal", a, nil)
+	}
+	// In turn: an unknown dish for a known one, a known one for an unknown one, more of an unknown
+	// one, an unknown one skipped, an unknown extra.
+	plan("2030-03-05", "main", "soup")
+	meal("2030-03-05", "main", "something_else", args{"dish": "mystery"})
+	plan("2030-03-06", "main", "mystery")
+	meal("2030-03-06", "main", "something_else", args{"dish": "soup"})
+	plan("2030-03-07", "main", "mystery")
+	meal("2030-03-07", "main", "planned", args{"portion": 2})
+	plan("2030-03-08", "main", "mystery")
+	meal("2030-03-08", "main", "skipped", nil)
+	plan("2030-03-09", "main", "soup")
+	c.ok("record_extra", args{"date": "2030-03-09", "dish": "mystery"}, nil)
+	// Neither an unknown dish eaten as planned nor one not marked leaves it unknown.
+	plan("2030-03-10", "breakfast", "mystery")
+	plan("2030-03-10", "main", "soup")
+	plan("2030-03-10", "other", "mystery")
+	meal("2030-03-10", "breakfast", "planned", nil)
+	meal("2030-03-10", "main", "skipped", nil)
+
+	var got eatenAnswer
+	c.ok("read_eaten", args{"from": "2030-03-05", "to": "2030-03-10"}, &got)
+	for _, d := range got.Days[:5] {
+		if d.Difference != nil || !d.Missing {
+			t.Errorf("%s: difference %v, missing %v", d.Date, d.Difference, d.Missing)
+		}
+	}
+	if d := got.Days[5]; d.Difference == nil || *d.Difference != -500 || !d.Missing {
+		t.Errorf("%s: difference %v, missing %v", d.Date, d.Difference, d.Missing)
 	}
 }
 

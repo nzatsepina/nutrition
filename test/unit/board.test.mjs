@@ -378,6 +378,11 @@ test('a finished day is solid and averaged, with its extra, and a day not ticked
   assert.equal(control('rest'), undefined);
 });
 
+test('no difference from the plan is shown where it is not known', async () => {
+  await openDay(day(-2), (s) => { s.eaten = [record(day(-2), 'main', { dish: 'rice', name: 'Rice bowl', food: food(null) })]; });
+  assert.doesNotMatch(totalsText(), /The plan was/);
+});
+
 test('a tap marks a meal in the same circle, and another takes it back', async () => {
   await openDay(TODAY);
   const mark = circle(TODAY, 'main');

@@ -1224,6 +1224,28 @@ test('a day counts what was recorded, what is left of the plan, and how far that
   assert.deepEqual([day.eaten.kcal, day.difference, mealOf(store, DAY.wed, 'main').planned.name], [900, -200, 'Dish stew']);
 });
 
+const NO_KCAL = { kcal: null, vitamins: {} };
+const PORRIDGE_UNKNOWN = { dish: 'porridge', name: 'Dish porridge', kcal: null };
+for (const [what, records, difference] of [
+  ['a dish with no figure for a planned one', [had(DAY.tue, 'main', { dish: 'soup', food: NO_KCAL })], null],
+  ['a dish with a figure for one planned without', [had(DAY.tue, 'breakfast', { dish: 'soup', planned: PORRIDGE_UNKNOWN })], null],
+  ['another portion of a dish with no figure', [had(DAY.tue, 'breakfast', { portion: 2, food: NO_KCAL, planned: PORRIDGE_UNKNOWN })], null],
+  ['a skipped meal whose planned figure is unknown', [had(DAY.tue, 'breakfast', { state: 'skipped', food: null, planned: PORRIDGE_UNKNOWN })], null],
+  ['an extra with no figure', [had(DAY.tue, 'x', { id: 'x1', slot: null, food: NO_KCAL, planned: null })], null],
+  // Eaten as planned, so it is no difference, and the other meal's still shows.
+  ['a dish with no figure eaten as planned', [had(DAY.tue, 'breakfast', { food: NO_KCAL, planned: PORRIDGE_UNKNOWN }), had(DAY.tue, 'main', { state: 'skipped', food: null })], -300],
+]) {
+  test(`the difference from the plan, with ${what}`, async () => {
+    const { store } = await open(household((s) => { s.eaten = records; }));
+    assert.equal(store.eatenDay(DAY.tue).difference, difference);
+  });
+}
+
+test('an unmarked meal with no figure leaves the difference known', async () => {
+  const { store } = await open(household((s) => { s.dishes[1].kcal = null; s.eaten = [had(DAY.tue, 'breakfast', { portion: 2 })]; }));
+  assert.equal(store.eatenDay(DAY.tue).difference, 300);
+});
+
 test('a record keeps its food when the dish changes or its meal leaves the plan', async () => {
   const { store, source } = await open(household((s) => { s.eaten = [had(DAY.tue, 'breakfast'), had(DAY.tue, 'main', { dish: 'soup', name: 'Old soup' })]; }));
   await arrive(source, household((s) => {

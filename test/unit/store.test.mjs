@@ -1394,3 +1394,12 @@ test('the preview\'s records reach a day part marked, one unmarked and one finis
   const done = store.eatenDay(back(1));
   assert.deepEqual([done.complete, done.rows.some((r) => r.record.portion === 0.5), done.extras.length, done.rough], [true, true, 1, true]);
 });
+
+test('extras stand in the order the server sends them, so that none moves once it is saved', async () => {
+  const extra = (id) => had(DAY.wed, null, { id, slot: null, planned: null });
+  const { store } = await open(household((s) => { s.eaten = [extra('zz')]; }));
+  store.addExtra(DAY.wed, { dish: 'soup' });
+  store.addExtra(DAY.wed, { dish: 'soup' });
+  const ids = store.eatenDay(DAY.wed).extras.map((x) => x.id);
+  assert.deepEqual(ids, [...ids].sort());
+});

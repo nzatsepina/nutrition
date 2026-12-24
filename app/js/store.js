@@ -929,7 +929,7 @@ export function eatenDay(date) {
       figures: record ? recordedFigures(record) : figuresOf(dish),
     };
   });
-  const extras = records.filter((r) => !r.slot).map((record) => ({
+  const extras = records.filter((r) => !r.slot).sort((a, b) => (a.id < b.id ? -1 : 1)).map((record) => ({
     id: record.id, record, dish: record.dish, name: record.name, figures: recordedFigures(record), unsaved: isRecordUnsaved(record.id),
   }));
   const had = [...rows.filter((r) => r.marked), ...extras].map((x) => x.figures);

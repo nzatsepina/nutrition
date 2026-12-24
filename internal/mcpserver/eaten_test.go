@@ -204,7 +204,7 @@ func TestTheTotalsOfWhatWasEatenFollowThePage(t *testing.T) {
 		!full.Complete || !full.RoughEstimate || full.Eaten.Protein != 0 {
 		t.Errorf("the marked day: %+v", full)
 	}
-	if extra.Complete || extra.Eaten.Kcal != 300 || extra.PlannedKcal != 0 || extra.Difference == nil || *extra.Difference != 300 {
+	if extra.Complete || extra.Eaten.Kcal != 300 || extra.PlannedKcal != 0 || extra.Difference != nil {
 		t.Errorf("the day with nothing planned: %+v", extra)
 	}
 	unmarked := []string{}

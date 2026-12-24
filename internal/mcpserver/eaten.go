@@ -135,7 +135,8 @@ type eatenDay struct {
 	Eaten       sums    `json:"eaten"`
 	NotMarked   sums    `json:"notMarked"`
 	PlannedKcal float64 `json:"plannedKcal"`
-	// Difference is eaten and notMarked together, less plannedKcal; nil where that is not known.
+	// Difference is eaten and notMarked together, less plannedKcal; nil where that is not known or
+	// there is no planned figure to compare with.
 	Difference *float64 `json:"difference"`
 	// Missing is true when something counted here lacks a figure, which then adds nothing.
 	Missing  bool   `json:"missing"`
@@ -189,7 +190,7 @@ func (v view) eaten(date time.Time) eatenDay {
 	}
 	out.had = had
 	out.Eaten, out.NotMarked = sumsOf(had), sumsOf(left)
-	if !open {
+	if !open && out.PlannedKcal > 0 {
 		difference := out.Eaten.Kcal + out.NotMarked.Kcal - out.PlannedKcal
 		out.Difference = &difference
 	}
@@ -409,7 +410,7 @@ func (h *household) eatenTools() {
 		"day the records with their ids and marks, the totals eaten and of planned meals not marked yet, the planned energy, the "+
 		"difference from it, the meals not marked, and whether all are; and the average over the days with every planned meal "+
 		"marked. A meal not marked is not eaten. An unknown figure counts as 0, and missing says a day has one; the difference "+
-		"is null where unknown energy leaves it open. Food typed in is a rough estimate: say so.",
+		"is null where unknown energy leaves it open or no energy was planned. Food typed in is a rough estimate: say so.",
 		func(ctx context.Context, in struct {
 			From string `json:"from" jsonschema:"YYYY-MM-DD, today or one of the 14 days before it"`
 			To   string `json:"to,omitempty" jsonschema:"the last day of a range, YYYY-MM-DD; from alone when left out"`

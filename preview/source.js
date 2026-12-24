@@ -111,7 +111,7 @@ export function previewSnapshot(flag) {
   const bare = flag === 'nogoals';
   if (bare) members[0].targets = { kcal: null, protein: null, fibre: null };
   const snapshot = {
-    epoch: 'preview', revision: 1, today: TODAY, daysFrom: days[0].date, daysTo: days.at(-1).date, days,
+    epoch: 'preview', revision: 1, today: TODAY, timeZone: first.timeZone, daysFrom: days[0].date, daysTo: days.at(-1).date, days,
     me: {
       id: first.id, name: first.name, email: first.email, timeZone: first.timeZone, role: first.role,
       settings: { ...settings }, body: bare ? null : body, overrides: { kcal: null, protein: null, fibre: null },

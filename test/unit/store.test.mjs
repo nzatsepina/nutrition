@@ -1404,13 +1404,18 @@ test('extras stand in the order the server sends them, so that none moves once i
   assert.deepEqual(ids, [...ids].sort());
 });
 
-// Five hours ahead of UTC, so that its midnight is not the device's.
-const inAlmaty = (s) => { s.me.timeZone = 'Asia/Almaty'; };
+// The household's zone is five hours ahead of UTC, so that its midnight is not the device's. The
+// person's own zone is another.
+const zones = (household, mine) => (s) => { s.timeZone = household; s.me.timeZone = mine; };
+const inAlmaty = zones('Asia/Almaty', 'America/Lima');
 const almaty = (day, hour, minute = 0) => Date.UTC(2030, 2, day, hour - 5, minute);
+const at = async (t, now, change) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  return open(household(change));
+};
 
 test('past midnight in the household’s zone, what is marked today is marked on the new day', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: almaty(14, 0, 30) });
-  const { store, source } = await open(household(inAlmaty));
+  const { store, source } = await at(t, almaty(14, 0, 30), inAlmaty);
   source.online(false);
   assert.equal(store.today(), DAY.thu);
   store.recordMeal(store.today(), 'main');
@@ -1418,15 +1423,52 @@ test('past midnight in the household’s zone, what is marked today is marked on
   assert.equal(store.eatenDay(DAY.wed).when, 'past');
 });
 
-test('a device clock that runs behind changes nothing', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: almaty(12, 12) });
-  const { store } = await open(household(inAlmaty));
+test('a person whose own zone is already on tomorrow stays on the household’s day', async (t) => {
+  const { store } = await at(t, Date.UTC(2030, 2, 13, 16), zones('Europe/Lisbon', 'Asia/Tokyo'));
   assert.equal(store.today(), DAY.wed);
 });
 
+test('a person whose own zone is still on yesterday moves on with the household', async (t) => {
+  const { store } = await at(t, Date.UTC(2030, 2, 13, 16), zones('Asia/Tokyo', 'America/Lima'));
+  assert.equal(store.today(), DAY.thu);
+});
+
+test('a household with no zone yet keeps the day of UTC', async (t) => {
+  const { store } = await at(t, Date.UTC(2030, 2, 13, 23, 59), zones('', 'Asia/Tokyo'));
+  assert.equal(store.today(), DAY.wed);
+  t.mock.timers.tick(60000);
+  assert.equal(store.today(), DAY.thu);
+});
+
+test('a household zone the browser does not know leaves the server’s day', async (t) => {
+  const { store } = await at(t, Date.UTC(2030, 2, 20), zones('Nowhere/Atall', 'Asia/Tokyo'));
+  assert.equal(store.today(), DAY.wed);
+});
+
+test('the next midnight follows the household’s clocks when they go forward', async (t) => {
+  // Lisbon goes to summer time on 31 March, so that day ends at 23:00 UTC.
+  const { store } = await at(t, Date.UTC(2030, 2, 31, 22, 59), (s) => {
+    zones('Europe/Lisbon', 'America/Lima')(s);
+    Object.assign(s, { today: '2030-03-31', daysFrom: '2030-03-17', daysTo: '2030-04-14' });
+  });
+  assert.equal(store.today(), '2030-03-31');
+  t.mock.timers.tick(60000);
+  assert.equal(store.today(), '2030-04-01');
+});
+
+test('a device clock that runs behind changes nothing', async (t) => {
+  const { store } = await at(t, almaty(12, 12), inAlmaty);
+  assert.equal(store.today(), DAY.wed);
+});
+
+test('a device clock weeks ahead stops at the last day held', async (t) => {
+  const { store, st } = await at(t, almaty(60, 12), inAlmaty);
+  assert.equal(store.today(), st.snapshot.daysTo);
+  assert.notEqual(store.week(), null);
+});
+
 test('an open page is drawn again when midnight passes, and when it is looked at again', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: almaty(13, 23, 59) });
-  const { store, emitted } = await open(household(inAlmaty));
+  const { store, emitted } = await at(t, almaty(13, 23, 59), inAlmaty);
   t.mock.timers.tick(60000);
   assert.deepEqual([emitted.count, store.today()], [1, DAY.thu]);
   // A sleeping device runs no timers on time.

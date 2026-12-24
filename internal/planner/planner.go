@@ -121,6 +121,9 @@ func (p *Planner) Snapshot(ctx context.Context, email string) (Snapshot, error) 
 	revision, err := p.signedIn(ctx, email, func(t *transaction) (bool, error) {
 		s.Today = t.today
 		s.DaysFrom, s.DaysTo = addDays(t.today, -daysShown), addDays(t.today, daysShown)
+		if err := t.QueryRowContext(ctx, "SELECT time_zone FROM household").Scan(&s.TimeZone); err != nil {
+			return false, err
+		}
 		for _, fill := range areaSnapshots {
 			if err := fill(ctx, t, &s); err != nil {
 				return false, err

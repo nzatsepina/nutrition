@@ -61,7 +61,7 @@ const GIVEN_UP = 'given-up';
 const NEVER_KEPT = ['me.body', 'me.targets'];
 
 const EMPTY = {
-  epoch: '', revision: 0, today: '', daysFrom: '', daysTo: '', days: [],
+  epoch: '', revision: 0, today: '', timeZone: '', daysFrom: '', daysTo: '', days: [],
   me: { id: '', name: '', email: '', timeZone: '', role: 'member', settings: { appearance: 'system', weekStart: 'monday' }, body: null, overrides: { kcal: null, protein: null, fibre: null } },
   people: [], dishes: [], taste: [], supplements: [], lists: [], shop: [], kitchen: [], eaten: [],
 };
@@ -861,7 +861,7 @@ const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7;
 
 function deviceDay(timeZone) {
   try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   } catch {
     return ''; // a zone this browser does not know
   }
@@ -870,10 +870,12 @@ function deviceDay(timeZone) {
 // The snapshot's day, or the device's in the household's zone once that is later: a page left open or
 // out of reach past midnight must not record today as yesterday. The preview's day is invented.
 export function today() {
-  const { today: heard, me } = state.snapshot;
+  const { today: heard, daysTo, timeZone } = state.snapshot;
   if (!heard || source.fixedDay) return heard;
-  const here = deviceDay(me.timeZone);
-  return here > heard ? here : heard;
+  const here = deviceDay(timeZone || 'UTC');
+  // A clock far ahead must not leave the days that are held.
+  const day = here > daysTo ? daysTo : here;
+  return day > heard ? day : heard;
 }
 
 let dayShown = '';

@@ -2,6 +2,7 @@
   "epoch": "made-up-epoch",
   "revision": 42,
   "today": "2030-03-13",
+  "timeZone": "Europe/Lisbon",
   "daysFrom": "2030-02-27",
   "daysTo": "2030-03-27",
   "days": [

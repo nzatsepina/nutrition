@@ -47,6 +47,8 @@ type Snapshot struct {
 	Epoch    string `json:"epoch"`
 	Revision int64  `json:"revision"`
 	Today    string `json:"today"`
+	// TimeZone is the household's, whose clock dates the day; empty means UTC.
+	TimeZone string `json:"timeZone"`
 	DaysFrom string `json:"daysFrom"`
 	DaysTo   string `json:"daysTo"`
 	// Days holds every date from DaysFrom to DaysTo, in order.

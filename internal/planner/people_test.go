@@ -82,6 +82,8 @@ func TestPeopleSeeNothingPrivateOfOneAnother(t *testing.T) {
 	t.Parallel()
 	f, _, _ := pair(t)
 	f.must(t, sam, "me.body", `{"sex":"female","age":38,"heightCm":168.25,"weightKg":65.75,"activity":2,"aim":"lose","pace":0.25}`)
+	// The household's zone is sent to everyone, so it is the admin's before the member names one.
+	f.must(t, alex, "me.profile", `{"timeZone":"Europe/Lisbon"}`)
 	f.must(t, sam, "me.targets", `{"kcal":4321,"protein":null,"fibre":null}`)
 	f.must(t, sam, "me.profile", `{"timeZone":"Pacific/Chatham"}`)
 	f.must(t, sam, "me.settings", `{"appearance":"dark","weekStart":"sunday"}`)

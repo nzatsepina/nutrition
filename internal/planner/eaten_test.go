@@ -306,8 +306,14 @@ func TestEatenForACallerWithNoPageTakesTheDishAndPlanAsTheyAre(t *testing.T) {
 	put("a3", `"a2"`, `"state":"eaten","name":"Toast","kcal":300`)
 	put("a4", `"a3"`, `"state":"skipped"`)
 	got = f.eaten(t, alex)[0]
-	if got.State != StateSkipped || got.Food != nil || got.Dish != nil || got.Planned.Dish != "porridge" {
+	if got.State != StateSkipped || got.Food != nil || *got.Dish != "porridge" || got.Name != "porridge" {
 		t.Errorf("skipped: %+v", got)
+	}
+	// Eaten as planned after all: measured against the figures just taken, so no difference.
+	put("a5", `"a4"`, `"state":"eaten","dish":"porridge"`)
+	got = f.eaten(t, alex)[0]
+	if *got.Food.Kcal != 999 || *got.Planned.Kcal != 999 {
+		t.Errorf("as planned again: %v planned %v", *got.Food.Kcal, *got.Planned.Kcal)
 	}
 
 	// A removed dish can still be named, and an empty slot had nothing planned.

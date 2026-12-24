@@ -80,6 +80,9 @@ func claudePutEaten(ctx context.Context, t *transaction, args json.RawMessage) (
 		if a.Dish != nil || a.Name != "" || a.Kcal != nil {
 			return change{}, refuse(Invalid)
 		}
+		if p := e.Planned; p != nil {
+			e.Dish, e.Name = &p.Dish, p.Name
+		}
 	case a.Dish == nil:
 		e.Food = &Food{Kcal: a.Kcal}
 	case a.Name != "" || a.Kcal != nil:
@@ -93,6 +96,10 @@ func claudePutEaten(ctx context.Context, t *transaction, args json.RawMessage) (
 		}
 		e.Name = d.Name
 		e.Food = &Food{Kcal: d.Kcal, Protein: d.Protein, Fibre: d.Fibre, Fat: d.Fat, Carb: d.Carb, Vitamins: d.Vitamins}
+		// Eaten as planned is measured against the figures just taken, so that it is no difference.
+		if p := e.Planned; p != nil && p.Dish == d.ID {
+			e.Planned = &Planned{Dish: p.Dish, Name: p.Name, Kcal: d.Kcal}
+		}
 	}
 	return keepEaten(ctx, t, stored, e, a.Was)
 }

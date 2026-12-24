@@ -17,6 +17,8 @@
 .eat-fold .eat-fold > div > div > .eat-size { padding-top: var(--s3); }
 .eat-fold .eat-list, .eat-fold .eat-note { margin-top: var(--s3); }
 .eat-size { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: 4px; }
+/* A second line of typed words would push the sizes out of the search area. */
+.eat-else .eat-size > .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .eat-form { --eat-else: 19.5rem; --eat-amount: 5.25rem; }
 .eat-else { display: flex; flex-direction: column; height: var(--eat-else); overflow: clip; overflow-clip-margin: 4px; }

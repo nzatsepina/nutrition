@@ -17,7 +17,7 @@ import (
 const team = "example.cloudflareaccess.com"
 
 var (
-	audiences = map[access.Part]string{access.Site: strings.Repeat("a", 64)}
+	audiences = map[access.Part]string{access.Site: strings.Repeat("a", 64), access.MCP: strings.Repeat("c", 64)}
 	signIn    *devaccess.Access
 )
 

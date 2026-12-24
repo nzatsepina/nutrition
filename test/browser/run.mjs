@@ -1,18 +1,26 @@
-// Opens every screen in a headless Chrome, at a phone's size and a computer's, light and dark, and
-// fails on any error the page reports. Usage: node test/browser/run.mjs
+// Opens every screen of the preview in a headless Chrome, at a phone's size and a computer's, light
+// and dark, and fails on any error the page reports. Then uses the app itself, saving real data, as
+// people do. Usage: node test/browser/run.mjs
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MONDAY, TODAY } from '../../preview/data.js';
+import { runScenarios } from './app.mjs';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
+const inDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString().slice(0, 10);
+
 // Each address, and words that must be on the screen it opens.
 const SCREENS = [
   ['', 'Week so far'], ['#empty', 'Plan the week'], ['#offline', 'Offline'], ['#error', 'Try again'],
-  ['#day/4', 'Friday'], ['#dish/oats', 'Oat porridge'], ['#vitamins/2', 'Vitamins and minerals'],
+  [`#day/${inDays(MONDAY, 4)}`, 'Friday'], [`#day/${inDays(MONDAY, 7)}`, 'Plan the week'],
+  ['#dish/oats', 'Oat porridge'], [`#vitamins/${TODAY}`, 'Vitamins and minerals'],
+  ['#dishes', 'Estimated'], ['#dishes?state=empty', 'No dishes'], ['#dish-new', 'Add a dish'],
+  ['#dish-edit/oats', 'Edit dish'], ['#dish-day/oats', 'Add to the week'], ['#goals?state=nogoals', 'Daily targets'],
   ['#shop', 'Shopping'], ['#kitchen', 'Use soon'], ['#add', 'Add an item'], ['#menu', 'Your profile'],
   ['#profile', 'Email address'], ['#zone', 'Time zone'], ['#goals', 'Daily targets'],
   ['#supplement', 'Add a supplement'], ['#household', 'Household'], ['#settings', 'Appearance'],
@@ -65,8 +73,13 @@ async function check(size, dark) {
   await page.close();
 }
 
+let passed = 0;
 try {
   await Promise.all(SIZES.flatMap((size) => [false, true].map((dark) => check(size, dark))));
+  console.log(`${opened} screens of the preview opened`);
+  const scenarios = await runScenarios({ chrome, binary, root, folder });
+  problems.push(...scenarios.problems);
+  passed = scenarios.passed;
 } finally {
   await chrome.close();
   await dev.stop();
@@ -76,4 +89,4 @@ if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`${opened} screens opened without an error`);
+console.log(`${opened} screens and ${passed} scenarios without an error`);

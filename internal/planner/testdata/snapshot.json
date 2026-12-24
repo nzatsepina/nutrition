@@ -1,0 +1,675 @@
+{
+  "epoch": "made-up-epoch",
+  "revision": 42,
+  "today": "2030-03-13",
+  "daysFrom": "2030-02-27",
+  "daysTo": "2030-03-27",
+  "days": [
+    {
+      "date": "2030-02-27",
+      "meals": []
+    },
+    {
+      "date": "2030-02-28",
+      "meals": []
+    },
+    {
+      "date": "2030-03-01",
+      "meals": []
+    },
+    {
+      "date": "2030-03-02",
+      "meals": []
+    },
+    {
+      "date": "2030-03-03",
+      "meals": []
+    },
+    {
+      "date": "2030-03-04",
+      "meals": []
+    },
+    {
+      "date": "2030-03-05",
+      "meals": []
+    },
+    {
+      "date": "2030-03-06",
+      "meals": []
+    },
+    {
+      "date": "2030-03-07",
+      "meals": [
+        {
+          "slot": "main",
+          "dish": "d-toast-old"
+        }
+      ]
+    },
+    {
+      "date": "2030-03-08",
+      "meals": []
+    },
+    {
+      "date": "2030-03-09",
+      "meals": []
+    },
+    {
+      "date": "2030-03-10",
+      "meals": []
+    },
+    {
+      "date": "2030-03-11",
+      "meals": []
+    },
+    {
+      "date": "2030-03-12",
+      "meals": [
+        {
+          "slot": "breakfast",
+          "dish": "d-porridge"
+        },
+        {
+          "slot": "main",
+          "dish": "d-plov"
+        }
+      ]
+    },
+    {
+      "date": "2030-03-13",
+      "meals": [
+        {
+          "slot": "breakfast",
+          "dish": "d-porridge"
+        },
+        {
+          "slot": "main",
+          "dish": "d-borscht"
+        },
+        {
+          "slot": "other",
+          "dish": "d-soup"
+        }
+      ]
+    },
+    {
+      "date": "2030-03-14",
+      "meals": [
+        {
+          "slot": "breakfast",
+          "dish": "d-porridge"
+        },
+        {
+          "slot": "main",
+          "dish": "d-plov"
+        }
+      ]
+    },
+    {
+      "date": "2030-03-15",
+      "meals": [
+        {
+          "slot": "main",
+          "dish": "d-borscht"
+        }
+      ]
+    },
+    {
+      "date": "2030-03-16",
+      "meals": []
+    },
+    {
+      "date": "2030-03-17",
+      "meals": []
+    },
+    {
+      "date": "2030-03-18",
+      "meals": []
+    },
+    {
+      "date": "2030-03-19",
+      "meals": []
+    },
+    {
+      "date": "2030-03-20",
+      "meals": [
+        {
+          "slot": "main",
+          "dish": "d-soup"
+        },
+        {
+          "slot": "other",
+          "dish": "d-bread"
+        }
+      ]
+    },
+    {
+      "date": "2030-03-21",
+      "meals": []
+    },
+    {
+      "date": "2030-03-22",
+      "meals": []
+    },
+    {
+      "date": "2030-03-23",
+      "meals": []
+    },
+    {
+      "date": "2030-03-24",
+      "meals": []
+    },
+    {
+      "date": "2030-03-25",
+      "meals": []
+    },
+    {
+      "date": "2030-03-26",
+      "meals": []
+    },
+    {
+      "date": "2030-03-27",
+      "meals": []
+    }
+  ],
+  "me": {
+    "id": "p-alex",
+    "name": "Alex",
+    "email": "alex@example.com",
+    "timeZone": "Europe/Lisbon",
+    "role": "admin",
+    "settings": {
+      "appearance": "system",
+      "weekStart": "monday"
+    },
+    "body": {
+      "sex": "female",
+      "age": 38,
+      "heightCm": 168,
+      "weightKg": 65,
+      "activity": 2,
+      "aim": "lose",
+      "pace": 0.25
+    },
+    "overrides": {
+      "kcal": 1800,
+      "protein": 90,
+      "fibre": 28
+    }
+  },
+  "people": [
+    {
+      "id": "p-alex",
+      "name": "Alex",
+      "picture": "/api/picture/pic-alex",
+      "role": "admin",
+      "targets": {
+        "kcal": 1800,
+        "protein": 90,
+        "fibre": 28
+      }
+    },
+    {
+      "id": "p-sam",
+      "name": "Sam",
+      "picture": null,
+      "role": "member",
+      "targets": {
+        "kcal": 2200,
+        "protein": 120,
+        "fibre": 32
+      }
+    },
+    {
+      "id": "p-robin",
+      "name": "Robin",
+      "picture": null,
+      "role": "member",
+      "targets": {
+        "kcal": null,
+        "protein": null,
+        "fibre": null
+      }
+    }
+  ],
+  "dishes": [
+    {
+      "id": "d-porridge",
+      "name": "Apple porridge",
+      "oneLine": "Oats with grated apple",
+      "serves": 2,
+      "cookMin": 15,
+      "kcal": 330,
+      "protein": 16,
+      "fibre": 9,
+      "fat": 11,
+      "carb": 42,
+      "estimated": true,
+      "vitamins": {
+        "vitaminB1": 0.4,
+        "iron": 3.1
+      },
+      "ingredients": [
+        {
+          "name": "Rolled oats",
+          "amount": "120 g"
+        },
+        {
+          "name": "Milk",
+          "amount": "400 ml"
+        },
+        {
+          "name": "Apple",
+          "amount": "2"
+        },
+        {
+          "name": "Salt",
+          "amount": "a pinch"
+        }
+      ],
+      "steps": [
+        "Simmer the oats in the milk.",
+        "Grate in the apple."
+      ],
+      "suits": [
+        "breakfast"
+      ],
+      "removed": false,
+      "newToYou": false
+    },
+    {
+      "id": "d-toast-old",
+      "name": "Avocado toast",
+      "oneLine": "",
+      "serves": 2,
+      "cookMin": 10,
+      "kcal": 360,
+      "protein": 11,
+      "fibre": 9,
+      "fat": 21,
+      "carb": 32,
+      "estimated": false,
+      "vitamins": {},
+      "ingredients": [
+        {
+          "name": "Rye bread",
+          "amount": "2 slices"
+        },
+        {
+          "name": "Avocado",
+          "amount": "1"
+        }
+      ],
+      "steps": [
+        "Toast the bread.",
+        "Top with avocado."
+      ],
+      "suits": [
+        "breakfast"
+      ],
+      "removed": true,
+      "newToYou": false
+    },
+    {
+      "id": "d-borscht",
+      "name": "Borscht",
+      "oneLine": "Beetroot and cabbage soup",
+      "serves": 4,
+      "cookMin": 75,
+      "kcal": 390,
+      "protein": 18,
+      "fibre": 9,
+      "fat": 14,
+      "carb": 48,
+      "estimated": false,
+      "vitamins": {
+        "vitaminC": 24,
+        "folate": 90
+      },
+      "ingredients": [
+        {
+          "name": "Beetroot",
+          "amount": "2"
+        },
+        {
+          "name": "White cabbage",
+          "amount": "400 g"
+        },
+        {
+          "name": "Sour cream",
+          "amount": "4 tbsp"
+        }
+      ],
+      "steps": [
+        "Simmer the beetroot.",
+        "Add the cabbage.",
+        "Serve with sour cream."
+      ],
+      "suits": [
+        "main"
+      ],
+      "removed": false,
+      "newToYou": true
+    },
+    {
+      "id": "d-bread",
+      "name": "Bread and cheese",
+      "oneLine": "",
+      "serves": null,
+      "cookMin": null,
+      "kcal": null,
+      "protein": null,
+      "fibre": null,
+      "fat": null,
+      "carb": null,
+      "estimated": false,
+      "vitamins": {},
+      "ingredients": [],
+      "steps": [],
+      "suits": [],
+      "removed": false,
+      "newToYou": true
+    },
+    {
+      "id": "d-soup",
+      "name": "Lentil soup",
+      "oneLine": "",
+      "serves": 4,
+      "cookMin": 35,
+      "kcal": 400,
+      "protein": 24,
+      "fibre": 13,
+      "fat": 8,
+      "carb": 58,
+      "estimated": false,
+      "vitamins": {},
+      "ingredients": [
+        {
+          "name": "Red lentils",
+          "amount": "320 g"
+        },
+        {
+          "name": "Carrots",
+          "amount": "2"
+        }
+      ],
+      "steps": [
+        "Simmer until soft."
+      ],
+      "suits": [
+        "main",
+        "other"
+      ],
+      "removed": false,
+      "newToYou": true
+    },
+    {
+      "id": "d-plov",
+      "name": "Plov",
+      "oneLine": "",
+      "serves": 4,
+      "cookMin": 90,
+      "kcal": 780,
+      "protein": 32,
+      "fibre": 6,
+      "fat": 30,
+      "carb": 92,
+      "estimated": false,
+      "vitamins": {},
+      "ingredients": [
+        {
+          "name": "Rice",
+          "amount": "400 g"
+        },
+        {
+          "name": "Beef",
+          "amount": "0.5 kg"
+        },
+        {
+          "name": "Carrots",
+          "amount": "4"
+        }
+      ],
+      "steps": [
+        "Brown the beef.",
+        "Steam the rice."
+      ],
+      "suits": [
+        "main"
+      ],
+      "removed": false,
+      "newToYou": false
+    }
+  ],
+  "taste": [
+    {
+      "dish": "d-borscht",
+      "mark": "love"
+    },
+    {
+      "dish": "d-bread",
+      "mark": "never"
+    },
+    {
+      "dish": "d-soup",
+      "mark": "fine"
+    }
+  ],
+  "supplements": [
+    {
+      "id": "s-multi",
+      "name": "Multivitamin",
+      "serving": "tablet",
+      "perDay": 1,
+      "colour": 0,
+      "amounts": {
+        "vitaminC": 72,
+        "iron": 5.6
+      },
+      "takers": [
+        "p-alex",
+        "p-sam"
+      ]
+    },
+    {
+      "id": "s-omega",
+      "name": "Omega-3",
+      "serving": "capsule",
+      "perDay": 2,
+      "colour": 1,
+      "amounts": {
+        "omega3": 200
+      },
+      "takers": [
+        "p-alex"
+      ]
+    }
+  ],
+  "lists": [
+    {
+      "id": "market",
+      "name": "Open market",
+      "day": "Sat"
+    },
+    {
+      "id": "delivery",
+      "name": "Delivery cart",
+      "day": "Sun"
+    },
+    {
+      "id": "topup",
+      "name": "Top-up cart",
+      "day": "Wed"
+    }
+  ],
+  "shop": [
+    {
+      "row": "r-beef",
+      "name": "Beef",
+      "amount": "1.5",
+      "unit": "kg",
+      "buy": "1.5 kg",
+      "list": "market",
+      "ticked": false,
+      "added": false,
+      "addedAmount": null,
+      "needs": [
+        {
+          "date": "2030-03-14",
+          "dishId": "d-plov",
+          "dishName": "Plov"
+        }
+      ]
+    },
+    {
+      "row": "r-carrots",
+      "name": "Carrots",
+      "amount": "10",
+      "unit": "",
+      "buy": "10",
+      "list": "market",
+      "ticked": true,
+      "added": false,
+      "addedAmount": null,
+      "needs": [
+        {
+          "date": "2030-03-14",
+          "dishId": "d-plov",
+          "dishName": "Plov"
+        },
+        {
+          "date": "2030-03-20",
+          "dishId": "d-soup",
+          "dishName": "Lentil soup"
+        }
+      ]
+    },
+    {
+      "row": "r-coffee",
+      "name": "Coffee",
+      "amount": "1",
+      "unit": "pack",
+      "buy": "1 pack",
+      "list": "delivery",
+      "ticked": false,
+      "added": true,
+      "addedAmount": "1 pack",
+      "needs": []
+    },
+    {
+      "row": "r-lentils",
+      "name": "Red lentils",
+      "amount": "240",
+      "unit": "g",
+      "buy": "250 g",
+      "list": "delivery",
+      "ticked": false,
+      "added": false,
+      "addedAmount": null,
+      "needs": [
+        {
+          "date": "2030-03-20",
+          "dishId": "d-soup",
+          "dishName": "Lentil soup"
+        }
+      ]
+    },
+    {
+      "row": "r-sour-cream",
+      "name": "Sour cream",
+      "amount": "3",
+      "unit": "tbsp",
+      "buy": "3 tbsp",
+      "list": "topup",
+      "ticked": false,
+      "added": false,
+      "addedAmount": null,
+      "needs": [
+        {
+          "date": "2030-03-13",
+          "dishId": "d-borscht",
+          "dishName": "Borscht"
+        },
+        {
+          "date": "2030-03-15",
+          "dishId": "d-borscht",
+          "dishName": "Borscht"
+        }
+      ]
+    }
+  ],
+  "kitchen": [
+    {
+      "id": "k-apple",
+      "name": "Apple",
+      "place": "fridge",
+      "useSoon": true,
+      "kind": "count",
+      "amount": 5,
+      "unit": "pieces",
+      "level": null,
+      "need": "3",
+      "standing": "enough"
+    },
+    {
+      "id": "k-beet",
+      "name": "Beetroot",
+      "place": "fridge",
+      "useSoon": false,
+      "kind": "count",
+      "amount": 1,
+      "unit": "pieces",
+      "level": null,
+      "need": "4",
+      "standing": "might-run-short"
+    },
+    {
+      "id": "k-peas",
+      "name": "Frozen peas",
+      "place": "freezer",
+      "useSoon": false,
+      "kind": "count",
+      "amount": 0.5,
+      "unit": "kg",
+      "level": null,
+      "need": null,
+      "standing": "not-in-plan"
+    },
+    {
+      "id": "k-milk",
+      "name": "Milk",
+      "place": "fridge",
+      "useSoon": false,
+      "kind": "count",
+      "amount": 0,
+      "unit": "l",
+      "level": null,
+      "need": "400 ml",
+      "standing": "buy-more"
+    },
+    {
+      "id": "k-rice",
+      "name": "Rice",
+      "place": "pantry",
+      "useSoon": false,
+      "kind": "level",
+      "amount": null,
+      "unit": "",
+      "level": "little",
+      "need": "some",
+      "standing": "might-run-short"
+    },
+    {
+      "id": "k-oats",
+      "name": "Rolled oats",
+      "place": "pantry",
+      "useSoon": false,
+      "kind": "level",
+      "amount": null,
+      "unit": "",
+      "level": "plenty",
+      "need": "some",
+      "standing": "enough"
+    }
+  ]
+}

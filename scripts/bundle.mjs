@@ -1,7 +1,8 @@
-// Writes the page as one self-contained HTML file: node scripts/bundle.mjs [out.html]
+// Writes the development preview as one self-contained HTML file, which needs no server:
+// node scripts/bundle.mjs [out.html]
 // CSS and fonts are inlined; the ES modules are joined into one module script, each wrapped in its own scope.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,32 +20,46 @@ for (const [tag, href] of cssFiles) {
   html = html.replace('</head>', () => `<style>\n${css}</style>\n</head>`);
 }
 
-// Scripts: read each module, find its imports, order them so a module comes after what it imports.
-const names = ['data', 'store', 'kit', 'board', 'dish', 'shop', 'kitchen', 'account', 'main'];
-const importRe = /^import\s+([\s\S]*?)\s+from\s+'\.\/(\w+)\.js';?\s*$/gm;
-const sources = Object.fromEntries(names.map((n) => [n, read(`js/${n}.js`)]));
-const deps = (n) => [...sources[n].matchAll(importRe)].map((m) => m[2]);
+// Scripts: from the preview's entry, find each module's imports and order them so that a module comes
+// after what it imports. The screens are imported by name at run time, so they are listed here.
+const importRe = /^import\s+([\s\S]*?)\s+from\s+'(\.[^']+\.js)';?\s*$/gm;
+const entry = 'preview/main.js';
+const boot = 'app/js/boot.js';
+const sources = {};
+const source = (path) => (sources[path] ??= readFileSync(resolve(root, path), 'utf8'));
+const pathOf = (from, spec) => posix.join(posix.dirname(from), spec);
+const list = source(boot).match(/^export const SCREENS = \[([^\]]*)\];/m);
+if (!list) throw new Error('boot.js: the list of screens was not found');
+const screens = [...list[1].matchAll(/'(\w+)'/g)].map((m) => `app/js/${m[1]}.js`);
 const order = [];
-const visit = (n) => { if (order.includes(n)) return; order.push(n); /* placeholder against cycles */ deps(n).forEach(visit); order.splice(order.indexOf(n), 1); order.push(n); };
-names.forEach(visit);
+const seen = new Set();
+const visit = (path) => {
+  if (seen.has(path)) return;
+  seen.add(path);
+  for (const [, , spec] of source(path).matchAll(importRe)) visit(pathOf(path, spec));
+  if (path === boot) screens.forEach(visit);
+  order.push(path);
+};
+visit(entry);
 
-function wrap(name) {
-  let src = sources[name];
+function wrap(path) {
+  let src = source(path);
   const exported = [];
-  src = src.replace(importRe, (_, what, from) => {
+  src = src.replace(importRe, (_, what, spec) => {
+    const from = `__m['${pathOf(path, spec)}']`;
     const star = what.match(/^\*\s+as\s+(\w+)$/);
-    if (star) return `const ${star[1]} = __m.${from};`;
-    return `const ${what.replace(/(\w+)\s+as\s+(\w+)/g, '$1: $2')} = __m.${from};`;
+    if (star) return `const ${star[1]} = ${from};`;
+    return `const ${what.replace(/(\w+)\s+as\s+(\w+)/g, '$1: $2')} = ${from};`;
   });
   src = src.replace(/^export\s+(?:async\s+)?(?:const|let|function|class)\s+(\w+)/gm, (m, id) => { exported.push(id); return m.replace(/^export\s+/, ''); });
-  if (/^export\s/m.test(src)) throw new Error(`${name}.js: unsupported export form`);
-  if (name === 'main') {
+  if (/^export\s/m.test(src)) throw new Error(`${path}: unsupported export form`);
+  if (path === boot) {
     // The screens are already in __m, so the dynamic import and its "is the file there" probe go.
     const optional = /const optional = async[\s\S]*?\n\};\n/;
-    if (!optional.test(src)) throw new Error('main.js: loader not found');
-    src = src.replace(optional, () => 'const optional = async (name) => __m[name] ?? null;\n');
+    if (!optional.test(src)) throw new Error('boot.js: loader not found');
+    src = src.replace(optional, () => 'const optional = async (name) => __m[`app/js/${name}.js`] ?? null;\n');
   }
-  return `__m.${name} = await (async () => {\n${src}\nreturn { ${exported.join(', ')} };\n})();`;
+  return `__m['${path}'] = await (async () => {\n${src}\nreturn { ${exported.join(', ')} };\n})();`;
 }
 
 const script = `const __m = {};\n${order.map(wrap).join('\n')}`.replace(/<\/script/gi, '<\\/script');

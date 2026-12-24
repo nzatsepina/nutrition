@@ -7,10 +7,15 @@
 //   segmented({ options, value, onchange, tone })   tone 'on-hero' for the header
 //   push({ title, body, route, right, onClose, label })    slides a page in (label: back button text); returns { el, body, close }
 //   back()                         closes the top page
+//   leavePages(then)               closes every page, then calls `then` with the address back at home's
+//   topRoute()                     the route of the top page, '' with none
+//   open(route)                    opens what 'name/a/b' names, in place of anything closing now
+//   openOnce(route)                the same, or goes back to that page where it is open already
 //   openSheet({ title, body, route, onClose })      bottom sheet; returns { el, body, close }
 //   popover(anchor, items, { route })               items: { label, icon, onclick } or { divider: true }
-//   toast(message, { action: { label, onclick }, duration })
+//   toast(message, { action: { label, onclick }, duration, news, refusal })
 //   register(name, fn)             hash route '#name/a/b' calls fn(['a', 'b'])
+//   stepOnly(route)                a sheet's route that only its own screen can open
 //   setHero({ title, sub, figure, unit })           header text; the slim bar follows it
 //   shell                          { hero: { el, extra, account }, sheet, app } containers to fill
 //   setTheme('auto' | 'light' | 'dark')
@@ -19,7 +24,7 @@
 // its forms ('#offline', '#state=offline', '#day/2?state=offline') is kept, once, as
 // '#route?state=flag'.
 
-import { parseHash } from './store.js';
+import { parseHash, hold, release } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -162,6 +167,9 @@ export function segmented({ options, value, onchange, tone } = {}) {
 
 /* ---------- hash bookkeeping ---------- */
 
+// Each page, sheet and menu with a route has one step in the browser's history. Closing it on screen
+// takes that step back, so that every Back press closes one thing.
+
 const pages = [];
 const overlays = new Map(); // route -> close()
 const baseUrl = () => location.pathname + location.search;
@@ -172,53 +180,199 @@ function hashFor(route, flag) {
   if (flag === 'ready') return r ? `#${r}` : '';
   return r ? `#${r}?state=${flag}` : `#${flag}`;
 }
+// Each step notes the pages under it, which a reload has to open again for Back to find them.
+function stepState(route) {
+  const open = pages.map((p) => bare(p.route)).filter(Boolean);
+  const at = open.indexOf(bare(route));
+  return { app: true, under: at < 0 ? open : open.slice(0, at) };
+}
+
 function setHash(route, mode) {
   const { route: now, flag } = parseHash(location.hash);
-  if (now !== bare(route)) history[mode](null, '', baseUrl() + hashFor(route, flag));
+  if (now !== bare(route)) history[mode](stepState(route), '', baseUrl() + hashFor(route, flag));
 }
-const writeHash = (route) => setHash(route, 'pushState');
-const restoreHash = () => setHash(pages.at(-1)?.route, 'replaceState');
+
+let restoring = false; // what opens after a reload has its steps in history already
+let linked = false; // a link has just made a step, for the first thing it opens to take over
+
+const closed = []; // routes of what has closed and still has its step
+let popping = null; // the hash being left while a step back is on its way
+let ownMoves = 0; // hash changes of our own steps that have more to follow
+const later = []; // routes opened while a step was on its way
+
+function writeHash(route) {
+  if (restoring) return;
+  if (popping !== null) return void later.push(route);
+  if (linked) {
+    linked = false;
+    return setHash(route, 'replaceState');
+  }
+  // What closed a moment ago still has the current step: the new one takes it over.
+  if (closed.length && closed[0] === bare(location.hash)) {
+    closed.shift();
+    setHash(route, 'replaceState');
+  } else setHash(route, 'pushState');
+}
+
+function dropHash(route) {
+  if (!route) return;
+  const unwritten = later.indexOf(route);
+  if (unwritten >= 0) return void later.splice(unwritten, 1);
+  // Left by Back or by a link, so history has moved already.
+  if (popping === null && !closed.length && bare(location.hash) !== bare(route)) return;
+  closed.push(bare(route));
+  // Not at once: what takes its place in the same turn must be able to have its step.
+  queueMicrotask(stepBack);
+}
+
+function stepBack() {
+  if (popping !== null) return;
+  while (closed.length) {
+    if (closed.shift() !== bare(location.hash)) continue;
+    popping = location.hash;
+    addEventListener('popstate', onPop, { once: true });
+    history.back();
+    return;
+  }
+}
+
+function onPop() {
+  if (popping === null) return;
+  const [left, arrived] = [popping, location.hash];
+  popping = null;
+  later.splice(0).forEach(writeHash);
+  stepBack();
+  if (popping !== null && arrived !== left) ownMoves++;
+}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/* ---------- movement ---------- */
+
+// What is building gets a frame to be laid out and painted before it starts to move.
+const afterBuild = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
+
+const moving = new WeakMap(); // element -> ends its movement
+const stop = (el) => moving.get(el)?.();
+
+// Updates are held back while the element moves; a new movement of it takes over from the old.
+function move(el, ms) {
+  stop(el);
+  hold();
+  const end = () => {
+    if (!moving.delete(el)) return;
+    clearTimeout(timer);
+    release();
+  };
+  const timer = setTimeout(end, ms);
+  moving.set(el, end);
+}
+
+// The screen that is uppermost once what covers it has gone.
+const uppermost = () => pages.at(-1)?.el ?? shell.app;
+
+// What tells a control from its neighbours: its own data-* and those of what it sits in.
+function marksOf(el, screen) {
+  const marks = [];
+  for (let at = el; at && at !== screen; at = at.parentNode) {
+    if (at.dataset && Object.keys(at.dataset).length) marks.push(JSON.stringify(at.dataset));
+  }
+  return marks.join();
+}
+
+// Gives the control that has focus now back later, also when its screen has drawn it anew.
+function remember() {
+  const opener = document.activeElement;
+  const marks = opener?.dataset && Object.keys(opener.dataset).length ? marksOf(opener, uppermost()) : null;
+  return () => {
+    if (opener?.isConnected) return opener;
+    if (marks === null) return null;
+    const screen = uppermost();
+    return [...screen.querySelectorAll(opener.localName)].find((el) => marksOf(el, screen) === marks);
+  };
+}
+
+// Focus leaves with what is closing, unless it has already gone somewhere else.
+function giveBack(closing, to) {
+  const at = document.activeElement;
+  if (at === document.body || closing.contains(at)) to?.focus({ preventScroll: true });
+}
+
 /* ---------- pushed pages ---------- */
+
+// As in base.css: here a page lies over the overview alone, with the header in reach beside it.
+const beside = globalThis.matchMedia?.('(min-width: 860px) and (min-height: 520px)');
+let sheets = 0; // open now
+
+function cover() {
+  const wide = !!beside?.matches;
+  shell.app.inert = pages.length > 0 && (!wide || sheets > 0);
+  shell.sheet.inert = pages.length > 0 && wide;
+}
+beside?.addEventListener('change', cover);
 
 export function push({ title = '', body, route, right, onClose, label = 'Back' } = {}) {
   const content = h('div.page-body');
   fill(content, body);
   const bar = h('div.page-bar', h('button.back', { type: 'button', onclick: () => page.close() }, icon('back'), label), right);
-  const scroll = h('div.page-scroll', h('h1.page-title', title), content);
-  const el = h('section.page.enter', { 'aria-label': title }, bar, scroll);
+  const scroll = h('div.page-scroll', { tabindex: '-1' }, h('h1.page-title', title), content);
+  const el = h('section.page.enter', { class: pages.length ? 'over' : '', 'aria-label': title }, bar, scroll);
   const below = pages.at(-1)?.el || shell.app;
-  const page = { el, body: content, route, onClose, title: scroll.firstChild, close: () => (pages.at(-1) === page ? closeTop() : undefined) };
+  // Closed while another page is over it, it goes when that one does.
+  const close = () => {
+    if (pages.at(-1) === page) return closeTop();
+    page.done = true;
+  };
+  const page = { el, body: content, route, onClose, opener: remember(), title: scroll.firstChild, close };
   pages.push(page);
   shell.pages.append(el);
   shell.pages.style.pointerEvents = 'auto';
-  below.inert = true;
-  el.getBoundingClientRect();
-  el.classList.remove('enter');
-  below.classList.add('under');
+  if (below !== shell.app) below.inert = true;
+  cover();
   if (route) writeHash(route);
-  scroll.focus?.();
+  scroll.focus({ preventScroll: true });
+  afterBuild(() => {
+    if (!pages.includes(page)) return;
+    move(el, 500);
+    el.classList.remove('enter');
+    below.classList.add('under');
+  });
   return page;
 }
 
 async function closeTop() {
   const page = pages.pop();
   const below = pages.at(-1)?.el || shell.app;
+  if (below !== shell.app) below.inert = false;
+  cover();
+  giveBack(page.el, page.opener());
+  page.el.inert = true;
+  if (!pages.length) shell.pages.style.pointerEvents = '';
+  stop(page.el);
+  // A page closed before it ever moved has nowhere to go back from.
+  if (!page.el.classList.contains('enter')) move(page.el, 480);
   below.classList.remove('under');
-  below.inert = false;
   page.el.classList.add('leave');
-  restoreHash();
+  dropHash(page.route);
   page.onClose?.();
+  if (pages.at(-1)?.done) closeTop();
   await wait(480);
   page.el.remove();
-  if (!pages.length) shell.pages.style.pointerEvents = '';
 }
 
 export function back() {
   if (pages.length) return closeTop();
 }
+
+// Changing the address while a step back is on its way would have that step undo the change.
+export async function leavePages(then) {
+  while (pages.length) closeTop();
+  stepBack();
+  while (popping !== null) await new Promise((r) => addEventListener('popstate', r, { once: true }));
+  then();
+}
+
+export const topRoute = () => bare(pages.at(-1)?.route);
 
 /* ---------- overlays: bottom sheet, popover, toast ---------- */
 
@@ -227,15 +381,18 @@ const layers = [];
 const track = (close) => layers.push(close);
 const untrack = (close) => { const i = layers.indexOf(close); if (i >= 0) layers.splice(i, 1); };
 
+const claimed = new Set(); // every route a sheet or menu has had
+
 function claim(route, close) {
   if (!route) return;
   overlays.set(bare(route), close);
+  claimed.add(bare(route));
   writeHash(route);
 }
-function release(route) {
+function unclaim(route) {
   if (!route) return;
   overlays.delete(bare(route));
-  restoreHash();
+  dropHash(route);
 }
 
 export function openSheet({ title, body, route, onClose } = {}) {
@@ -246,18 +403,31 @@ export function openSheet({ title, body, route, onClose } = {}) {
     h('div.bsheet-grip'),
     h('div.bsheet-head', h('h2.bsheet-title', title), h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: () => close() }, icon('close'))),
     content);
+  const opener = remember();
   shell.layer.append(scrim, el);
-  el.getBoundingClientRect();
-  scrim.classList.add('on');
-  el.classList.add('on');
+  sheets++;
+  cover();
   let open = true;
+  afterBuild(() => {
+    if (!open) return;
+    move(el, 450);
+    scrim.classList.add('on');
+    el.classList.add('on');
+  });
   async function close() {
     if (!open) return;
     open = false;
     untrack(close);
+    sheets--;
+    cover();
+    giveBack(el, opener());
+    scrim.inert = true;
+    el.inert = true;
+    stop(el);
+    if (el.classList.contains('on')) move(el, 460);
     scrim.classList.remove('on');
     el.classList.remove('on');
-    release(route);
+    unclaim(route);
     onClose?.();
     await wait(460);
     scrim.remove();
@@ -285,10 +455,12 @@ export function popover(anchor, items, { route } = {}) {
     if (!open) return;
     open = false;
     untrack(close);
-    el.classList.add('closing');
-    release(route);
-    await wait(150);
+    giveBack(el, anchor);
     catcher.remove();
+    el.inert = true;
+    el.classList.add('closing');
+    unclaim(route);
+    await wait(150);
     el.remove();
   }
   track(close);
@@ -297,13 +469,30 @@ export function popover(anchor, items, { route } = {}) {
 }
 
 let toasts = null;
-let toastTimer = 0;
-let toastClose = null;
+let current = null; // the message on screen
+const waiting = []; // those that wait for a message with a button to have had its time
 
-export function toast(message, { action, duration = 5000 } = {}) {
+// A message with a button, or one saying why a change was refused (`refusal`), keeps its place for its
+// full time, so that what it offers or explains is not lost. Only a button the person asked for, or for
+// a refusal another one, takes it sooner. `news` is a message they did not ask for, which waits too.
+export function toast(message, { action, duration = 5000, news = false, refusal = false } = {}) {
+  const next = { message, action, duration, news, refusal };
+  const keeps = (current?.action || current?.refusal) && current.el.isConnected && current.message !== message;
+  if (!keeps || (action && !news) || (refusal && current.refusal)) return show(next);
+  // As on screen, a plain one gives way to the next, a refusal to a later one, and nothing is said twice.
+  for (let i = waiting.length - 1; i >= 0; i--) {
+    const w = waiting[i];
+    if (w.message === message || (!w.action && (!w.refusal || refusal))) waiting.splice(i, 1);
+  }
+  waiting.push(next);
+}
+
+function show({ message, action, duration, refusal }) {
   if (!toasts) { toasts = h('div.toasts', { role: 'status' }); shell.layer.append(toasts); }
-  toastClose?.();
-  const el = h('div.toast', h('span', message), action && h('button.toast-action', { type: 'button', onclick: () => { action.onclick?.(); close(); } }, action.label));
+  current?.close();
+  // Closed before the button acts, so that what that says does not wait behind it.
+  const press = () => { close(); action.onclick?.(); next(); };
+  const el = h('div.toast', h('span', message), action && h('button.toast-action', { type: 'button', onclick: press }, action.label));
   toasts.append(el);
   el.getBoundingClientRect();
   el.classList.add('on');
@@ -311,14 +500,23 @@ export function toast(message, { action, duration = 5000 } = {}) {
   async function close() {
     if (!open) return;
     open = false;
-    clearTimeout(toastTimer);
+    current = null;
+    clearTimeout(timer);
+    el.inert = true;
     el.classList.remove('on');
     await wait(300);
     el.remove();
   }
-  toastClose = close;
-  toastTimer = setTimeout(close, duration);
-  return { close };
+  const next = () => { if (!current && waiting.length) show(waiting.shift()); };
+  current = { message, action, refusal, el, close };
+  const timer = setTimeout(() => { close(); next(); }, duration);
+}
+
+/* ---------- what did not load ---------- */
+
+export function unloaded(title, again) {
+  return h('div.k-empty', h('span.k-empty-art', icon('alert')), h('p.k-empty-title', title),
+    h('button.btn.soft', { type: 'button', onclick: again }, icon('refresh'), 'Try again'));
 }
 
 /* ---------- routing ---------- */
@@ -329,27 +527,74 @@ export function register(name, fn) {
   routes.set(name, fn);
 }
 
-function onHash() {
-  const { route: hash } = parseHash(location.hash);
-  for (const [route, close] of overlays) if (route !== hash) close();
-  if (overlays.has(hash)) return;
-  const at = pages.findIndex((p) => bare(p.route) === hash);
-  if (at >= 0 || !hash) {
-    while (pages.length > at + 1) closeTop();
-    return;
-  }
-  const [name, ...args] = hash.replace(/^\//, '').split('/');
+// A reload or a Forward can land on such a step before its sheet has ever been open here.
+export function stepOnly(route) {
+  claimed.add(bare(route));
+}
+
+// Opens what a route names, as following a link to it would.
+export function open(route) {
+  const [name, ...args] = route.replace(/^\//, '').split('/');
   routes.get(name)?.(args);
 }
 
+export function openOnce(route) {
+  const at = pages.findIndex((p) => bare(p.route) === bare(route));
+  if (at < 0) return open(route);
+  while (pages.length > at + 1) closeTop();
+}
+
+function onHash() {
+  if (ownMoves) return void ownMoves--;
+  const { route: hash } = parseHash(location.hash);
+  const fresh = !history.state;
+  if (fresh) history.replaceState(stepState(hash), '');
+  for (const [route, close] of overlays) if (route !== hash) close();
+  if (overlays.has(hash)) return;
+  const at = pages.findIndex((p) => bare(p.route) === hash);
+  const opens = routes.has(hash.replace(/^\//, '').split('/')[0]);
+  // Forward onto a sheet that only its own screen can open would leave a step that shows nothing.
+  if (at < 0 && !opens && claimed.has(hash)) return void history.back();
+  // Anything else with nothing to open, a day of the week say, is the home screen under every page.
+  if (at >= 0 || !opens) {
+    while (pages.length > at + 1) closeTop();
+    return;
+  }
+  // A sheet's link opens its page first, and the link's own step must not be left under that.
+  linked = fresh;
+  open(hash);
+  linked = false;
+}
+
 export function startRouting() {
+  // A held key repeats, and focus goes back to what opened a form as it closes: the repeats would
+  // press that again.
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.repeat || e.target.localName === 'textarea') return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   addEventListener('hashchange', onHash);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (layers.length) layers.at(-1)();
     else back();
   });
-  onHash();
+  const { route } = parseHash(location.hash);
+  const step = history.state;
+  if (step) {
+    restoring = true;
+    step.under?.forEach(open);
+    onHash();
+    restoring = false;
+    return;
+  }
+  const opens = routes.has(route.split('/')[0]);
+  if (!opens && !claimed.has(route)) return onHash();
+  // Opened by the address of a page: the home screen goes under it, so that closing it stays here.
+  setHash('', 'replaceState');
+  history.replaceState({ app: true }, '');
+  if (opens) open(route);
 }
 
 /* ---------- header and theme ---------- */

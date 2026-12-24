@@ -1,4 +1,4 @@
-// Package config reads the settings of the installation and refuses to go on without all of them.
+// Package config reads the settings of the installation and refuses to go on without those it needs.
 package config
 
 import (
@@ -40,6 +40,13 @@ func load(getenv func(string) string) (Config, error) {
 		Audiences: map[access.Part]string{
 			access.Site: read("NUTRITION_AUDIENCE_SITE", audienceForm, "the audience tag of the Access application, 64 characters from 0-9 and a-f"),
 		},
+	}
+	if getenv("NUTRITION_AUDIENCE_MCP") != "" {
+		mcp := read("NUTRITION_AUDIENCE_MCP", audienceForm, "the audience tag of the Access application for /mcp, 64 characters from 0-9 and a-f")
+		if mcp == c.Audiences[access.Site] {
+			problems = append(problems, errors.New("NUTRITION_AUDIENCE_MCP is the same as NUTRITION_AUDIENCE_SITE: /mcp needs an Access application of its own"))
+		}
+		c.Audiences[access.MCP] = mcp
 	}
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)

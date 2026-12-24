@@ -22,6 +22,7 @@ type Part string
 
 const (
 	Site Part = "site"
+	MCP  Part = "mcp" // where Claude calls
 )
 
 // Checker is safe for concurrent use.

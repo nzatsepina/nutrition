@@ -1,6 +1,6 @@
 // Command nutrition serves the meal planner.
 //
-//	nutrition           serves the site, with every setting in the environment
+//	nutrition           serves the site, with every setting in the environment and its data in /data
 //	nutrition health    asks the running app whether it is well, and exits 0 or 1
 package main
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,18 +15,18 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// The image's own zone files leave out the old names a browser may still send.
+	_ "time/tzdata"
 
-	"github.com/nzatsepina/nutrition/app"
+	"github.com/nzatsepina/nutrition/cmd/internal/server"
 	"github.com/nzatsepina/nutrition/internal/access"
 	"github.com/nzatsepina/nutrition/internal/config"
-	"github.com/nzatsepina/nutrition/internal/web"
 )
 
 const (
 	siteAddress   = ":8080"
 	healthAddress = "127.0.0.1:8081"
-	// shutdownWait stays under the 10 seconds docker stop allows.
-	shutdownWait = 8 * time.Second
+	dataDir       = "/data" // the image's volume
 )
 
 func main() {
@@ -59,32 +58,15 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 	if err != nil {
 		return errors.Join(err, site.Close())
 	}
-	return serve(ctx, c, site, well, log)
+	return serve(ctx, c, dataDir, site, well, log)
 }
 
-// serve runs the app on these listeners until ctx is done, and closes them.
-func serve(ctx context.Context, c config.Config, site, well net.Listener, log *slog.Logger) (err error) {
-	server := web.NewServer(web.New(app.Files, access.New(c.Team, c.Audiences), log), log)
-	healthServer := &http.Server{Handler: healthHandler(), ReadHeaderTimeout: 5 * time.Second}
-	served := make(chan error, 2)
-	go func() { served <- server.Serve(site) }()
-	go func() { served <- healthServer.Serve(well) }()
-	log.Info("serving")
-
-	select {
-	case <-ctx.Done():
-	case err = <-served:
-		err = fmt.Errorf("a server stopped: %w", err)
-	}
-	closing, done := context.WithTimeout(context.Background(), shutdownWait)
-	defer done()
-	return errors.Join(err, server.Shutdown(closing), healthServer.Shutdown(closing))
-}
-
-func healthHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	return mux
+// serve runs the app on these listeners, with its data in that folder, until ctx is done, and
+// closes them.
+func serve(ctx context.Context, c config.Config, data string, site, well net.Listener, log *slog.Logger) error {
+	return server.Run(ctx, server.Options{
+		Data: data, Check: access.New(c.Team, c.Audiences), Site: site, Health: well, Log: log,
+	})
 }
 
 // health asks the running app, for the image's health check, which has no shell to do it with.

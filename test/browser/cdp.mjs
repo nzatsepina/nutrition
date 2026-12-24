@@ -105,10 +105,14 @@ class Browser {
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject, method }));
   }
 
-  async newPage({ width, height, dark }) {
-    const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' });
+  // A page of its own context has its own storage and connections, and in its own window it is
+  // drawn like any page somebody is looking at.
+  async newPage({ width, height, dark, headers, apart }) {
+    const context = apart ? await this.send('Target.createBrowserContext') : {};
+    const { targetId } = await this.send('Target.createTarget', { url: 'about:blank', newWindow: !!apart, ...context });
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     const page = new Page(this, sessionId, targetId);
+    page.context = context.browserContextId;
     await Promise.all(['Page.enable', 'Runtime.enable', 'Log.enable', 'Network.enable'].map((m) => page.send(m)));
     await page.send('Emulation.setDeviceMetricsOverride', {
       width,
@@ -120,6 +124,7 @@ class Browser {
     await page.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }],
     });
+    if (headers) await page.send('Network.setExtraHTTPHeaders', { headers });
     return page;
   }
 }
@@ -144,7 +149,8 @@ class Page {
         this.errors.push(`log: ${m.params.entry.text} ${m.params.entry.url || ''}`);
       } else if (m.method === 'Page.loadEventFired') {
         this.loads++;
-      } else if (m.method === 'Network.requestWillBeSent') {
+      // The stream of live updates stays open for as long as the page does.
+      } else if (m.method === 'Network.requestWillBeSent' && m.params.type !== 'EventSource') {
         this.inFlight.add(m.params.requestId);
         this.lastNetwork = Date.now();
       } else if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') {
@@ -177,8 +183,8 @@ class Page {
   }
 
   // until waits for a check, a function or an expression in the page, to come true.
-  async until(check, what) {
-    const end = Date.now() + WAIT;
+  async until(check, what, wait = WAIT) {
+    const end = Date.now() + wait;
     for (;;) {
       const ok = typeof check === 'function' ? check() : await this.run(check).catch(() => false);
       if (ok) return ok;
@@ -198,14 +204,28 @@ class Page {
     writeFileSync(path, Buffer.from(data, 'base64'));
   }
 
-  close() {
-    return this.browser.send('Target.closeTarget', { targetId: this.targetId });
+  // press puts the mouse down and lets go at a point of the window, as a person does.
+  async press({ x, y }) {
+    const button = { x, y, button: 'left', clickCount: 1 };
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...button });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...button });
+  }
+
+  // type replaces what the field that has focus holds.
+  async type(text) {
+    await this.run('document.activeElement.select()');
+    await this.send('Input.insertText', { text });
+  }
+
+  async close() {
+    await this.browser.send('Target.closeTarget', { targetId: this.targetId });
+    if (this.context) await this.browser.send('Target.disposeBrowserContext', { browserContextId: this.context });
   }
 }
 
 // startDev runs the development program and gives the address it opens.
-export async function startDev(binary, root) {
-  const dev = spawn(binary, ['-port', '0'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
+export async function startDev(binary, root, args = ['-port', '0']) {
+  const dev = spawn(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   const ended = new Promise((resolve) => dev.once('exit', resolve));
   const [address] = await lineMatching(dev.stdout, /http:\/\/127\.0\.0\.1:\d+/, 'the address').catch((err) => {
     dev.kill('SIGKILL');

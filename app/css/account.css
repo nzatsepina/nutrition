@@ -22,6 +22,7 @@
 }
 .ac-num::-webkit-outer-spin-button, .ac-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .ac-num:focus { border-color: var(--accent); }
+.ac-page [aria-invalid="true"] { border: 1.5px dashed var(--ink); }
 .ac-unit { min-width: 44px; color: var(--ink-2); font-size: var(--fs-md); }
 
 /* Profile */
@@ -39,6 +40,7 @@
 .ac-link .icon { position: absolute; right: 0; top: 50%; translate: 0 -50%; color: var(--ink-3); }
 .ac-search { position: relative; margin-bottom: var(--s2); }
 .ac-search .input { padding-right: 52px; border-color: var(--line); background: transparent; }
+.ac-search .input::-webkit-search-cancel-button { filter: grayscale(1); }
 .ac-search .icon { position: absolute; right: var(--s5); top: 50%; translate: 0 -50%; color: var(--ink-2); pointer-events: none; }
 .ac-radio { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); color: var(--on-accent); }
 .ac-radio.on { background: var(--accent); border-color: var(--accent); }
@@ -101,7 +103,7 @@
 .ac-person:first-child { padding-top: 0; }
 .ac-person + .ac-person { border-top: 1px solid var(--line); }
 .ac-person-top { display: flex; align-items: center; gap: var(--s4); }
-.ac-person-name { flex: 1; min-width: 0; font: 600 var(--fs-lg) / 1.2 var(--font-display); overflow-wrap: anywhere; }
+.ac-person-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 600 var(--fs-lg) / 1.2 var(--font-display); }
 .ac-select { position: relative; display: inline-flex; align-items: center; }
 .ac-select select {
   -webkit-appearance: none; appearance: none; height: 48px; padding: 0 44px 0 var(--s5); border: 1.5px solid var(--line); border-radius: var(--r-pill);
@@ -116,3 +118,8 @@
 .ac-targets b { font: 700 var(--fs-lg) / 1.2 var(--font-display); }
 .ac-targets span small { color: var(--ink-2); font-size: var(--fs-sm); }
 .ac-edit { margin-top: var(--s4); }
+
+/* What was not saved, in a page's bar: it takes no room from what scrolls under it. */
+.ac-unsaved { position: relative; flex: none; height: 36px; margin-left: auto; padding: 0 var(--s4); font-size: var(--fs-sm); }
+.ac-unsaved::after { content: ""; position: absolute; inset: -4px 0; }
+.ac-bar-end { display: flex; align-items: center; gap: var(--s3); margin-left: auto; }

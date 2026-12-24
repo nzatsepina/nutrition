@@ -165,25 +165,27 @@ function drawChart(st, v, target) {
   const ready = st.ready.plan === true;
   const days = v.days.map((d) => (ready && d.date ? store.eatenDay(d.date) : null));
   const kcal = days.map((d) => d?.total.kcal ?? null);
-  const planned = kcal.some(Boolean);
+  // A day wholly skipped still stands as high as it was planned, with nothing in it.
+  const height = kcal.map((k, i) => (k === 0 ? days[i].planned.kcal : k));
+  const planned = height.some(Boolean);
   // With no target the bars are measured against the fullest day.
-  const scale = target ?? Math.max(1, ...kcal);
-  const top = target ? Math.min(1.6, Math.max(1, ...kcal.map((k) => k / target))) : 1;
+  const scale = target ?? Math.max(1, ...height);
+  const top = target ? Math.min(1.6, Math.max(1, ...height.map((k) => k / target))) : 1;
   if (chart.top !== top) chart.el.style.setProperty('--top', (chart.top = top));
   chart.line.hidden = !target;
   v.days.forEach((d, i) => {
     const shown = d === v.day;
-    const full = !!kcal[i];
+    const full = !!height[i];
     drawColumn(chart.cols[i], {
       date: d.date,
       weekday: d.weekday,
       shown,
       today: !!d.date && d.date === store.today(),
       changed: d.meals.some((m) => st.changedMeals.includes(m.id)),
-      p: full ? Math.min(top, kcal[i] / scale) : 0,
+      p: full ? Math.min(top, height[i] / scale) : 0,
       bar: full ? (shown ? 'pick' : 'full') : ready && planned ? 'stub' : '',
-      eat: full ? `${(days[i].eaten.kcal / kcal[i]) * 100}%` : '0%',
-      value: full && shown ? fmt(kcal[i]) : '',
+      eat: kcal[i] ? `${(days[i].eaten.kcal / kcal[i]) * 100}%` : '0%',
+      value: kcal[i] && shown ? fmt(kcal[i]) : '',
     });
   });
   return chart.el;

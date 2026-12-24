@@ -669,3 +669,13 @@ test('a day over the target marks on its bar where the target falls, and one on 
   await open(1200, TODAY);
   assert.ok(!track().names.has('over'));
 });
+
+test('a day with every meal skipped is drawn as an empty outline, not as a day with nothing planned', async () => {
+  await openDay(TODAY, (s) => { s.eaten = [skipped(day(-2)), record(day(-2), 'breakfast', { state: 'skipped', food: null })]; });
+  const bar = (i) => column(i).all((el) => el.names.has('bd-bar'))[0];
+  assert.ok(bar(0).names.has('full'));
+  assert.equal(eatenShare(0), '0%');
+  // Its planned 1,200 of the 2,000 target.
+  assert.equal(column(0).style['--p'], '0.6');
+  assert.ok(bar(1).names.has('stub'));
+});
